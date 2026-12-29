@@ -6,6 +6,7 @@
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 #include <cfloat>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <limits>
@@ -13,7 +14,8 @@
 #include <string>
 #include <vector>
 
-#include "core/HsDecimate.h"
+#include "core/HsDecimateMulti.h"
+#include "HsTestDecimate.h"
 #include "lib/base/HsFile.h"
 #include "HsTest.h"
 
@@ -235,6 +237,7 @@ namespace
 						const size_t		n	= info.size();
 						HSS_TMD_DATAINFO	i	= Info(type.nType, SLOPES[n % 3], delay[n % 3]);
 						i.fOffset	= 0.25f;
+						std::snprintf(i.szTagName, sizeof(i.szTagName), "CH%d", static_cast<int>(n));		// 表示制限で使う
 						if (bLimit)
 						{
 							i.fMinLimit	= -20.0f;
@@ -266,6 +269,7 @@ namespace
 				CHsDataMF	mf;
 				HS_CHECK(LoadTmd(mf, info, dwStepSize, data));
 				HS_CHECK(MatchesAll(mf));
+				HS_CHECK(HsTestDecimateChannels(mf));
 			}
 		}
 	}

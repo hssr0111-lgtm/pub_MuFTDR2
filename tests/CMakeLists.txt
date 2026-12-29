@@ -126,7 +126,7 @@ add_test(NAME hs_save_test COMMAND hs_save_test)
 set_tests_properties(hs_save_test PROPERTIES TIMEOUT 300)
 
 # 1つのファイルに複数の周波数を持つデータ
-add_executable(hs_groups_test test_groups.cpp HsTest.h HsTestTmd.h)
+add_executable(hs_groups_test test_groups.cpp HsTest.h HsTestDecimate.h HsTestTmd.h)
 target_link_libraries(hs_groups_test PRIVATE hs_core)
 add_test(NAME hs_groups_test COMMAND hs_groups_test)
 set_tests_properties(hs_groups_test PROPERTIES TIMEOUT 300)

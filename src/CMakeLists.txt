@@ -20,6 +20,8 @@ add_library(hs_core STATIC
 	core/HsChartScale.h
 	core/HsDecimate.cpp
 	core/HsDecimate.h
+	core/HsDecimateMulti.cpp
+	core/HsDecimateMulti.h
 	core/HsDispLimit.cpp
 	core/HsDispLimit.h
 	core/HsHist2D.cpp

@@ -28,6 +28,7 @@
 #include "lib/HsMeas/HsSaveTmd.h"
 #include "lib/base/HsCrc32.h"
 #include "HsTest.h"
+#include "HsTestDecimate.h"
 #include "HsTestTmd.h"
 
 namespace fs = std::filesystem;
@@ -1276,7 +1277,9 @@ namespace
 						&& fb.CalcSingleData(y, 0, nSteps) == EHsCalcResult::Ok && !x.IsGrouped() && Same(x, y));
 				}
 			}
-			// 間引き。列に始まる行を数える
+			// 間引き。まとめて行っても、1つずつと同じ
+			HS_CHECK(HsTestDecimateChannels(s.data));
+			// 列に始まる行を数える
 			CHsDispLimit	limit;
 			for (int ch = 0; ch < nCh; ++ch)
 			{

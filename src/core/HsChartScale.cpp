@@ -8,7 +8,37 @@
 
 #include <algorithm>
 
-#include "core/HsDecimate.h"
+#include "core/HsDecimateMulti.h"
+#include "lib/base/HsArray.h"
+
+namespace
+{
+	constexpr int	RANGE_COLUMNS	= 4096;		// 区間を分ける数。並列に調べるためで、結果は変わらない
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	MergeColumns
+	// [機能]	列ごとの集計を、1つの最小と最大にまとめる
+	// [引数]	pColumn		: 列ごとの集計
+	//			nColumns	: 列の数
+	// [戻値]	まとめた結果。平均は使わないので 0。有効な点がなければ nValid が 0
+	// [備考]	なし
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	HsPlotColumn MergeColumns(const HsPlotColumn* pColumn, int nColumns)
+	{
+		HsPlotColumn	out	= {};
+		for (int i = 0; i < nColumns; ++i)
+		{
+			const HsPlotColumn&	col	= pColumn[i];
+			if (col.nValid > 0)
+			{
+				out.dMin	= out.nValid == 0 ? col.dMin : std::min(out.dMin, col.dMin);
+				out.dMax	= out.nValid == 0 ? col.dMax : std::max(out.dMax, col.dMax);
+				out.nValid	+= col.nValid;
+			}
+		}
+		return out;
+	}
+}
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 // [関数]	HsAutoScale
@@ -26,14 +56,44 @@ bool HsAutoScale(CHsLineChartCfgArray& aCfg, const CHsDataMF& data, int64_t nSta
 	bool bCorrect)
 {
 	nEnd = std::min(nEnd, data.GetSteps());
-	bool	bChanged	= false;
-	for (int i = 1; i <= HS_CHART_SERIES && i < aCfg.GetSize(); ++i)
+	// 対象の系列を、列に分けてまとめて調べる-------------------------------------------------------
+	const int					nSeries		= static_cast<int>(std::min<int64_t>(HS_CHART_SERIES, aCfg.GetSize() - 1));
+	const int					nColumns	= static_cast<int>(std::clamp<int64_t>(nEnd - nStart, 1, RANGE_COLUMNS));
+	HsDecimateJob				aJob[HS_CHART_SERIES];
+	int							nJobs		= 0;
+	for (int i = 1; i <= nSeries; ++i)
 	{
-		CHsLineChartCfg&	cfg		= aCfg[i];
-		const bool			bTarget	= pSelect ? pSelect[i - 1] : cfg.m_bDisp;
-		HsPlotColumn		col		= {};
-		// 区間全体を1列に間引いて、最小値と最大値を得る--------------------------------------------
-		if (!bTarget || !HsDecimate(data, cfg.m_nChannel, nStart, nEnd, 1, &col, nullptr, bCorrect) || col.nValid == 0)
+		if (pSelect ? pSelect[i - 1] : aCfg[i].m_bDisp)
+		{
+			aJob[nJobs++].nCh = aCfg[i].m_nChannel;
+		}
+	}
+	CHsArray<HsPlotColumn>	aColumn;
+	aColumn.SetSize(static_cast<int64_t>(nJobs) * nColumns);
+	for (int i = 0; i < nJobs; ++i)
+	{
+		aJob[i].pOut = &aColumn[static_cast<int64_t>(i) * nColumns];
+	}
+	HsDecimateChannels(data, aJob, nJobs, nStart, nEnd, nColumns, nullptr, bCorrect);
+	// 系列ごとに軸を決める-------------------------------------------------------------------------
+	bool	bChanged	= false;
+	int		nJob		= 0;
+	for (int i = 1; i <= nSeries; ++i)
+	{
+		CHsLineChartCfg&	cfg	= aCfg[i];
+		if (!(pSelect ? pSelect[i - 1] : cfg.m_bDisp))
+		{
+			continue;
+		}
+		const HsDecimateJob&	job	= aJob[nJob++];
+		if (!job.bOk)
+		{
+			continue;
+		}
+		// 周波数の低いチャンネルで、区間に始まる行がなければ、表示中の行を使う(1列の間引きの動作)
+		HsPlotColumn	col	= MergeColumns(job.pOut, nColumns);
+		if (col.nValid == 0
+			&& (!HsDecimate(data, cfg.m_nChannel, nStart, nEnd, 1, &col, nullptr, bCorrect) || col.nValid == 0))
 		{
 			continue;
 		}

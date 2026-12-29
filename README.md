@@ -15,9 +15,12 @@
 
 実行ファイルのフォルダーを好きな場所に置き、`MuFTDR2.exe`（Linux は `MuFTDR2`）を起動する。最初は `docs/sample/sample.csv` で試せる。
 
+大きなデータでの速さは、公開されている地震の波形で試せる。3日分、21チャンネル、約4億点の全体を、約0.15秒で描く（[地震の波形で試す](docs/08_try_earthquake.md)）。
+
 | 文書 | 内容 |
 |---|---|
 | [利用者向けの説明](docs/01_user_guide.md) | 導入、機能と操作 |
+| [地震の波形で試す](docs/08_try_earthquake.md) | データの取得、見どころ、速さの目安 |
 | [演算処理](docs/02_calculation.md)、[フィルタリング](docs/03_filtering.md)、[統計](docs/06_statistics.md) | 解析の使い方 |
 | [読込みの設定](docs/07_import_settings.md) | テキスト、miniSEED、NetCDF の設定ファイル |
 | [コードの説明](docs/04_code_overview.md)、[エージェント向けの説明](docs/05_agent_guide.md) | 開発者向け |

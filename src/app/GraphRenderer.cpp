@@ -17,7 +17,7 @@
 #include <wx/vector.h>
 
 #include "WxText.h"
-#include "core/HsDecimate.h"
+#include "core/HsDecimateMulti.h"
 #include "platform/HsPlatformGraph.h"
 
 namespace
@@ -274,36 +274,21 @@ namespace
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	// [関数]	DrawColumns
 	// [機能]	1列ごとに最小～最大の縦線と、隣の列との平均値の線を引く
-	// [引数]	dc		: 描画先
-	//			data	: 対象のデータ
-	//			nCh		: チャンネル番号
-	//			map		: X座標の変換
-	//			mapY	: Y座標の変換
-	//			columns	: 間引きの結果の作業領域
-	//			option	: 描画の条件
+	// [引数]	dc			: 描画先
+	//			map			: X座標の変換
+	//			mapY		: Y座標の変換
+	//			pColumns	: 間引きの結果
+	//			nColumns	: 列の数
 	// [戻値]	なし
 	// [備考]	なし
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-	void DrawColumns(wxDC& dc, const CHsDataMF& data, int nCh, const CPlotXMap& map, const CPlotYMap& mapY,
-		wxVector<HsPlotColumn>& columns, const SRenderOption& option)
+	void DrawColumns(wxDC& dc, const CPlotXMap& map, const CPlotYMap& mapY, const HsPlotColumn* pColumns, int nColumns)
 	{
-		// 列の数を決めて、間引く-------------------------------------------------------------------
-		// 横軸の端がデータより後なら、データのある分の列だけに描く
-		const int64_t	nLast	= std::min(map.nEnd, data.GetSteps() - 1);
-		const int		nColumns	= nLast == map.nEnd ? map.nWidth : std::max(1, static_cast<int>(std::llround(
-			static_cast<double>(map.nWidth) * static_cast<double>(nLast - map.nStart + 1)
-			/ static_cast<double>(map.nEnd - map.nStart + 1))));
-		columns.resize(static_cast<size_t>(nColumns));
-		if (!HsDecimate(data, nCh, map.nStart, nLast + 1, nColumns, &columns[0], option.pLimit, option.bDelay))
-		{
-			return;
-		}
-		// 列ごとに描く-----------------------------------------------------------------------------
 		bool	bPrev	= false;
 		int		yPrev	= 0;
 		for (int i = 0; i < nColumns; ++i)
 		{
-			const HsPlotColumn&	col	= columns[static_cast<size_t>(i)];
+			const HsPlotColumn&	col	= pColumns[i];
 			int		yMin = 0, yMax = 0, yAvg = 0;
 			const bool	bValid	= col.nValid > 0 && mapY.ToY(col.dMin, yMin) && mapY.ToY(col.dMax, yMax)
 				&& mapY.ToY(col.dAvg, yAvg);
@@ -404,6 +389,65 @@ namespace
 	bool HasRange(const CHsLineChartCfg& cfg)
 	{
 		return std::isfinite(cfg.m_dFrom) && std::isfinite(cfg.m_dTo);
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	IsVisible
+	// [機能]	系列の曲線を描くかを調べる
+	// [引数]	data	: 対象のデータ
+	//			cfg		: グラフの設定
+	//			nSeries	: 系列の番号(1～)
+	//			rcPlot	: 曲線を描く矩形
+	// [戻値]	true:描く
+	// [備考]	なし
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	bool IsVisible(const CHsDataMF& data, const CHsLineChartCfgArray& cfg, int nSeries, const wxRect& rcPlot)
+	{
+		const CHsLineChartCfg&	series	= cfg[nSeries];
+		if (!HasChannel(data, series) || !HasRange(series))
+		{
+			return false;
+		}
+		const wxRect	rcBand	= BandRect(rcPlot, series);
+		return rcBand.height > 0 && !(cfg.m_bClip ? rcBand.Intersect(rcPlot) : rcPlot).IsEmpty();
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	IsFullDraw
+	// [機能]	間引かずに、全部の点を描くかを決める
+	// [引数]	data	: 対象のデータ
+	//			nCh		: チャンネル番号
+	//			map		: X座標の変換
+	//			bDelay	: true:遅れの補正をする
+	// [戻値]	true:表示する点が少ないので全部描く、false:間引く
+	// [備考]	共通の時間軸でないグループは、元の点の数で決める
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	bool IsFullDraw(const CHsDataMF& data, int nCh, const CPlotXMap& map, bool bDelay)
+	{
+		int64_t	nPoints	= map.nEnd - map.nStart + 1;
+		if (!data.IsCommonAxisChannel(nCh))
+		{
+			const int64_t	nDelay	= bDelay ? data.GetDelaySteps(nCh) : 0;
+			nPoints = data.RowFrom(nCh, std::min(map.nEnd, data.GetSteps() - 1) + 1 + nDelay)
+				- data.RowFrom(nCh, map.nStart + nDelay);
+		}
+		return nPoints < static_cast<int64_t>(map.nWidth) * FULL_DRAW_RATIO;
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	ColumnCount
+	// [機能]	間引く列の数を決める
+	// [引数]	map		: X座標の変換
+	//			nSteps	: データの数
+	// [戻値]	列の数
+	// [備考]	横軸の端がデータより後なら、データのある分の列だけにする
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	int ColumnCount(const CPlotXMap& map, int64_t nSteps)
+	{
+		const int64_t	nLast	= std::min(map.nEnd, nSteps - 1);
+		return nLast == map.nEnd ? map.nWidth : std::max(1, static_cast<int>(std::llround(
+			static_cast<double>(map.nWidth) * static_cast<double>(nLast - map.nStart + 1)
+			/ static_cast<double>(map.nEnd - map.nStart + 1))));
 	}
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -700,50 +744,59 @@ SGraphLayout Render(wxDC& dc, const wxRect& rect, int nDpi, const CHsDataMF& dat
 	dc.DrawRectangle(rcPlot);
 
 	// 曲線=========================================================================================
-	const bool				bAll	= nEnd - nStart + 1 < static_cast<int64_t>(rcPlot.width) * FULL_DRAW_RATIO;
-	wxVector<HsPlotColumn>	columns;
-	// 系列ごとに、帯とクリップを決める-------------------------------------------------------------
+	// 点の多い系列を、まとめて間引く---------------------------------------------------------------
+	const int				nColumns	= ColumnCount(layout.map, nSteps);
+	wxVector<HsDecimateJob>	jobs;
 	for (int i = 1; i < cfg.GetSize(); ++i)
 	{
+		if (IsVisible(data, cfg, i, rcPlot) && !IsFullDraw(data, cfg[i].m_nChannel, layout.map, option.bDelay))
+		{
+			HsDecimateJob	job;
+			job.nCh = cfg[i].m_nChannel;
+			jobs.push_back(job);
+		}
+	}
+	wxVector<HsPlotColumn>	columns(jobs.size() * static_cast<size_t>(nColumns));
+	for (size_t i = 0; i < jobs.size(); ++i)
+	{
+		jobs[i].pOut = &columns[i * static_cast<size_t>(nColumns)];
+	}
+	if (!jobs.empty())
+	{
+		HsDecimateChannels(data, &jobs[0], static_cast<int>(jobs.size()), nStart, std::min(nEnd, nSteps - 1) + 1,
+			nColumns, option.pLimit, option.bDelay);
+	}
+	// 系列ごとに描く-------------------------------------------------------------------------------
+	size_t	nJob	= 0;
+	for (int i = 1; i < cfg.GetSize(); ++i)
+	{
+		if (!IsVisible(data, cfg, i, rcPlot))
+		{
+			continue;
+		}
 		const CHsLineChartCfg&	series	= cfg[i];
-		if (!HasChannel(data, series) || !HasRange(series))
-		{
-			continue;
-		}
-		const wxRect	rcBand	= BandRect(rcPlot, series);
-		const wxRect	rcClip	= cfg.m_bClip ? rcBand.Intersect(rcPlot) : rcPlot;
-		if (rcBand.height <= 0 || rcClip.IsEmpty())
-		{
-			continue;
-		}
-		// 表示の点が少なければ全点、多ければ間引いて描く-------------------------------------------
+		const wxRect			rcBand	= BandRect(rcPlot, series);
+		const wxRect			rcClip	= cfg.m_bClip ? rcBand.Intersect(rcPlot) : rcPlot;
 		const CPlotYMap	mapY(rcBand, rcPlot, series.m_dFrom, series.m_dTo);
 		dc.SetClippingRegion(rcClip);
 		dc.SetPen(wxPen(HsToColour(series.m_dwColor), DmmToDot(series.m_nLineWidth, nDpi)));
 		const CHsPlatformSharpLines	sharp(dc);
-		// 共通の時間軸でないグループは、元の点の数で決める
 		const int	nCh		= series.m_nChannel;
-		if (!data.IsCommonAxisChannel(nCh))
+		if (!IsFullDraw(data, nCh, layout.map, option.bDelay))
 		{
-			const int64_t	nDelay	= option.bDelay ? data.GetDelaySteps(nCh) : 0;
-			const int64_t	nRows	= data.RowFrom(nCh, std::min(nEnd, nSteps - 1) + 1 + nDelay)
-				- data.RowFrom(nCh, nStart + nDelay);
-			if (nRows < static_cast<int64_t>(rcPlot.width) * FULL_DRAW_RATIO)
+			const HsDecimateJob&	job	= jobs[nJob++];
+			if (job.bOk)
 			{
-				DrawRows(dc, data, nCh, layout.map, mapY, option);
-			}
-			else
-			{
-				DrawColumns(dc, data, nCh, layout.map, mapY, columns, option);
+				DrawColumns(dc, layout.map, mapY, job.pOut, nColumns);
 			}
 		}
-		else if (bAll)
+		else if (data.IsCommonAxisChannel(nCh))
 		{
-			DrawAllPoints(dc, data, series.m_nChannel, layout.map, mapY, option);
+			DrawAllPoints(dc, data, nCh, layout.map, mapY, option);
 		}
 		else
 		{
-			DrawColumns(dc, data, series.m_nChannel, layout.map, mapY, columns, option);
+			DrawRows(dc, data, nCh, layout.map, mapY, option);
 		}
 		dc.DestroyClippingRegion();
 	}
