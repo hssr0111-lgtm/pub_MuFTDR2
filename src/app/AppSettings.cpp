@@ -1,0 +1,414 @@
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+//	装置		:	MuFTDR2 時系列データ表示・解析（画面）
+//	ファイル名	:	AppSettings.cpp
+//	目的		:	アプリの設定(INI)とファイルの履歴
+//	作成		:	2026/12/23	渡辺　裕朗
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+#include "AppSettings.h"
+
+#include <cstdio>
+
+#include <wx/filename.h>
+#include <wx/stdpaths.h>
+#include <wx/uilocale.h>
+
+#include "lib/HsMisc/HsProfile.h"
+#include "lib/base/HsConv.h"
+
+namespace
+{
+	//-----------------------------------------------------------------------------------------------------------------
+	//	目的:	INIのセクション名とキー名(旧版と同じ)。セクション名の表は EHsHistory の順
+	//-----------------------------------------------------------------------------------------------------------------
+	const char* const	HISTORY_SECTION[HISTORY_COUNT]	=
+	{
+		"Recent File List",
+		"Recent Graph Condition File List",
+		"Recent Trend Condition File List",
+		"Recent DispGraph Limit Condition File List",
+		"Recent Formula Condition File List",
+		"Recent Auto Read Line Condition File List",
+		"Recent Multi Auto Read Line Condition File List",
+		"Recent Auto Read Line Value Condition File List",
+		"Recent Extended Graph Condition File List",
+	};
+	constexpr char	SEC_SETTINGS[]		= "Settings";
+	constexpr char	KEY_SAVE_WINDOW[]	= "Save Window Size";
+	constexpr char	KEY_WINDOW_POS[]	= "Window Position";
+	constexpr char	KEY_SINGLE[]		= "Single";
+	constexpr char	KEY_FORCE_RELOAD[]	= "Force Reload";
+	constexpr char	KEY_DEBUG[]			= "Debug";
+	constexpr char	KEY_LOAD_FILTER[]	= "Last Load Filter Index";
+	constexpr char	KEY_PREVIEW_PAGES[]	= "PreviewPages";
+	constexpr char	SEC_PATH[]			= "Path";
+	constexpr char	KEY_LAST_LOAD[]		= "Last Load";
+	constexpr char	KEY_LAST_SAVE[]		= "Last Save";
+	constexpr char	KEY_SAVE_FILTER[]	= "Last Save Filter Index";
+	constexpr char	KEY_PICKUP_SAVE[]	= "Pickup Data Save";
+	constexpr char	SEC_RESULT[]		= "Result View";
+	constexpr char	KEY_HORIZONTAL[]	= "Show Horizontally";
+	constexpr char	SEC_FONT[]			= "Graph Font Size";
+	constexpr char	KEY_DISPLAY[]		= "Display";
+	constexpr char	KEY_PRINT[]			= "Print";
+	constexpr char	KEY_CLIPBOARD[]		= "Clipboard";
+	constexpr char	SEC_SELECT_TAG[]	= "Select Tag";
+	constexpr char	KEY_ITEM_MODE[]		= "Item Mode";
+	constexpr char	KEY_COLUMNS[]		= "Column Count";
+	// 日時の表示(旧版にはない)。利用者が INI を書き換えて使うので、ないキーだけを既定値で書く
+	constexpr char	SEC_DATETIME[]		= "DateTime";
+	constexpr char	KEY_TIME_ZONE[]		= "TimeZone";
+	constexpr char	KEY_FORMAT[]		= "Format";
+	constexpr char	KEY_SUB_SECOND[]	= "SubSecond";
+	constexpr char	KEY_TABLE[]			= "Table";
+	constexpr char	DEF_TIME_ZONE[]		= "+09:00";
+	constexpr char	DEF_FORMAT[]		= "YYYY/MM/DD HH:MM:SS";
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	Read
+	// [機能]	INIの値を読んで wxString にする
+	// [引数]	profile	: 読み込んだINI
+	//			pszSec	: セクション名
+	//			pszKey	: キー名
+	// [戻値]	読んだ値。キーがなければ空
+	// [備考]	なし
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	wxString Read(const CHsProfile& profile, const char* pszSec, const char* pszKey)
+	{
+		return wxString::FromUTF8(profile.GetString(pszSec, pszKey).GetData());
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	EntryKey
+	// [機能]	履歴のキー名を作る
+	// [引数]	i	: 履歴の番号(0から)
+	// [戻値]	「File1」からのキー名
+	// [備考]	なし
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	wxString EntryKey(int i)
+	{
+		return wxString::Format("File%d", i + 1);
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	SetLocaleFormat
+	// [機能]	日時の形式を、PCの地域の設定の形式(短い日付と時刻)にする
+	// [引数]	style	: 出力先
+	// [戻値]	なし
+	// [備考]	地域の設定がない(C)か、扱えない指定(月の名前など)があるときは、既定の形式のまま
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	void SetLocaleFormat(CHsDateTimeStyle& style)
+	{
+		const wxLocaleIdent	id	= wxUILocale::GetSystemLocaleId();
+		const wxString		str	= id.GetLanguage();
+		if (str.empty() || str == "C" || str == "POSIX")
+		{
+			return;
+		}
+		const wxUILocale	locale(id);
+		const wxString		strFormat	= locale.GetInfo(wxLOCALE_SHORT_DATE_FMT) + " " + locale.GetInfo(wxLOCALE_TIME_FMT);
+		style.SetStrftime(strFormat.utf8_str());
+	}
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CAppSettings::CAppSettings
+// [機能]	INIのパスを覚えて、設定と履歴を読む
+// [引数]	strIniPath	: INIのパス。空なら読み書きしない
+// [戻値]	なし
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+CAppSettings::CAppSettings(const wxString& strIniPath)
+	: m_strIni(strIniPath)
+{
+	Load();
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CAppSettings::Load
+// [機能]	INIから設定と履歴を読む
+// [引数]	なし
+// [戻値]	なし
+// [備考]	ファイルがないか読めなければ、初期値のまま
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CAppSettings::Load()
+{
+	// INIの読み込み================================================================================
+	if (m_strIni.empty() || !wxFileName::FileExists(m_strIni))
+	{
+		return;
+	}
+	CHsProfile	profile;
+	if (!profile.Load(m_strIni.utf8_str()))
+	{
+		return;
+	}
+	// 一般の設定とフォルダー=======================================================================
+	profile.GetB(SEC_SETTINGS, KEY_SAVE_WINDOW, m_bSaveWindow);
+	profile.GetB(SEC_SETTINGS, KEY_SINGLE, m_bSingle);
+	profile.GetB(SEC_SETTINGS, KEY_FORCE_RELOAD, m_bForceReload);
+	profile.GetB(SEC_SETTINGS, KEY_DEBUG, m_bDebug);
+	m_nLoadFilter	= profile.GetInt(SEC_PATH, KEY_LOAD_FILTER, m_nLoadFilter);
+	m_strWindowPos	= Read(profile, SEC_SETTINGS, KEY_WINDOW_POS);
+	m_nPreviewPages	= profile.GetInt(SEC_SETTINGS, KEY_PREVIEW_PAGES, 1) == 2 ? 2 : 1;
+	m_strLastLoad	= Read(profile, SEC_PATH, KEY_LAST_LOAD);
+	m_strLastSave	= Read(profile, SEC_PATH, KEY_LAST_SAVE);
+	m_nSaveFilter	= profile.GetInt(SEC_PATH, KEY_SAVE_FILTER, m_nSaveFilter);
+	m_strPickupSave	= Read(profile, SEC_PATH, KEY_PICKUP_SAVE);
+	profile.GetB(SEC_RESULT, KEY_HORIZONTAL, m_bHorizontal);
+	// 文字の大きさ=================================================================================
+	// 文字の大きさを1つ読む
+	const auto	ReadSize	= [&profile](const char* pszKey, int& nValue)
+	{
+		const int	nSize	= profile.GetInt(SEC_FONT, pszKey, nValue);
+		if (nSize >= 10 && nSize <= 1000)		// 描けない大きさは使わない
+		{
+			nValue = nSize;
+		}
+	};
+	ReadSize(KEY_DISPLAY, m_nFontSize);
+	ReadSize(KEY_PRINT, m_nPrintFontSize);
+	ReadSize(KEY_CLIPBOARD, m_nClipFontSize);
+	// データ選択の画面の設定=======================================================================
+	m_nSelectTagMode	= profile.GetInt(SEC_SELECT_TAG, KEY_ITEM_MODE, m_nSelectTagMode);
+	m_nSelectTagColumns	= profile.GetInt(SEC_SELECT_TAG, KEY_COLUMNS, m_nSelectTagColumns);
+	// 日時の表示。使えない値は既定のまま===========================================================
+	wxString	strZone	= Read(profile, SEC_DATETIME, KEY_TIME_ZONE);
+	strZone.Trim().Trim(false);
+	HsTimeZone	zone;
+	if (HsParseTimeZone(strZone.utf8_str(), zone))
+	{
+		m_strTimeZone = strZone;
+	}
+	wxString	strFormat	= Read(profile, SEC_DATETIME, KEY_FORMAT);
+	strFormat.Trim().Trim(false);
+	if (strFormat.CmpNoCase("locale") == 0)
+	{
+		SetLocaleFormat(m_dateStyle);
+	}
+	else
+	{
+		m_dateStyle.SetPattern(strFormat.utf8_str());
+	}
+	wxString	strSub	= Read(profile, SEC_DATETIME, KEY_SUB_SECOND);
+	strSub.Trim().Trim(false);
+	long		nSub	= 0;
+	if (strSub.CmpNoCase("auto") == 0)
+	{
+		m_dateStyle.m_nSubSecond = CHsDateTimeStyle::SUBSEC_AUTO;
+	}
+	else if (strSub.ToLong(&nSub) && nSub >= 0 && nSub <= CHsDateTimeStyle::SUBSEC_MAX)
+	{
+		m_dateStyle.m_nSubSecond = static_cast<int>(nSub);
+	}
+	// 0 か 1。ほかは既定のまま(旧版の ON/OFF は使わない)
+	wxString	strTable	= Read(profile, SEC_DATETIME, KEY_TABLE);
+	strTable.Trim().Trim(false);
+	if (strTable == "0" || strTable == "1")
+	{
+		m_dateStyle.m_bTable = strTable == "1";
+	}
+	// ファイルの履歴。空の項目は詰める=============================================================
+	for (int n = 0; n < HISTORY_COUNT; ++n)
+	{
+		for (int i = 0; i < HISTORY_MAX; ++i)
+		{
+			const wxString	str	= Read(profile, HISTORY_SECTION[n], EntryKey(i).utf8_str());
+			if (!str.empty())
+			{
+				m_astrHistory[n].Add(str);
+			}
+		}
+	}
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CAppSettings::Save
+// [機能]	設定と履歴をINIに書く
+// [引数]	なし
+// [戻値]	true:保存した、false:INIのパスが空、読めない、または書けない
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+bool CAppSettings::Save() const
+{
+	// INIを開く。なければ Shift-JIS で作る=========================================================
+	if (m_strIni.empty())
+	{
+		return false;
+	}
+	CHsProfile	profile;
+	if (!wxFileName::FileExists(m_strIni))
+	{
+		profile.Create(m_strIni.utf8_str(), EHsTextEncoding::Sjis);
+	}
+	else if (!profile.Load(m_strIni.utf8_str()))
+	{
+		return false;
+	}
+	profile.SetB(SEC_SETTINGS, KEY_SAVE_WINDOW, m_bSaveWindow);
+	// 文字列の項目を書く関数=======================================================================
+	const auto	Write	= [&profile](const char* pszSec, const char* pszKey, const wxString& str)
+	{
+		// INIが Shift-JIS のときは、変換で失われる文字がないか調べる
+		const wxScopedCharBuffer	utf8	= str.utf8_str();
+		bool						bLossy	= false;
+		if (profile.GetEncoding() == EHsTextEncoding::Sjis)
+		{
+			CHsConv::Utf8ToSjis(utf8, &bLossy);
+		}
+		if (!bLossy)
+		{
+			profile.WriteString(pszSec, pszKey, utf8);
+		}
+		else if (profile.HasKey(pszSec, pszKey))		// 表せない項目は書かない。古い値も残さない
+		{
+			profile.WriteString(pszSec, pszKey, "");
+		}
+	};
+	// 一般の設定とフォルダー=======================================================================
+	profile.SetB(SEC_SETTINGS, KEY_SINGLE, m_bSingle);
+	profile.SetB(SEC_SETTINGS, KEY_FORCE_RELOAD, m_bForceReload);
+	if (m_nLoadFilter > 0)
+	{
+		profile.Set(SEC_PATH, KEY_LOAD_FILTER, m_nLoadFilter);
+	}
+	Write(SEC_SETTINGS, KEY_WINDOW_POS, m_strWindowPos);
+	profile.Set(SEC_SETTINGS, KEY_PREVIEW_PAGES, m_nPreviewPages);
+	Write(SEC_PATH, KEY_LAST_LOAD, m_strLastLoad);
+	Write(SEC_PATH, KEY_LAST_SAVE, m_strLastSave);
+	Write(SEC_PATH, KEY_PICKUP_SAVE, m_strPickupSave);
+	profile.Set(SEC_PATH, KEY_SAVE_FILTER, m_nSaveFilter);
+	// 表示の向き、文字の大きさ、データ選択---------------------------------------------------------
+	profile.SetB(SEC_RESULT, KEY_HORIZONTAL, m_bHorizontal);
+	profile.Set(SEC_FONT, KEY_DISPLAY, m_nFontSize);
+	profile.Set(SEC_FONT, KEY_PRINT, m_nPrintFontSize);
+	profile.Set(SEC_FONT, KEY_CLIPBOARD, m_nClipFontSize);
+	profile.Set(SEC_SELECT_TAG, KEY_ITEM_MODE, m_nSelectTagMode);
+	profile.Set(SEC_SELECT_TAG, KEY_COLUMNS, m_nSelectTagColumns);
+	// 日時の表示。利用者の書いた値は変えない-------------------------------------------------------
+	// ないキーだけを書く
+	const auto	WriteDefault	= [&profile](const char* pszKey, const char* pszValue)
+	{
+		if (!profile.HasKey(SEC_DATETIME, pszKey))
+		{
+			profile.WriteString(SEC_DATETIME, pszKey, pszValue);
+		}
+	};
+	WriteDefault(KEY_TIME_ZONE, DEF_TIME_ZONE);
+	WriteDefault(KEY_FORMAT, DEF_FORMAT);
+	WriteDefault(KEY_SUB_SECOND, "0");
+	WriteDefault(KEY_TABLE, "1");
+	// ファイルの履歴===============================================================================
+	for (int n = 0; n < HISTORY_COUNT; ++n)
+	{
+		for (int i = 0; i < HISTORY_MAX; ++i)
+		{
+			const wxString	strKey	= EntryKey(i);
+			if (static_cast<size_t>(i) < m_astrHistory[n].size())
+			{
+				Write(HISTORY_SECTION[n], strKey.utf8_str(), m_astrHistory[n][static_cast<size_t>(i)]);
+			}
+			// 今の件数より後ろに残っている古い項目は、空にする
+			else if (profile.HasKey(HISTORY_SECTION[n], strKey.utf8_str()))
+			{
+				Write(HISTORY_SECTION[n], strKey.utf8_str(), wxString());
+			}
+		}
+	}
+	return profile.Save();
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CAppSettings::AddHistory
+// [機能]	パスを履歴の先頭に加えて、すぐ保存する
+// [引数]	eKind	: 履歴の種類
+//			strPath	: 加えるパス
+// [戻値]	なし
+// [備考]	大文字と小文字を区別せずに同じパスは、消してから加える。HISTORY_MAX を超えた分は捨てる
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CAppSettings::AddHistory(EHsHistory eKind, const wxString& strPath)
+{
+	wxArrayString&	list	= m_astrHistory[eKind];
+	for (size_t i = list.size(); i > 0; --i)
+	{
+		if (list[i - 1].CmpNoCase(strPath) == 0)
+		{
+			list.RemoveAt(i - 1);
+		}
+	}
+	list.Insert(strPath, 0);
+	while (list.size() > static_cast<size_t>(HISTORY_MAX))
+	{
+		list.RemoveAt(list.size() - 1);
+	}
+	Save();
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CAppSettings::RemoveHistory
+// [機能]	指定した番号の履歴を消して、すぐ保存する
+// [引数]	eKind	: 履歴の種類
+//			nIndex	: 履歴の番号(0から)。範囲外なら何もしない
+// [戻値]	なし
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CAppSettings::RemoveHistory(EHsHistory eKind, size_t nIndex)
+{
+	if (nIndex < m_astrHistory[eKind].size())
+	{
+		m_astrHistory[eKind].RemoveAt(nIndex);
+		Save();
+	}
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CAppSettings::DefaultDir
+// [機能]	ファイル選択の最初のフォルダーを返す
+// [引数]	strDataPath	: 開いているデータのパス。空ならデータなし
+// [戻値]	データのフォルダー、最後に読んだフォルダー、EXEのフォルダーの順で、最初にあるもの
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+wxString CAppSettings::DefaultDir(const wxString& strDataPath) const
+{
+	if (!strDataPath.empty())
+	{
+		return wxFileName(strDataPath).GetPath();
+	}
+	if (!m_strLastLoad.empty())
+	{
+		return m_strLastLoad;
+	}
+	return wxFileName(wxStandardPaths::Get().GetExecutablePath()).GetPath();
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CAppSettings::GetWindowPos
+// [機能]	保存してある文字列から、ウィンドウの位置と大きさを取り出す
+// [引数]	rect		: 位置と大きさを返す
+//			bMaximized	: true:最大化していた、を返す
+// [戻値]	true:取り出せた、false:書式が違うか、幅か高さが0以下
+// [備考]	false のときは、rect と bMaximized を変えない
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+bool CAppSettings::GetWindowPos(wxRect& rect, bool& bMaximized) const
+{
+	int	nFlag = 0, x = 0, y = 0, w = 0, h = 0;
+	if (std::sscanf(m_strWindowPos.utf8_str(), "%i-(%i:%i)-%ix%i", &nFlag, &x, &y, &w, &h) != 5 || w <= 0 || h <= 0)
+	{
+		return false;
+	}
+	rect		= wxRect(x, y, w, h);
+	bMaximized	= nFlag == 1;
+	return true;
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CAppSettings::SetWindowPos
+// [機能]	ウィンドウの位置と大きさを文字列にして覚える
+// [引数]	rect		: 位置と大きさ
+//			bMaximized	: true:最大化している
+// [戻値]	なし
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CAppSettings::SetWindowPos(const wxRect& rect, bool bMaximized)
+{
+	m_strWindowPos = wxString::Format("%d-(%d:%d)-%dx%d", bMaximized ? 1 : 0, rect.x, rect.y, rect.width, rect.height);
+}

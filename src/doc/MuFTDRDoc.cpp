@@ -1,0 +1,1052 @@
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+//	装置		:	MuFTDR2 時系列データ表示・解析（文書）
+//	ファイル名	:	MuFTDRDoc.cpp
+//	目的		:	文書クラス
+//	作成		:	2026/12/22	渡辺　裕朗
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+#include "MuFTDRDoc.h"
+
+#include <algorithm>
+
+#include "core/HsChartScale.h"
+
+namespace
+{
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	TextPathOf
+	// [機能]	データのパスの拡張子を csv にする(旧版の「ファイル名」の初期値)
+	// [引数]	strPath	: データのパス
+	// [戻値]	テキスト保存の出力先のパス
+	// [備考]	なし
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	CHsString TextPathOf(const CHsString& strPath)
+	{
+		const char*	psz		= strPath.GetData();
+		int			nDot	= -1;
+		// 最後の区切りより後ろにある「.」を探す----------------------------------------------------
+		for (int i = 0; i < strPath.GetLength(); ++i)
+		{
+			if (psz[i] == '.')
+			{
+				nDot = i;
+			}
+			else if (psz[i] == '\\' || psz[i] == '/')
+			{
+				nDot = -1;
+			}
+		}
+		CHsString	str	= nDot < 0 ? strPath : strPath.Left(nDot);
+		str += ".csv";
+		return str;
+	}
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMuFTDRDoc::Load
+// [機能]	ファイルを読み込み、表示範囲、読み取り線、解析の結果などを初期化して知らせる
+// [引数]	pszUtf8Path	: ファイル名(UTF-8)
+//			pProgress	: 進み具合の表示と中止
+//			pszCfgDir	: 取込みの cfg を探すフォルダー
+//			pszReadPath	: nullptr でなければ、このファイルを読み、ファイル名は pszUtf8Path とする
+// [戻値]	Ok 以外は失敗か中止で、前の内容を保つ
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+EHsImportResult CMuFTDRDoc::Load(const char* pszUtf8Path, IHsProgress* pProgress, const char* pszCfgDir,
+	const char* pszReadPath)
+{
+	const CHsString		strPath	= pszUtf8Path;		// 引数が m_strPath の中を指していてもよいように写す
+	const HsImportPlugin*	pFormat	= nullptr;
+	// ファイルの読込-------------------------------------------------------------------------------
+	const EHsImportResult		eResult	= HsImportFile(pszReadPath ? pszReadPath : strPath.GetData(), m_data,
+		pProgress, pszCfgDir, &pFormat);
+	if (eResult != EHsImportResult::Ok)
+	{
+		return eResult;
+	}
+	if (pszReadPath)
+	{
+		m_data.SetFileName(strPath);
+	}
+	// 面ごとの表示設定と表示範囲-------------------------------------------------------------------
+	m_strPath	= strPath;
+	m_strFormat	= pFormat ? pFormat->pszName : "";
+	for (SGraphState& graph : m_aGraph)
+	{
+		graph.cfg.AssignChannels(m_data);
+		graph.nStart	= 0;
+		graph.nEnd		= GetLast();
+		// 軸の固定のときは、設定の X軸の範囲を表示する
+		if (graph.cfg.m_bLockScale)
+		{
+			const CHsLineChartCfg&	cfgX	= graph.cfg[HS_CHART_X];
+			ChangeRange(graph, m_data.GetPos(cfgX.m_nChannel, cfgX.m_dFrom),
+				m_data.GetPos(cfgX.m_nChannel, cfgX.m_dTo), false);
+		}
+		graph.nOldStart	= 0;
+		graph.nOldEnd	= 0;
+	}
+	// 読み取り線、解析の結果、保存の設定の初期化---------------------------------------------------
+	m_lines.RemoveAll();
+	m_nClipStart	= 0;
+	m_nClipEnd		= 0;
+	m_bClipStat		= false;
+	m_anal.stat		= CHsStatResult();
+	m_saveRange.Reset(m_data);
+	m_strTextPath	= TextPathOf(strPath);
+	// 変更の知らせ---------------------------------------------------------------------------------
+	const unsigned	nModified	= m_bModified ? DOC_MODIFIED : 0;
+	m_bModified		= false;
+	TouchGraphs();
+	++m_nDataSerial;
+	Notify(DOC_DATA | DOC_GRAPH | DOC_LINES | DOC_TABLE | nModified);
+	return eResult;
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMuFTDRDoc::Clear
+// [機能]	データ、読み取り線、クリップの範囲を消して知らせる(旧版の OnNewDocument)
+// [引数]	なし
+// [戻値]	なし
+// [備考]	グラフ設定、表示制限、表示チャンネルは残す
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CMuFTDRDoc::Clear()
+{
+	m_data = CHsDataMF();
+	m_strPath.Empty();
+	m_strFormat.Empty();
+	m_lines.RemoveAll();
+	for (SGraphState& graph : m_aGraph)
+	{
+		graph.nStart	= 0;
+		graph.nEnd		= 0;
+		graph.nOldStart	= 0;
+		graph.nOldEnd	= 0;
+	}
+	m_nClipStart	= 0;
+	m_nClipEnd		= 0;
+	m_bClipStat		= false;
+	m_anal.stat		= CHsStatResult();
+	m_saveRange		= CHsSaveRange();
+	m_strTextPath.Empty();
+	const unsigned	nModified	= m_bModified ? DOC_MODIFIED : 0;
+	m_bModified		= false;
+	TouchGraphs();
+	++m_nDataSerial;
+	Notify(DOC_DATA | DOC_GRAPH | DOC_LINES | DOC_TABLE | nModified);
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMuFTDRDoc::SetActiveGraph
+// [機能]	操作中の面を替えて知らせる
+// [引数]	nGraph	: 面の番号(GRAPH_～)。範囲外は何もしない
+// [戻値]	なし
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CMuFTDRDoc::SetActiveGraph(int nGraph)
+{
+	if (nGraph >= 0 && nGraph < GRAPH_COUNT && nGraph != m_nActive)
+	{
+		m_nActive = nGraph;
+		Notify(DOC_ACTIVE);
+	}
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMuFTDRDoc::TouchGraphs
+// [機能]	全部の面の曲線の番号を増やし、変わったことにする
+// [引数]	なし
+// [戻値]	なし
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CMuFTDRDoc::TouchGraphs()
+{
+	for (SGraphState& graph : m_aGraph)
+	{
+		++graph.nRevision;
+	}
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMuFTDRDoc::SetRange
+// [機能]	操作中の面の表示範囲を変えて知らせる
+// [引数]	nStart		: 最初のデータ番号
+//			nEnd		: 最後のデータ番号(範囲に含む)
+//			bRemember	: true:変更前の範囲を「前の表示」にする
+// [戻値]	なし
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CMuFTDRDoc::SetRange(int64_t nStart, int64_t nEnd, bool bRemember)
+{
+	if (ChangeRange(Active(), nStart, nEnd, bRemember))
+	{
+		Notify(DOC_GRAPH);
+	}
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMuFTDRDoc::ChangeRange
+// [機能]	面の表示範囲を、データの中に収めて変える
+// [引数]	graph		: 対象の面
+//			nStart		: 最初のデータ番号
+//			nEnd		: 最後のデータ番号
+//			bRemember	: true:変更前の範囲を「前の表示」にする
+// [戻値]	true:範囲が変わった、false:データがないか同じ範囲
+// [備考]	知らせるのは呼び出し元
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+bool CMuFTDRDoc::ChangeRange(SGraphState& graph, int64_t nStart, int64_t nEnd, bool bRemember)
+{
+	if (!HasData())
+	{
+		return false;
+	}
+	// 幅と左端をデータの中に収める-----------------------------------------------------------------
+	const int64_t	nLast	= GetLast();
+	const int64_t	nWidth	= std::clamp<int64_t>(nEnd - nStart, std::min<int64_t>(1, nLast), nLast);
+	nStart	= std::clamp<int64_t>(nStart, 0, nLast - nWidth);
+	nEnd	= nStart + nWidth;
+	if (nStart == graph.nStart && nEnd == graph.nEnd)
+	{
+		return false;
+	}
+	// 範囲の更新-----------------------------------------------------------------------------------
+	if (bRemember)
+	{
+		graph.nOldStart	= graph.nStart;
+		graph.nOldEnd	= graph.nEnd;
+	}
+	graph.nStart	= nStart;
+	graph.nEnd		= nEnd;
+	UpdateAxisX(graph);
+	++graph.nRevision;
+	return true;
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMuFTDRDoc::ScrollTo
+// [機能]	表示の幅を変えずに、左端を移す
+// [引数]	nStart		: 左端のデータ番号。データの中に収める
+//			bRemember	: true:変更前の範囲を「前の表示」にする
+// [戻値]	なし
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CMuFTDRDoc::ScrollTo(int64_t nStart, bool bRemember)
+{
+	const int64_t	nWidth	= GetEnd() - GetStart();
+	nStart = std::clamp<int64_t>(nStart, 0, std::max<int64_t>(0, GetLast() - nWidth));
+	SetRange(nStart, nStart + nWidth, bRemember);
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMuFTDRDoc::RestorePrevious
+// [機能]	直前の表示範囲に戻す。戻せなければ何もしない
+// [引数]	なし
+// [戻値]	なし
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CMuFTDRDoc::RestorePrevious()
+{
+	if (CanRestore())
+	{
+		SetRange(Active().nOldStart, Active().nOldEnd);
+	}
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMuFTDRDoc::ApplyCfg
+// [機能]	設定の画面の内容を操作中の面に反映する
+// [引数]	cfg	: 表示設定
+// [戻値]	なし
+// [備考]	軸は全部の面で固定になる
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CMuFTDRDoc::ApplyCfg(const CHsLineChartCfgArray& cfg)
+{
+	SGraphState&			graph	= Active();
+	const CHsLineChartCfg	cfgOld	= graph.cfg[HS_CHART_X];
+	graph.cfg = cfg;
+	SetLockScale(true);
+	const CHsLineChartCfg&	cfgX	= graph.cfg[HS_CHART_X];
+	// 時間と番号の往復は切り捨てでずれるので、変わっていなければ範囲は動かさない
+	if (cfgX.m_nChannel != cfgOld.m_nChannel || cfgX.m_dFrom != cfgOld.m_dFrom || cfgX.m_dTo != cfgOld.m_dTo)
+	{
+		SetRange(m_data.GetPos(cfgX.m_nChannel, cfgX.m_dFrom), m_data.GetPos(cfgX.m_nChannel, cfgX.m_dTo));
+	}
+	++graph.nRevision;
+	Notify(DOC_GRAPH);
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMuFTDRDoc::SetLockScale
+// [機能]	全部の面の軸の固定を設定する
+// [引数]	bLock	: true:固定する
+// [戻値]	なし
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CMuFTDRDoc::SetLockScale(bool bLock)
+{
+	for (SGraphState& graph : m_aGraph)
+	{
+		graph.cfg.m_bLockScale = bLock;
+	}
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMuFTDRDoc::AutoScale
+// [機能]	操作中の面の表示範囲で、選んだ系列の軸の範囲を自動で決める
+// [引数]	pSelect	: 系列ごとの HS_CHART_SERIES 個の選択
+// [戻値]	なし
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CMuFTDRDoc::AutoScale(const bool* pSelect)
+{
+	// 旧版と同じく、終わりの位置は含まない
+	SGraphState&	graph	= Active();
+	if (HasData() && HsAutoScale(graph.cfg, m_data, graph.nStart, graph.nEnd, pSelect, m_bDelay))
+	{
+		++graph.nRevision;
+		Notify(DOC_GRAPH);
+	}
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMuFTDRDoc::SetDispLimit
+// [機能]	表示制限を設定し、全部の面を描き直す
+// [引数]	limit	: 表示制限
+// [戻値]	なし
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CMuFTDRDoc::SetDispLimit(const CHsDispLimit& limit)
+{
+	m_limit = limit;
+	NotifyGraphs();
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMuFTDRDoc::SetDelayEnabled
+// [機能]	遅れ時間の補正の有無を設定し、グラフ、読み取り線、表を更新させる
+// [引数]	bDelay	: true:補正する
+// [戻値]	なし
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CMuFTDRDoc::SetDelayEnabled(bool bDelay)
+{
+	m_bDelay = bDelay;
+	TouchGraphs();
+	Notify(DOC_GRAPH | DOC_LINES | DOC_TABLE);
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMuFTDRDoc::SetDispTags
+// [機能]	数値表示するチャンネルのタグを設定する
+// [引数]	aTags	: タグの一覧。空なら全チャンネル
+// [戻値]	なし
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CMuFTDRDoc::SetDispTags(const CHsStringArray& aTags)
+{
+	m_astrDispTag = aTags;
+	Notify(DOC_TABLE);
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMuFTDRDoc::ClipData
+// [機能]	部分トレンドの範囲と間隔を設定する
+// [引数]	nStart	: 最初の位置
+//			nRange	: 点数。0 以下なら最後まで
+//			nStep	: 間隔(1 以上にする)
+// [戻値]	なし
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CMuFTDRDoc::ClipData(int64_t nStart, int64_t nRange, int64_t nStep)
+{
+	if (!HasData())
+	{
+		return;
+	}
+	const int64_t	nSteps	= m_data.GetSteps();
+	m_nClipStart	= std::clamp<int64_t>(nStart, 0, nSteps);
+	m_nClipStep		= std::max<int64_t>(nStep, 1);
+	m_nClipEnd		= std::min(m_nClipStart + (nRange > 0 ? nRange : nSteps), nSteps);
+	m_bClipStat		= false;
+	Notify(DOC_TABLE);
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMuFTDRDoc::SetClipStep
+// [機能]	部分トレンドの間隔を設定する。知らせない
+// [引数]	nStep	: 間隔(1 以上にする)
+// [戻値]	なし
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CMuFTDRDoc::SetClipStep(int64_t nStep)
+{
+	m_nClipStep = std::max<int64_t>(nStep, 1);
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMuFTDRDoc::RunFormula
+// [機能]	演算式を実行し、グラフと値を更新させる
+// [引数]	nStart		: 最初の位置
+//			nEnd		: 終わりの位置(含まない)
+//			pProgress	: 進み具合の表示と中止
+// [戻値]	演算の結果。式がなければ Ok
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+EHsCalcResult CMuFTDRDoc::RunFormula(int64_t nStart, int64_t nEnd, IHsProgress* pProgress)
+{
+	if (!m_anal.formula.IsValid())
+	{
+		return EHsCalcResult::Ok;
+	}
+	const EHsCalcResult	eResult	= m_anal.formula.CalcSingleData(m_data, nStart, nEnd, pProgress);
+	// 式の誤りでも、出力のチャンネルは追加されている
+	if (eResult != EHsCalcResult::Canceled && eResult != EHsCalcResult::NoMemory && eResult != EHsCalcResult::NoData)
+	{
+		TouchGraphs();
+		Notify(DOC_VALUES);
+	}
+	return eResult;
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMuFTDRDoc::ApplyFilter
+// [機能]	フィルターをかけ、成功すればグラフと値を更新させる
+// [引数]	param		: フィルターの条件
+//			pszNewTag	: 出力のタグ名
+//			pProgress	: 進み具合の表示と中止
+// [戻値]	Ok 以外ではデータを変えない
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+EHsAnalResult CMuFTDRDoc::ApplyFilter(const HsFilterParam& param, const char* pszNewTag, IHsProgress* pProgress)
+{
+	const EHsAnalResult	eResult	= HsApplyFilter(m_data, param, pszNewTag, pProgress);
+	if (eResult == EHsAnalResult::Ok)
+	{
+		TouchGraphs();
+		Notify(DOC_VALUES);
+	}
+	return eResult;
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMuFTDRDoc::RunStat
+// [機能]	区間ごとの統計を求める
+// [引数]	aSegment	: 区間の一覧
+//			pProgress	: 進み具合の表示と中止
+// [戻値]	区間がなければ NoData、他は計算の結果
+// [備考]	区間がなければ前の結果を消し、中止などでは前の結果を保つ。どちらも積算の結果は無効になる
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+EHsAnalResult CMuFTDRDoc::RunStat(const CHsStatSegmentArray& aSegment, IHsProgress* pProgress)
+{
+	m_anal.bIntegCalculated = false;
+	if (aSegment.IsEmpty())
+	{
+		m_anal.stat = CHsStatResult();
+		Notify(DOC_STAT);
+		return EHsAnalResult::NoData;
+	}
+	const EHsAnalResult	eResult	= HsCalcStat(m_data, aSegment, m_bDelay, m_anal.stat, pProgress);
+	if (eResult == EHsAnalResult::Ok)
+	{
+		m_bClipStat = true;
+		Notify(DOC_STAT);
+	}
+	return eResult;
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMuFTDRDoc::RunIntegrate
+// [機能]	読み取り線の位置から積算し、結果を統計と部分トレンドにも反映する
+// [引数]	pProgress	: 進み具合の表示と中止
+//			strError	: 失敗の内容の出力先
+// [戻値]	計算の結果
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+EHsAnalResult CMuFTDRDoc::RunIntegrate(IHsProgress* pProgress, CHsString& strError)
+{
+	CHsInt64Array	aPos;
+	GetLinePositions(aPos);
+	const EHsAnalResult	eResult	= HsCalcIntegrate(m_data, m_anal.idc, aPos, m_bDelay, m_anal.integ, pProgress,
+		&strError);
+	if (eResult != EHsAnalResult::Ok)
+	{
+		return eResult;
+	}
+	// 結果の反映-----------------------------------------------------------------------------------
+	m_anal.bIntegCalculated	= true;
+	m_anal.stat				= m_anal.integ.GetStat();
+	// 積算の範囲は、次の統計処理の初期値になり、最後の読み取り線の範囲を部分トレンドにする
+	CHsIntegralDataArray	info	= m_anal.idc;
+	info.SetPos(m_data.GetSmpRateHz());
+	m_anal.nAvgOffset	= info.m_rngInfo.m_naDelay[0];
+	m_anal.nAvgRange	= info.m_rngInfo.m_naRange[0];
+	m_anal.nAvgStep		= 1;
+	ClipData(aPos[aPos.GetSize() - 1] + m_anal.nAvgOffset, m_anal.nAvgRange, info.m_rngInfo.m_nDispTrendStep);
+	Notify(DOC_STAT | DOC_INTEG);
+	return eResult;
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMuFTDRDoc::RunHist
+// [機能]	2次元頻度を求め、成功すれば知らせる
+// [引数]	nStart		: 最初の位置
+//			nEnd		: 終わりの位置
+//			pProgress	: 進み具合の表示と中止
+// [戻値]	計算の結果
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+EHsAnalResult CMuFTDRDoc::RunHist(int64_t nStart, int64_t nEnd, IHsProgress* pProgress)
+{
+	const EHsAnalResult	eResult	= HsCalcHist2D(m_data, m_anal.histX, m_anal.histY, nStart, nEnd, m_anal.hist, pProgress);
+	if (eResult == EHsAnalResult::Ok)
+	{
+		Notify(DOC_HIST);
+	}
+	return eResult;
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMuFTDRDoc::GetLinePositions
+// [機能]	読み取り線の位置の一覧を作る
+// [引数]	aPos	: 出力先。前の内容は消す
+// [戻値]	なし
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CMuFTDRDoc::GetLinePositions(CHsInt64Array& aPos) const
+{
+	aPos.RemoveAll();
+	for (int64_t i = 0; i < m_lines.GetSize(); ++i)
+	{
+		aPos.Add(m_lines.GetAt(i));
+	}
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMuFTDRDoc::SetModified
+// [機能]	変更フラグを設定し、変われば知らせる
+// [引数]	bModified	: true:変更あり
+// [戻値]	なし
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CMuFTDRDoc::SetModified(bool bModified)
+{
+	if (bModified != m_bModified)
+	{
+		m_bModified = bModified;
+		Notify(DOC_MODIFIED);
+	}
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMuFTDRDoc::SaveTmd
+// [機能]	表示中のデータを TMD 形式で保存する
+// [引数]	pszUtf8Path	: 保存先(UTF-8)
+//			option		: 保存の指定
+//			pProgress	: 進み具合の表示と中止
+// [戻値]	保存の結果
+// [備考]	接点の組は、一部だけが保存対象でも、保存で全部が保存対象になる(HsSaveTmd が SetChannelSave を呼ぶ)。
+//			パスと変更フラグは変えず、知らせない。上書きと名前を付けた保存では、成功した後に呼び出し元が
+//			OnSaved を呼ぶ(表示範囲の保存では呼ばない)
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+EHsSaveResult CMuFTDRDoc::SaveTmd(const char* pszUtf8Path, const HsTmdSaveOption& option, IHsProgress* pProgress)
+{
+	return HsSaveTmd(m_data, pszUtf8Path, option, pProgress);
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMuFTDRDoc::EditFileInfo
+// [機能]	情報ページ1の計測開始日時、計測装置名、コメントを編集する
+// [引数]	eItem	: 情報ページ1の項目。計測開始日時、計測装置名、コメント1～4。他は何もしない
+//			pszText	: 入力した文字列
+// [戻値]	なし
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CMuFTDRDoc::EditFileInfo(EHsFileItem eItem, const char* pszText)
+{
+	if (m_data.GetChannels() <= 0 || eItem < EHsFileItem::StartTime || eItem > EHsFileItem::Comment4)
+	{
+		return;
+	}
+	const int	nComment	= static_cast<int>(eItem) - static_cast<int>(EHsFileItem::Comment1);	// コメントの番号
+	// 項目に対応する今の値
+	const auto	Get	= [this, eItem, nComment]() -> CHsString
+	{
+		return eItem == EHsFileItem::StartTime ? m_data.GetStartTimeText()
+			: eItem == EHsFileItem::DeviceName ? m_data.GetDeviceName() : m_data.GetComment(nComment);
+	};
+	const CHsString	strOld	= Get();
+	// 値の書き換え---------------------------------------------------------------------------------
+	if (eItem == EHsFileItem::StartTime)
+	{
+		m_data.SetStartTimeText(pszText);
+	}
+	else if (eItem == EHsFileItem::DeviceName)
+	{
+		m_data.SetMeasDeviceName(pszText);
+	}
+	else
+	{
+		m_data.SetComment(nComment, pszText);
+	}
+	const bool	bChanged	= !(Get() == strOld);
+	if (bChanged)
+	{
+		SetModified(true);
+	}
+	// 開始日時は、結果の表とグラフの日時にも使う
+	Notify(bChanged && eItem == EHsFileItem::StartTime ? DOC_EDIT | DOC_TABLE | DOC_INTEG | DOC_GRAPH : DOC_EDIT);
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMuFTDRDoc::EditChannelInfo
+// [機能]	情報ページ2のチャンネル情報を編集し、軸の範囲や表示範囲も合わせる
+// [引数]	nCh		: チャンネル番号。範囲外は何もしない
+//			eItem	: 情報ページ2の項目。名称、単位、数値、遅れ時間。番号と型は何もしない
+//			pszText	: 入力した文字列
+// [戻値]	なし
+// [備考]	受け付けない入力は、旧版と同じく無視する
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CMuFTDRDoc::EditChannelInfo(int nCh, EHsChannelItem eItem, const char* pszText)
+{
+	if (nCh < 0 || nCh >= m_data.GetChannels())
+	{
+		return;
+	}
+	// 編集前の内容---------------------------------------------------------------------------------
+	const int64_t		nSteps	= m_data.GetSteps();
+	const CHsScaleData	old		= m_data.GetChannel(nCh);
+	const CHsString		str		= pszText;
+	const float			fValue	= static_cast<float>(str.Double());
+	const bool			bScale	= eItem >= EHsChannelItem::Min;	// 軸の範囲を戻す。名称と単位では戻さない
+	// 項目ごとの書き換え---------------------------------------------------------------------------
+	switch (eItem)
+	{
+	case EHsChannelItem::DeviceName:	m_data.SetChannelText(nCh, EHsChannelText::DeviceName, str);	break;
+	case EHsChannelItem::DataName:		m_data.SetChannelText(nCh, EHsChannelText::DataName, str);		break;
+	case EHsChannelItem::TagName:		m_data.SetChannelText(nCh, EHsChannelText::TagName, str);		break;
+	case EHsChannelItem::Unit:			m_data.SetChannelText(nCh, EHsChannelText::Unit, str);			break;
+	case EHsChannelItem::Min:			m_data.SetChannelValue(nCh, EHsChannelValue::Min, fValue);		break;
+	case EHsChannelItem::Max:			m_data.SetChannelValue(nCh, EHsChannelValue::Max, fValue);		break;
+	case EHsChannelItem::Zero:			m_data.SetChannelValue(nCh, EHsChannelValue::Zero, fValue);		break;
+	case EHsChannelItem::Full:			m_data.SetChannelValue(nCh, EHsChannelValue::Full, fValue);		break;
+	case EHsChannelItem::Slope:			m_data.SetChannelValue(nCh, EHsChannelValue::Slope, fValue);	break;
+	case EHsChannelItem::Offset:		m_data.SetChannelValue(nCh, EHsChannelValue::Offset, fValue);	break;
+	case EHsChannelItem::Digit:			m_data.SetChannelDigit(nCh, str.Int());							break;
+	case EHsChannelItem::Delay:			m_data.SetChannelDelay(nCh, fValue);							break;
+	default:	return;
+	}
+	// 変更の有無-----------------------------------------------------------------------------------
+	const CHsScaleData&	now	= m_data.GetChannel(nCh);
+	const bool	bChanged	= !(now.GetDeviceName() == old.GetDeviceName() && now.GetDataName() == old.GetDataName()
+		&& now.GetTagName() == old.GetTagName() && now.GetUnit() == old.GetUnit()
+		&& now.GetMin() == old.GetMin() && now.GetMax() == old.GetMax() && now.GetZero() == old.GetZero()
+		&& now.GetFull() == old.GetFull() && now.GetSlope() == old.GetSlope() && now.GetOffset() == old.GetOffset()
+		&& now.GetDigit() == old.GetDigit() && now.GetDelay() == old.GetDelay());
+	if (bChanged)
+	{
+		SetModified(true);
+	}
+	// 軸の範囲の更新と知らせ-----------------------------------------------------------------------
+	const bool	bSteps	= m_data.GetSteps() != nSteps;
+	if (bSteps)
+	{
+		ClampRanges();
+	}
+	if (bScale)
+	{
+		ResetSeriesScale(nCh);
+	}
+	if (bChanged)
+	{
+		NotifyGraphs();		// 凡例の名前と、遅れ時間
+	}
+	Notify(DOC_EDIT | (bSteps ? DOC_STEPS : 0));
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMuFTDRDoc::ChangeSamplingRate
+// [機能]	サンプリングの指定を変え、ステップ数が変われば表示範囲を収める
+// [引数]	nType	: 指定の種類
+//			fRate	: 指定の値
+// [戻値]	true:変更できた、false:チャンネルがないか受け付けない値
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+bool CMuFTDRDoc::ChangeSamplingRate(int nType, float fRate)
+{
+	const int		nOldType	= m_data.GetRateType();
+	const float		fOldRate	= m_data.GetRate();
+	const int64_t	nSteps		= m_data.GetSteps();
+	if (m_data.GetChannels() <= 0 || !m_data.ChangeSamplingRate(nType, fRate))
+	{
+		return false;
+	}
+	if (nType != nOldType || fRate != fOldRate)
+	{
+		SetModified(true);
+	}
+	const bool	bSteps	= m_data.GetSteps() != nSteps;
+	if (bSteps)
+	{
+		ClampRanges();
+	}
+	// 旧版と同じく、グラフは描き直さない
+	Notify(DOC_EDIT | (bSteps ? DOC_STEPS : 0));
+	return true;
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMuFTDRDoc::SetChannelSave
+// [機能]	情報ページ4の保存するかどうかを設定する。変更フラグは立てない
+// [引数]	nCh		: チャンネル番号
+//			bSave	: true:保存する
+// [戻値]	なし
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CMuFTDRDoc::SetChannelSave(int nCh, bool bSave)
+{
+	if (m_data.SetChannelSave(nCh, bSave))
+	{
+		Notify(DOC_TABLE);
+	}
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMuFTDRDoc::SetChannelAffix
+// [機能]	情報ページ4の名称の前後に付ける文字を設定する。変更フラグは立てない
+// [引数]	nCh		: チャンネル番号
+//			pszPre	: 前に付ける文字列
+//			pszPost	: 後に付ける文字列
+// [戻値]	なし
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CMuFTDRDoc::SetChannelAffix(int nCh, const char* pszPre, const char* pszPost)
+{
+	if (m_data.SetChannelAffix(nCh, pszPre, pszPost))
+	{
+		Notify(DOC_EDIT);
+	}
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMuFTDRDoc::ResetSeriesScale
+// [機能]	系列の軸の範囲と桁を、チャンネルの値に戻す(旧版の ChangeGraph)
+// [引数]	nCh	: チャンネル番号。負なら全チャンネル
+// [戻値]	なし
+// [備考]	軸を固定した面は、桁だけを合わせる
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CMuFTDRDoc::ResetSeriesScale(int nCh)
+{
+	bool	bAny	= false;
+	for (SGraphState& graph : m_aGraph)
+	{
+		bool	bChanged	= false;
+		// 系列ごとの更新([0] は X軸)---------------------------------------------------------------
+		for (int i = 1; i <= HS_CHART_SERIES && i < graph.cfg.GetSize(); ++i)
+		{
+			CHsLineChartCfg&	cfg	= graph.cfg[i];
+			if (cfg.m_nChannel < 0 || cfg.m_nChannel >= m_data.GetChannels() || (nCh >= 0 && cfg.m_nChannel != nCh))
+			{
+				continue;
+			}
+			const CHsScaleData&	channel	= m_data.GetChannel(cfg.m_nChannel);
+			// 軸の範囲は、固定していない面だけ戻す
+			if (!graph.cfg.m_bLockScale && (cfg.m_dFrom != channel.GetZero() || cfg.m_dTo != channel.GetFull()))
+			{
+				cfg.m_dFrom	= channel.GetZero();
+				cfg.m_dTo	= channel.GetFull();
+				bChanged	= true;
+			}
+			// 表示の桁
+			if (cfg.m_nDigit != channel.GetDigit())
+			{
+				cfg.m_nDigit	= channel.GetDigit();
+				bChanged		= true;
+			}
+		}
+		if (bChanged)
+		{
+			++graph.nRevision;
+			bAny = true;
+		}
+	}
+	if (bAny)
+	{
+		Notify(DOC_GRAPH);
+	}
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMuFTDRDoc::OnSaved
+// [機能]	TMD の保存に成功した後の状態にする
+// [引数]	pszUtf8Path	: 保存したファイル名(UTF-8)
+//			nCompress	: 保存した圧縮の種類
+//			eMagic		: 保存した TMD の種類
+// [戻値]	なし
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CMuFTDRDoc::OnSaved(const char* pszUtf8Path, int32_t nCompress, EHsTmdMagic eMagic)
+{
+	const CHsString	strPath	= pszUtf8Path;
+	m_data.SetCompressType(nCompress);
+	m_data.SetMagicType(eMagic);
+	m_data.SetFileName(strPath);
+	m_strPath = strPath;
+	m_strFormat.Empty();
+	SetModified(false);
+	Notify(DOC_EDIT);
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMuFTDRDoc::Append
+// [機能]	データを後ろにつなぐ
+// [引数]	add			: つなぐデータ
+//			nGap		: 間に空けるステップ数
+//			pProgress	: 進み具合の表示と中止
+//			bNotify		: false:続けて呼んだ後に NotifyEdited を呼ぶ
+// [戻値]	編集の結果
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+EHsEditResult CMuFTDRDoc::Append(const CHsDataMF& add, int64_t nGap, IHsProgress* pProgress, bool bNotify)
+{
+	return Edited(CHsDataEdit::Append(m_data, add, nGap, pProgress), true, bNotify);
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMuFTDRDoc::Marge
+// [機能]	add のチャンネルを、重ね合わせる点を合わせて加える
+// [引数]	add			: 周波数を合わせた追加データ
+//			nPosOrg		: 現在データの重ね合わせる点
+//			nPosAdd		: 追加データの重ね合わせる点
+//			pProgress	: 進み具合の表示と中止
+// [戻値]	マージの結果
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+HsMargeResult CMuFTDRDoc::Marge(const CHsDataMF& add, int64_t nPosOrg, int64_t nPosAdd, IHsProgress* pProgress)
+{
+	const HsMargeResult	result	= CHsDataEdit::Marge(m_data, add, nPosOrg, nPosAdd, pProgress, false);
+	Edited(result.eResult, false);		// 旧版は、保存範囲を再計算しない
+	return result;
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMuFTDRDoc::AppendBlank
+// [機能]	空のデータを後ろに追加する
+// [引数]	nSteps		: 追加するステップ数
+//			pProgress	: 進み具合の表示と中止
+// [戻値]	編集の結果
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+EHsEditResult CMuFTDRDoc::AppendBlank(int64_t nSteps, IHsProgress* pProgress)
+{
+	return Edited(CHsDataEdit::AppendBlank(m_data, nSteps, pProgress), true);
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMuFTDRDoc::InsertChannels
+// [機能]	チャンネルを挿入し、番号で覚えている設定をずらす
+// [引数]	nAfter		: 挿入する位置の指定(CHsDataEdit::InsertPos で位置にする)
+//			nType		: 追加するチャンネルの型
+//			nCount		: 追加する本数
+//			pProgress	: 進み具合の表示と中止
+// [戻値]	編集の結果
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+EHsEditResult CMuFTDRDoc::InsertChannels(int nAfter, int nType, int nCount, IHsProgress* pProgress)
+{
+	const int			nChannels	= m_data.GetChannels();
+	const int			nAt			= CHsDataEdit::InsertPos(nAfter, nChannels);
+	const EHsEditResult	eResult		= CHsDataEdit::InsertChannels(m_data, nAfter, nType, nCount, pProgress);
+	if (eResult == EHsEditResult::Ok)
+	{
+		ShiftChannels(nAt, nCount, nChannels);
+	}
+	return Edited(eResult, false);
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMuFTDRDoc::ShiftChannels
+// [機能]	チャンネルの挿入に合わせ、設定と統計の結果のチャンネル番号をずらす
+// [引数]	nAt			: 挿入した位置
+//			nCount		: 挿入した本数
+//			nChannels	: 挿入前の本数
+// [戻値]	なし
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CMuFTDRDoc::ShiftChannels(int nAt, int nCount, int nChannels)
+{
+	const auto	Shift	= [=](int& nCh) { nCh = HsShiftChannel(nCh, nAt, nCount, nChannels); };
+	for (SGraphState& graph : m_aGraph)
+	{
+		for (int i = 1; i <= HS_CHART_SERIES && i < graph.cfg.GetSize(); ++i)		// [0] のX軸は時間の単位
+		{
+			Shift(graph.cfg[i].m_nChannel);
+		}
+	}
+	Shift(m_anal.filter.nChannel);
+	Shift(m_anal.histX.nChannel);
+	Shift(m_anal.histY.nChannel);
+	m_anal.stat.ShiftChannels(nAt, nCount);
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMuFTDRDoc::DeleteRange
+// [機能]	nStart から nEnd まで(両端を含む)を除く
+// [引数]	nStart		: 最初の位置
+//			nEnd		: 最後の位置
+//			pProgress	: 進み具合の表示と中止
+// [戻値]	編集の結果
+// [備考]	範囲内の読み取り線は消し、後ろの線は前へずらす
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+EHsEditResult CMuFTDRDoc::DeleteRange(int64_t nStart, int64_t nEnd, IHsProgress* pProgress)
+{
+	const EHsEditResult	eResult	= CHsDataEdit::DeleteRange(m_data, nStart, nEnd, pProgress,
+		IsDelayEnabled());
+	if (eResult != EHsEditResult::Ok)
+	{
+		return eResult;
+	}
+	m_lines.RemoveRange(nStart, nEnd);
+	Edited(eResult, true);
+	Notify(DOC_LINES);
+	return eResult;
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMuFTDRDoc::RemoveNoData
+// [機能]	欠測の行を除き、読み取り線の位置も合わせる
+// [引数]	nCh			: 判定するチャンネル番号
+//			dThreshold	: 判定のしきい値
+//			pProgress	: 進み具合の表示と中止
+// [戻値]	編集の結果
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+EHsEditResult CMuFTDRDoc::RemoveNoData(int nCh, double dThreshold, IHsProgress* pProgress)
+{
+	// 線の位置は画面の番号だが、範囲の削除と同じく、除く行の番号とみなす
+	CHsInt64Array	anLine;
+	if (!anLine.SetSize(m_lines.GetSize()))
+	{
+		return EHsEditResult::NoMemory;
+	}
+	// 読み取り線の位置の控え-----------------------------------------------------------------------
+	for (int64_t i = 0; i < m_lines.GetSize(); ++i)
+	{
+		anLine[i] = m_lines.GetAt(i);
+	}
+	// 行の削除-------------------------------------------------------------------------------------
+	int64_t				nRemoved	= 0;
+	const EHsEditResult	eResult		= CHsDataEdit::RemoveNoData(m_data, nCh, dThreshold, &nRemoved, pProgress, &anLine);
+	// 除く行がなければ、変更にしない
+	if (eResult != EHsEditResult::Ok || nRemoved == 0)
+	{
+		return eResult;
+	}
+	m_lines.Assign(std::move(anLine));
+	Edited(eResult, false);
+	Notify(DOC_LINES);
+	return eResult;
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMuFTDRDoc::Edited
+// [機能]	編集に成功したら、保存の範囲を合わせて知らせる
+// [引数]	eResult	: 編集の結果。Ok 以外は何もしない
+//			bRange	: true:旧版が保存の範囲を再計算する操作
+//			bNotify	: true:NotifyEdited を呼ぶ
+// [戻値]	eResult をそのまま返す
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+EHsEditResult CMuFTDRDoc::Edited(EHsEditResult eResult, bool bRange, bool bNotify)
+{
+	if (eResult != EHsEditResult::Ok)
+	{
+		return eResult;
+	}
+	// 「全部」の範囲は、古い点数のままにしない
+	if (bRange || m_saveRange.GetRangeMode() == EHsRangeMode::All)
+	{
+		m_saveRange.Refresh(m_data);
+	}
+	if (bNotify)
+	{
+		NotifyEdited();
+	}
+	return eResult;
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMuFTDRDoc::NotifyEdited
+// [機能]	表示範囲と部分トレンドの範囲を新しい点数に合わせ、変更フラグを立てて知らせる
+// [引数]	なし
+// [戻値]	なし
+// [備考]	読み取り線は変えない
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CMuFTDRDoc::NotifyEdited()
+{
+	// 旧版は、X軸の値から表示範囲を求め直す。％のときだけ番号が変わる
+	for (SGraphState& graph : m_aGraph)
+	{
+		const CHsLineChartCfg&	cfgX	= graph.cfg[HS_CHART_X];
+		if (cfgX.m_nChannel == HS_TIME_MODE_PERCENT)
+		{
+			graph.nStart	= m_data.GetPos(cfgX.m_nChannel, cfgX.m_dFrom);
+			graph.nEnd		= m_data.GetPos(cfgX.m_nChannel, cfgX.m_dTo);
+		}
+	}
+	// 範囲をデータの中に収め、X軸の値を合わせる----------------------------------------------------
+	ClampRanges();
+	for (SGraphState& graph : m_aGraph)
+	{
+		UpdateAxisX(graph);
+	}
+	TouchGraphs();
+	SetModified(true);
+	Notify(DOC_VALUES);
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMuFTDRDoc::ClampRanges
+// [機能]	部分トレンドと面の表示範囲を、データの中に収める
+// [引数]	なし
+// [戻値]	なし
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CMuFTDRDoc::ClampRanges()
+{
+	const int64_t	nSteps	= m_data.GetSteps();
+	m_nClipStart	= std::min(m_nClipStart, nSteps);
+	m_nClipEnd		= std::min(m_nClipEnd, nSteps);
+	if (!HasData())
+	{
+		return;
+	}
+	const int64_t	nLast	= GetLast();
+	for (SGraphState& graph : m_aGraph)
+	{
+		const int64_t	nWidth	= std::min(graph.nEnd - graph.nStart, nLast);
+		// 幅がなければ全部を表示する
+		if (nWidth <= 0)
+		{
+			graph.nStart	= 0;
+			graph.nEnd		= nLast;
+		}
+		else
+		{
+			graph.nStart	= std::clamp<int64_t>(graph.nStart, 0, nLast - nWidth);
+			graph.nEnd		= graph.nStart + nWidth;
+		}
+	}
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMuFTDRDoc::UpdateAxisX
+// [機能]	表示範囲に合わせて、X軸の設定の値を更新する
+// [引数]	graph	: 対象の面
+// [戻値]	なし
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CMuFTDRDoc::UpdateAxisX(SGraphState& graph)
+{
+	CHsLineChartCfg&	cfgX	= graph.cfg[HS_CHART_X];
+	cfgX.m_dFrom	= m_data.GetTime(cfgX.m_nChannel, graph.nStart);
+	cfgX.m_dTo		= m_data.GetTime(cfgX.m_nChannel, graph.nEnd);
+}

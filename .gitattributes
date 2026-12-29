@@ -1,0 +1,12 @@
+# 取込みのcfgは、行末(CRLF)も原本と同じにする。文字コードは UTF-8
+src/plugin/cfg/* -text
+src/plugin_priv/cfg/* -text
+# 内蔵する既定のgrpは、原本とbyte単位で同じにする
+src/lib/HsGraph/grp/* -text
+# WSL の make も読むので、行末は LF にする
+Makefile text eol=lf
+# 実行ファイルとプラグインは変換しない
+*.exe binary
+*.dll binary
+*.so binary
+bin_linux/MuFTDR2 binary

@@ -1,0 +1,11 @@
+build/
+# 実行ファイルとプラグインの出力、実行時にできるファイル
+bin_win/
+bin_linux/
+vcpkg_installed/
+__pycache__/
+golden_import/
+golden_calc/
+golden_save/
+golden_graph/
+data/

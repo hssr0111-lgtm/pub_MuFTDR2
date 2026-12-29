@@ -1,0 +1,23 @@
+[Calc Config]
+Step=1
+
+[Output Data]
+ES	飽和水蒸気圧	hPa	0	60	2
+AH	絶対湿度	g/m3	0	20	2
+TEMP_LAG	気温の遅れ平均	degC	0	40	2
+FLOW_SUM	積算流量	L	0	400	1
+
+[Pre Formula]
+// 1回だけ計算する式。定数と、前の値を覚える変数を用意する
+K=0.02
+tmp_t=20
+tmp_sum=0
+
+[Formula]
+// 毎ステップ計算する式
+ES=CalcSatPressure(TEMP)
+AH=216.7*ES*HUMI/100/(TEMP+273.15)
+tmp_t=tmp_t+(TEMP-tmp_t)*K
+TEMP_LAG=tmp_t
+tmp_sum=tmp_sum+(RUN>0.5)*FLOW/60/Sys_SmpRateHz
+FLOW_SUM=tmp_sum

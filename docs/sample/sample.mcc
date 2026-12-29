@@ -1,0 +1,12 @@
+[Range Setting]
+Position Unit=3
+Select Delay Count=0
+Duration Data Count=0
+Integrate Step=0
+Display Trend Step=1
+
+[Multi Part Setting]
+Count=3
+Part1=0	120
+Part2=120	360
+Part3=480	120

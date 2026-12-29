@@ -1,0 +1,5 @@
+/* Linux のプラグインが公開する名前。入口の関数だけにする */
+{
+	global: HsImportGetPlugin;
+	local: *;
+};

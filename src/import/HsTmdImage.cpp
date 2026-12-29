@@ -1,0 +1,272 @@
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+//	装置		:	MuFTDR2 時系列データ表示・解析（データ取込み）
+//	ファイル名	:	HsTmdImage.cpp
+//	目的		:	TMDイメージの組立て
+//	作成		:	2026/12/23	渡辺　裕朗
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+#include "import/HsTmdImage.h"
+
+#include <cstring>
+
+#include "lib/base/HsConv.h"
+#include "lib/base/HsCrc32.h"
+
+namespace
+{
+	// ヘッダー、チャンネル情報1本分の大きさ [byte]
+	constexpr int64_t	HEADER_SIZE	= sizeof(HSS_TMD_HEADER);
+	constexpr int64_t	INFO_SIZE	= sizeof(HSS_TMD_DATAINFO);
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CHsTmdImage::Create
+// [機能]	ヘッダーと、0で埋めたチャンネル情報を置く。前の内容は捨て、データは空にする
+// [引数]	header		: ヘッダー。dwChNum は nChannels に置き換える
+//			nChannels	: チャンネル数(0～INT32_MAX)
+// [戻値]	true:成功、false:チャンネル数が範囲外か、確保の失敗
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+bool CHsTmdImage::Create(const HSS_TMD_HEADER& header, int64_t nChannels)
+{
+	Clear();
+	if (nChannels < 0 || nChannels > INT32_MAX || !m_abImage.SetSize(HEADER_SIZE + nChannels * INFO_SIZE))
+	{
+		return false;
+	}
+	m_nChannels = nChannels;
+	SetHeader(header);
+	return true;
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CHsTmdImage::Clear
+// [機能]	イメージを空にする
+// [引数]	なし
+// [戻値]	なし
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CHsTmdImage::Clear()
+{
+	m_abImage.RemoveAll();
+	m_nChannels = 0;
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CHsTmdImage::GetHeader
+// [機能]	ヘッダーの写しを返す
+// [引数]	なし
+// [戻値]	ヘッダー。Create の前は全部0
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+HSS_TMD_HEADER CHsTmdImage::GetHeader() const
+{
+	HSS_TMD_HEADER	header	= {};
+	if (m_abImage.GetSize() >= HEADER_SIZE)
+	{
+		std::memcpy(&header, m_abImage.GetData(), sizeof(header));
+	}
+	return header;
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CHsTmdImage::SetHeader
+// [機能]	ヘッダーを書き換える。Create の前は何もしない
+// [引数]	header	: ヘッダー。dwChNum は使わず、現在のチャンネル数にする
+// [戻値]	なし
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CHsTmdImage::SetHeader(const HSS_TMD_HEADER& header)
+{
+	if (m_abImage.GetSize() < HEADER_SIZE)
+	{
+		return;
+	}
+	HSS_TMD_HEADER	copy	= header;
+	copy.dwChNum = static_cast<uint32_t>(m_nChannels);
+	std::memcpy(m_abImage.GetData(), &copy, sizeof(copy));
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CHsTmdImage::GetChannel
+// [機能]	チャンネル情報の写しを返す
+// [引数]	nCh	: チャンネル番号(0から)
+// [戻値]	チャンネル情報。範囲外は全部0
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+HSS_TMD_DATAINFO CHsTmdImage::GetChannel(int64_t nCh) const
+{
+	HSS_TMD_DATAINFO	info	= {};
+	if (nCh >= 0 && nCh < m_nChannels)
+	{
+		std::memcpy(&info, m_abImage.GetData() + HEADER_SIZE + nCh * INFO_SIZE, sizeof(info));
+	}
+	return info;
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CHsTmdImage::SetChannel
+// [機能]	チャンネル情報を書き換える
+// [引数]	nCh		: チャンネル番号(0から)
+//			info	: チャンネル情報
+// [戻値]	true:成功、false:チャンネル番号が範囲外
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+bool CHsTmdImage::SetChannel(int64_t nCh, const HSS_TMD_DATAINFO& info)
+{
+	if (nCh < 0 || nCh >= m_nChannels)
+	{
+		return false;
+	}
+	std::memcpy(m_abImage.GetData() + HEADER_SIZE + nCh * INFO_SIZE, &info, sizeof(info));
+	return true;
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CHsTmdImage::AddData
+// [機能]	末尾に0で埋めた領域を足す
+// [引数]	nBytes	: 足す大きさ [byte]。1以上
+// [戻値]	足した領域の先頭。Create の前、大きさが不正、確保の失敗は nullptr
+// [備考]	返した位置は次の追加で無効になる
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+uint8_t* CHsTmdImage::AddData(int64_t nBytes)
+{
+	const int64_t	nOld	= m_abImage.GetSize();
+	if (nOld < HEADER_SIZE || nBytes <= 0 || nBytes > INT64_MAX - nOld || !m_abImage.SetSize(nOld + nBytes))
+	{
+		return nullptr;
+	}
+	return m_abImage.GetData() + nOld;
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CHsTmdImage::AddGroups
+// [機能]	グループのイメージのデータ部を足す
+// [引数]	aGroup		: グループ。2つ以上
+//			abWidth		: 列の幅 [byte]。全グループの列をグループの順に並べる
+//			adwChannel	: 列の最初のチャンネルの番号。abWidth と同じ並び
+// [戻値]	行の領域の先頭。指定の数が合わない、大きすぎる、確保の失敗は nullptr
+// [備考]	欄の決まりは BLOSC2 のグループと同じ(索引は 0 個)。行の内容は、返した先に呼び出し側で書く
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+uint8_t* CHsTmdImage::AddGroups(const CHsArray<HsTmdImageGroup>& aGroup, const CHsByteArray& abWidth,
+	const CHsDWordArray& adwChannel)
+{
+	const int64_t	nGroups		= aGroup.GetSize();
+	const int64_t	nColumns	= abWidth.GetSize();
+	if (nGroups < 2 || nGroups > UINT16_MAX || nColumns < nGroups || nColumns > INT32_MAX || adwChannel.GetSize() != nColumns)
+	{
+		return nullptr;
+	}
+	const int64_t	nLead	= sizeof(HSS_TMD_BLOCK_HEADER) + nGroups * static_cast<int64_t>(sizeof(HSS_TMD_BLOCK_GROUP))
+		+ nColumns * static_cast<int64_t>(sizeof(HSS_TMD_BLOCK_COLUMN));
+	int64_t			nRowsSize	= 0;
+	int64_t			nSum		= 0;
+	for (int64_t g = 0; g < nGroups; ++g)
+	{
+		const HsTmdImageGroup&	group	= aGroup[g];
+		if (group.nRows <= 0 || group.dwStepSize == 0 || group.nRows > (INT64_MAX / 2 - nRowsSize) / group.dwStepSize)
+		{
+			return nullptr;
+		}
+		nRowsSize	+= group.nRows * group.dwStepSize;
+		nSum		+= group.dwColumns;
+	}
+	if (nSum != nColumns)
+	{
+		return nullptr;
+	}
+	uint8_t*	pTop	= AddData(nLead + nRowsSize);
+	if (!pTop)
+	{
+		return nullptr;
+	}
+	// グループ表と列の表---------------------------------------------------------------------------
+	uint8_t*	pGroup	= pTop + sizeof(HSS_TMD_BLOCK_HEADER);
+	uint8_t*	pColumn	= pGroup + nGroups * static_cast<int64_t>(sizeof(HSS_TMD_BLOCK_GROUP));
+	int64_t		nColumn	= 0;
+	for (int64_t g = 0; g < nGroups; ++g)
+	{
+		const HsTmdImageGroup&	from	= aGroup[g];
+		HSS_TMD_BLOCK_GROUP		group	= {};
+		group.qwSteps		= static_cast<uint64_t>(from.nRows);
+		group.nStartOffset	= from.nStartOffset;
+		group.dSmpRate		= from.dSmpRate;
+		group.cSmpRateType	= static_cast<int8_t>(from.nRateType);
+		group.dwColumns		= from.dwColumns;
+		group.dwStepSize	= from.dwStepSize;
+		group.dwBlockRows	= HS_TMD_BLOCK_ROWS;		// 圧縮していないので使わない。範囲内の値にする
+		std::memcpy(pGroup + g * sizeof(group), &group, sizeof(group));
+		for (uint32_t c = 0; c < from.dwColumns; ++c, ++nColumn)
+		{
+			HSS_TMD_BLOCK_COLUMN	column	= {};
+			column.ucWidth		= abWidth[nColumn];
+			column.wGroup		= static_cast<uint16_t>(g);
+			column.dwReserved	= adwChannel[nColumn];
+			std::memcpy(pColumn + nColumn * sizeof(column), &column, sizeof(column));
+		}
+	}
+	// 先頭の構造体。CRC はこの欄を 0 として、列の表の終わりまで-------------------------------------
+	HSS_TMD_BLOCK_HEADER	header	= {};
+	std::memcpy(header.szMagic, HS_TMD_BLOCK_MAGIC, sizeof(header.szMagic));
+	header.wVersion		= HS_TMD_BLOCK_VERSION;
+	header.wHeaderSize	= sizeof(header);
+	header.dwGroups		= static_cast<uint32_t>(nGroups);
+	header.dwColumns	= static_cast<uint32_t>(nColumns);
+	std::memcpy(pTop, &header, sizeof(header));
+	header.dwCrc32		= HsCrc32(pTop, nLead);
+	std::memcpy(pTop, &header, sizeof(header));
+	return pTop + nLead;
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CHsTmdImage::PutField
+// [機能]	UTF-8の文字列を固定長の欄へ Shift_JIS で入れる。残りは0で埋める
+// [引数]	pField	: 欄の先頭。nullptr なら何もしない
+//			nSize	: 欄の大きさ [byte]。0以下なら何もしない
+//			pszUtf8	: 入れる文字列(UTF-8)
+// [戻値]	なし
+// [備考]	文字の途中では切らず、終端の '\0' を1byte残す
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CHsTmdImage::PutField(char* pField, int nSize, const char* pszUtf8)
+{
+	if (!pField || nSize <= 0)
+	{
+		return;
+	}
+	const CHsString	strSjis	= CHsConv::Utf8ToSjis(pszUtf8);
+	const int		nLen	= strSjis.GetLength();
+	int				nCopy	= 0;
+	// 欄に入る文字数だけ、文字単位で数える---------------------------------------------------------
+	while (nCopy < nLen)
+	{
+		const unsigned char	c		= static_cast<unsigned char>(strSjis[nCopy]);
+		// Shift_JIS の先行バイトなら2byteの文字
+		const int			nChar	= ((c >= 0x81 && c <= 0x9F) || (c >= 0xE0 && c <= 0xFC)) ? 2 : 1;
+		if (c == 0 || nCopy + nChar > nLen || nCopy + nChar > nSize - 1)
+		{
+			break;
+		}
+		nCopy += nChar;
+	}
+	std::memset(pField, 0, static_cast<size_t>(nSize));
+	// 欄へ写す-------------------------------------------------------------------------------------
+	std::memcpy(pField, strSjis.GetData(), static_cast<size_t>(nCopy));
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CHsTmdImage::GetField
+// [機能]	固定長の欄(Shift_JIS)を '\0' までか欄の全長で切り出して UTF-8 にする
+// [引数]	pField	: 欄の先頭
+//			nSize	: 欄の大きさ [byte]
+// [戻値]	UTF-8の文字列。pField が nullptr か nSize が0以下なら空
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+CHsString CHsTmdImage::GetField(const char* pField, int nSize)
+{
+	if (!pField || nSize <= 0)
+	{
+		return CHsString();
+	}
+	const void*	pEnd	= std::memchr(pField, '\0', static_cast<size_t>(nSize));
+	const int	nLen	= pEnd ? static_cast<int>(static_cast<const char*>(pEnd) - pField) : nSize;
+	return CHsConv::SjisToUtf8(pField, nLen);
+}
