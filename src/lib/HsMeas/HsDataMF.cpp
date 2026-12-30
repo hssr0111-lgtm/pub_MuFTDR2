@@ -6,7 +6,9 @@
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 #include "lib/HsMeas/HsDataMF.h"
 
+#include <cassert>
 #include <cmath>
+#include <cstddef>
 #include <cstring>
 #include <new>
 #include <utility>
@@ -82,7 +84,7 @@ namespace
 	{
 		const void*	pEnd	= std::memchr(pField, '\0', static_cast<size_t>(nSize));
 		const int	nLen	= pEnd ? static_cast<int>(static_cast<const char*>(pEnd) - pField) : nSize;
-		return eMagic == EHsTmdMagic::Mk2 ? CHsString(pField, nLen) : CHsConv::SjisToUtf8(pField, nLen);
+		return HsIsUtf8Tmd(eMagic) ? CHsString(pField, nLen) : CHsConv::SjisToUtf8(pField, nLen);
 	}
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -136,6 +138,35 @@ namespace
 		const bool	bLeap	= (nYear % 4 == 0 && nYear % 100 != 0) || nYear % 400 == 0;
 		return DAYS[nMonth - 1] + ((nMonth == 2 && bLeap) ? 1 : 0);
 	}
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	HsTmdMagicFromName
+// [機能]	ヘッダーのマジックから TMD の版を求める
+// [引数]	pMagic	: マジックの先頭(HS_TMD_MAGIC_LEN byte 以上)
+//			eMagic	: 版の出力先
+// [戻値]	false:TMD ではない
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+bool HsTmdMagicFromName(const char* pMagic, EHsTmdMagic& eMagic)
+{
+	if (std::memcmp(pMagic, HS_TMD_MAGIC_MK1, HS_TMD_MAGIC_LEN) == 0)
+	{
+		eMagic = EHsTmdMagic::Mk1;
+	}
+	else if (std::memcmp(pMagic, HS_TMD_MAGIC_MK2, HS_TMD_MAGIC_LEN) == 0)
+	{
+		eMagic = EHsTmdMagic::Mk2;
+	}
+	else if (std::memcmp(pMagic, HS_TMD_MAGIC_MK3, HS_TMD_MAGIC_LEN) == 0)
+	{
+		eMagic = EHsTmdMagic::Mk3;
+	}
+	else
+	{
+		return false;
+	}
+	return true;
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -224,21 +255,13 @@ EHsLoadResult CHsDataMF::Read(CHsDataSource& source, IHsProgress* pProgress)
 
 	HSS_TMD_HEADER	header		= {};
 	const int64_t	nHeaderRead	= source.Read(&header, sizeof(header));
-	if (nHeaderRead < HS_TMD_MAGIC_LEN)
+	if (nHeaderRead < HS_TMD_MAGIC_LEN || !HsTmdMagicFromName(header.szMagic, m_eMagic))
 	{
 		return EHsLoadResult::NotTmd;
 	}
-	if (std::memcmp(header.szMagic, HS_TMD_MAGIC_MK1, HS_TMD_MAGIC_LEN) == 0)
+	if (m_eMagic == EHsTmdMagic::Mk3)
 	{
-		m_eMagic = EHsTmdMagic::Mk1;
-	}
-	else if (std::memcmp(header.szMagic, HS_TMD_MAGIC_MK2, HS_TMD_MAGIC_LEN) == 0)
-	{
-		m_eMagic = EHsTmdMagic::Mk2;
-	}
-	else
-	{
-		return EHsLoadResult::NotTmd;
+		return ReadMk3(source, &header, nHeaderRead, pProgress);
 	}
 	if (nHeaderRead != static_cast<int64_t>(sizeof(header)))
 	{
@@ -268,15 +291,12 @@ EHsLoadResult CHsDataMF::Read(CHsDataSource& source, IHsProgress* pProgress)
 		{
 			return EHsLoadResult::ReadError;
 		}
-		m_aScale[i] = CHsScaleData(info, m_eMagic == EHsTmdMagic::Mk2);
+		m_aScale[i] = CHsScaleData(info, HsIsUtf8Tmd(m_eMagic));
 	}
-	// ステップ内の位置と、遅れのステップ数の計算---------------------------------------------------
-	int64_t	nCalcSize	= 0;
-	if (!m_aScale.MakeOffsetTable(nCalcSize) || nCalcSize > static_cast<int64_t>(m_dwStepSize))
+	if (!MakeChannelTable())
 	{
 		return EHsLoadResult::Corrupt;
 	}
-	m_aScale.CalcOffset(m_fSmpRate, m_nSmpRateType);
 
 	// データの読込み===============================================================================
 	const int64_t	nRest	= nInfoRest - nChannels * static_cast<int64_t>(sizeof(HSS_TMD_DATAINFO));
@@ -291,6 +311,124 @@ EHsLoadResult CHsDataMF::Read(CHsDataSource& source, IHsProgress* pProgress)
 		return source.GetFile() ? EHsLoadResult::Corrupt : ReadGroupImage(source, nRest, pProgress);
 	}
 	return EHsLoadResult::Corrupt;
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CHsDataMF::ReadMk3
+// [機能]	TMD_MK3 のヘッダー、チャンネル情報、データを順に読む
+// [引数]	source		: 読込み元
+//			pHead		: 読み込み済みの、ファイルの先頭
+//			nHead		: pHead の大きさ [byte]。HSS_TMD_HEADER の大きさ以下
+//			pProgress	: 進み具合の通知先、nullptr なら通知しない
+// [戻値]	結果
+// [備考]	数値の欄は m_header に写し、文字列はメンバーだけに持つ(m_header の文字列の欄は空)
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+EHsLoadResult CHsDataMF::ReadMk3(CHsDataSource& source, const void* pHead, int64_t nHead, IHsProgress* pProgress)
+{
+	// ヘッダーと版=================================================================================
+	const int64_t	nFileSize	= source.GetSize();
+	HSS_TMD3_HEADER	head		= {};
+	std::memcpy(&head, pHead, static_cast<size_t>(nHead));
+	if (nHead < static_cast<int64_t>(offsetof(HSS_TMD3_HEADER, wHeaderSize)) || head.wVersion == 0)
+	{
+		return EHsLoadResult::Corrupt;
+	}
+	// 新しい版は、以降の構造が分からない
+	if (head.wVersion > HS_TMD3_VERSION)
+	{
+		return EHsLoadResult::Unsupported;
+	}
+	if (nFileSize < static_cast<int64_t>(sizeof(head)))
+	{
+		return EHsLoadResult::Corrupt;
+	}
+	const int64_t	nHeadRest	= static_cast<int64_t>(sizeof(head)) - nHead;
+	if (source.Read(reinterpret_cast<uint8_t*>(&head) + nHead, nHeadRest) != nHeadRest)
+	{
+		return EHsLoadResult::ReadError;
+	}
+	// チャンネル数がファイルの大きさに収まるかの確認-----------------------------------------------
+	const int64_t	nHeaderSize		= head.wHeaderSize;
+	const int64_t	nChannelSize	= head.wChannelSize;
+	const int64_t	nChannels		= head.dwChNum;
+	if (nHeaderSize < static_cast<int64_t>(sizeof(head)) || nHeaderSize > nFileSize
+		|| nChannelSize < static_cast<int64_t>(sizeof(HSS_TMD3_CHANNEL))
+		|| nChannels <= 0 || nChannels > (nFileSize - nHeaderSize) / nChannelSize || nChannels > INT32_MAX)
+	{
+		return EHsLoadResult::Corrupt;
+	}
+	// ヘッダーとチャンネル全部を読んで CRC を確かめる==============================================
+	const int64_t	nLead	= nHeaderSize + nChannels * nChannelSize;
+	CHsByteArray	abLead;
+	if (!abLead.SetSize(nLead))
+	{
+		return EHsLoadResult::NoMemory;
+	}
+	std::memcpy(abLead.GetData(), &head, sizeof(head));
+	const int64_t	nLeadRest	= nLead - static_cast<int64_t>(sizeof(head));
+	if (source.Read(abLead.GetData() + sizeof(head), nLeadRest) != nLeadRest)
+	{
+		return EHsLoadResult::ReadError;
+	}
+	std::memset(abLead.GetData() + offsetof(HSS_TMD3_HEADER, dwCrc32), 0, sizeof(head.dwCrc32));
+	if (HsCrc32(abLead.GetData(), nLead) != head.dwCrc32 || head.nCompress != HS_TMD_COMPRESS_BLOSC2
+		|| head.qwStepSize == 0 || head.qwStepSize > UINT32_MAX || head.qwSteps > static_cast<uint64_t>(INT64_MAX))
+	{
+		return EHsLoadResult::Corrupt;
+	}
+	// ヘッダーの内容===============================================================================
+	HSS_TMD_HEADER	header	= {};
+	std::memcpy(header.szMagic, HS_TMD_MAGIC_MK3, sizeof(header.szMagic));
+	header.nType		= head.nCompress;
+	header.fSmpRate		= static_cast<float>(head.dSmpRate);
+	header.cSmpRateType	= head.cSmpRateType;
+	header.dwChNum		= head.dwChNum;
+	header.dwStepNum	= static_cast<uint32_t>(head.qwSteps);
+	header.dwStepSize	= static_cast<uint32_t>(head.qwStepSize);
+	ApplyHeader(header);
+	m_nDeclaredSteps	= static_cast<int64_t>(head.qwSteps);
+	m_strStartTime		= FieldToString(head.szTime, sizeof(head.szTime), m_eMagic);
+	m_strDeviceName		= FieldToString(head.szDeviceName, sizeof(head.szDeviceName), m_eMagic);
+	for (int i = 0; i < 4; ++i)
+	{
+		m_astrComment[i] = FieldToString(head.szzComment[i], sizeof(head.szzComment[i]), m_eMagic);
+	}
+	// チャンネル情報===============================================================================
+	if (!m_aScale.SetSize(nChannels))
+	{
+		return EHsLoadResult::NoMemory;
+	}
+	for (int64_t i = 0; i < nChannels; ++i)
+	{
+		HSS_TMD3_CHANNEL	channel;
+		std::memcpy(&channel, abLead.GetData() + nHeaderSize + i * nChannelSize, sizeof(channel));
+		m_aScale[i] = CHsScaleData(channel);
+	}
+	if (!MakeChannelTable())
+	{
+		return EHsLoadResult::Corrupt;
+	}
+	// データの読込み===============================================================================
+	// 索引の位置を移動して読むので、ファイルだけ
+	return source.GetFile() ? ReadBlosc2(*source.GetFile(), nFileSize - nLead, pProgress) : EHsLoadResult::Corrupt;
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CHsDataMF::MakeChannelTable
+// [機能]	読み込んだチャンネルの、ステップ内の位置と遅れのステップ数を計算する
+// [引数]	なし
+// [戻値]	false:型や接点の本数の誤り、ステップの大きさに収まらない
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+bool CHsDataMF::MakeChannelTable()
+{
+	int64_t	nCalcSize	= 0;
+	if (!m_aScale.MakeOffsetTable(nCalcSize) || nCalcSize > static_cast<int64_t>(m_dwStepSize))
+	{
+		return false;
+	}
+	m_aScale.CalcOffset(m_fSmpRate, m_nSmpRateType);
+	return true;
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -461,6 +599,7 @@ EHsLoadResult CHsDataMF::ReadBlosc2(CHsFile& file, int64_t nRest, IHsProgress* p
 	expect.nSteps		= m_nDeclaredSteps;
 	expect.fSmpRate		= m_header.fSmpRate;
 	expect.cSmpRateType	= m_header.cSmpRateType;
+	expect.wVersion		= m_eMagic == EHsTmdMagic::Mk3 ? HS_TMD_BLOCK_VERSION2 : HS_TMD_BLOCK_VERSION1;
 	HsBlosc2Data	data;
 	switch (HsBlosc2Read(file, nRest, expect, HsBlosc2Option(), data, pProgress))
 	{
@@ -526,8 +665,11 @@ EHsLoadResult CHsDataMF::ReadGroupImage(CHsDataSource& source, int64_t nRest, IH
 	case EHsBlosc2Result::Unsupported:	return EHsLoadResult::Unsupported;
 	default:							return EHsLoadResult::Corrupt;
 	}
-	// グループが1つのデータは、普通のイメージにする
-	if (header.dwGroups < 2 || header.dwIndexCount != 0)
+	// 版1は、グループが2つ以上。版2は疎な表を持てて、疎ならグループ1つでもよい。構造体の大きさは今のものだけ
+	const bool	bVersion2	= header.wVersion == HS_TMD_BLOCK_VERSION2;
+	if (header.dwIndexCount != 0 || (!bVersion2 && header.dwGroups < 2)
+		|| (bVersion2 && (header.wHeaderSize != sizeof(header) || header.wGroupSize != sizeof(HSS_TMD_BLOCK_GROUP)
+			|| header.wColumnSize != sizeof(HSS_TMD_BLOCK_COLUMN))))
 	{
 		return EHsLoadResult::Corrupt;
 	}
@@ -536,19 +678,20 @@ EHsLoadResult CHsDataMF::ReadGroupImage(CHsDataSource& source, int64_t nRest, IH
 	const int64_t	nTables	= static_cast<int64_t>(header.dwGroups) * sizeof(HSS_TMD_BLOCK_GROUP)
 		+ static_cast<int64_t>(header.dwColumns) * sizeof(HSS_TMD_BLOCK_COLUMN);
 	int64_t			nData	= nRest - static_cast<int64_t>(sizeof(header));
-	if (nTables > nData)
+	if (nTables > nData || header.qwSparseSize > static_cast<uint64_t>(nData - nTables))
 	{
 		return EHsLoadResult::Corrupt;
 	}
+	const int64_t	nLeadRest	= nTables + static_cast<int64_t>(header.qwSparseSize);		// 表と疎の表
 	CHsByteArray	abLead;
-	if (!abLead.SetSize(static_cast<int64_t>(sizeof(header)) + nTables))
+	if (!abLead.SetSize(static_cast<int64_t>(sizeof(header)) + nLeadRest))
 	{
 		return EHsLoadResult::NoMemory;
 	}
 	HSS_TMD_BLOCK_HEADER	noCrc	= header;
 	noCrc.dwCrc32 = 0;
 	std::memcpy(abLead.GetData(), &noCrc, sizeof(noCrc));
-	if (source.Read(abLead.GetData() + sizeof(header), nTables) != nTables)
+	if (source.Read(abLead.GetData() + sizeof(header), nLeadRest) != nLeadRest)
 	{
 		return EHsLoadResult::ReadError;
 	}
@@ -556,7 +699,7 @@ EHsLoadResult CHsDataMF::ReadGroupImage(CHsDataSource& source, int64_t nRest, IH
 	{
 		return EHsLoadResult::Corrupt;
 	}
-	nData -= nTables;
+	nData -= nLeadRest;
 	// グループ表と列の表===========================================================================
 	HsBlosc2FileHeader	expect;
 	expect.dwStepSize	= m_dwStepSize;
@@ -565,14 +708,20 @@ EHsLoadResult CHsDataMF::ReadGroupImage(CHsDataSource& source, int64_t nRest, IH
 	expect.cSmpRateType	= m_header.cSmpRateType;
 	CHsArray<HSS_TMD_BLOCK_GROUP>	aGroup;
 	CHsDWordArray					adwWidth;
+	CHsArray<HsBlockSparse>			aSparse;
 	HsBlosc2Data					data;
-	switch (HsBlockReadTables(header, abLead.GetData() + sizeof(header), expect, aGroup, adwWidth, data))
+	switch (HsBlockReadTables(header, abLead.GetData() + sizeof(header), abLead.GetData() + sizeof(header) + nTables,
+		expect, aGroup, adwWidth, aSparse, data))
 	{
 	case EHsBlosc2Result::Ok:			break;
 	case EHsBlosc2Result::NoMemory:		return EHsLoadResult::NoMemory;
 	default:							return EHsLoadResult::Corrupt;
 	}
 	// 行の表=======================================================================================
+	if (header.dwGroups == 1 && !aSparse[0].bSparse)
+	{
+		return EHsLoadResult::Corrupt;
+	}
 	if (!data.aGroup.SetSize(header.dwGroups))
 	{
 		return EHsLoadResult::NoMemory;
@@ -585,7 +734,7 @@ EHsLoadResult CHsDataMF::ReadGroupImage(CHsDataSource& source, int64_t nRest, IH
 			return EHsLoadResult::Canceled;
 		}
 		// 掛け算があふれないように、割って比べる
-		if (group.qwSteps > static_cast<uint64_t>(nData) / group.dwStepSize)
+		if (aSparse[g].nStored > nData / group.dwStepSize)
 		{
 			return EHsLoadResult::Corrupt;
 		}
@@ -597,8 +746,16 @@ EHsLoadResult CHsDataMF::ReadGroupImage(CHsDataSource& source, int64_t nRest, IH
 		out.nReadRows		= out.nRows;
 		out.dwStepSize		= group.dwStepSize;
 		out.nColumns		= group.dwColumns;
-		const int64_t	nSize	= out.nRows * group.dwStepSize;
-		if (!out.abData.SetSize(nSize))
+		out.bSparse			= aSparse[g].bSparse;
+		const int64_t	nSize	= aSparse[g].nStored * group.dwStepSize;
+		if (out.bSparse)
+		{
+			out.abHeld	= std::move(aSparse[g].abHeld);
+			out.abBlank	= std::move(aSparse[g].abBlank);
+		}
+		// 疎な表は、後で欠測の行の塊を足すので、先に確保して写し直しを避ける
+		if ((out.bSparse && !out.abData.Reserve(nSize + HS_SPARSE_ROWS * static_cast<int64_t>(group.dwStepSize)))
+			|| !out.abData.SetSize(nSize))
 		{
 			return EHsLoadResult::NoMemory;
 		}
@@ -656,21 +813,40 @@ EHsLoadResult CHsDataMF::AssignAppended(const CHsDataMF& src, const CHsScaleData
 			}
 			work.m_aGroup	= src.m_aGroup;
 			work.m_anGroup	= src.m_anGroup;
-			if (nGroup < 0 || nGroup >= work.GetGroupCount())
+			// 入れる先は密な表。指定や共通の時間軸のグループが疎なら、同じ時間軸の密なグループにする
+			CHsDataGroup	axis;
+			axis.m_dSmpRate		= work.m_dTopRate;
+			axis.m_nRateType	= work.m_nSmpRateType;
+			axis.m_nRows		= work.m_nAbsSteps;
+			if (nGroup >= 0 && nGroup < work.GetGroupCount())
+			{
+				if (work.m_aGroup[nGroup].IsSparse())
+				{
+					const CHsDataGroup&	from	= work.m_aGroup[nGroup];
+					axis.m_dSmpRate			= from.m_dSmpRate;
+					axis.m_nRateType		= from.m_nRateType;
+					axis.m_nStartOffset		= from.m_nStartOffset;
+					axis.m_nRows			= from.m_nRows;
+					nGroup = 0;
+					while (nGroup < work.GetGroupCount()
+						&& (work.m_aGroup[nGroup].IsSparse() || !work.m_aGroup[nGroup].IsSameAxis(from)))
+					{
+						++nGroup;
+					}
+				}
+			}
+			else
 			{
 				nGroup = 0;
-				while (nGroup < work.GetGroupCount() && !work.m_aGroup[nGroup].IsCommon(work.m_nAbsSteps))
+				while (nGroup < work.GetGroupCount()
+					&& (work.m_aGroup[nGroup].IsSparse() || !work.m_aGroup[nGroup].IsCommon(work.m_nAbsSteps)))
 				{
 					++nGroup;
 				}
 			}
 			if (nGroup == work.GetGroupCount())
 			{
-				CHsDataGroup	group;
-				group.m_dSmpRate	= work.m_dTopRate;
-				group.m_nRateType	= work.m_nSmpRateType;
-				group.m_nRows		= work.m_nAbsSteps;
-				if (!group.SetAxis(work.m_dTopRate, work.m_nSmpRateType) || work.m_aGroup.Add(group) < 0)
+				if (!axis.SetAxis(work.m_dTopRate, work.m_nSmpRateType) || work.m_aGroup.Add(axis) < 0)
 				{
 					return EHsLoadResult::NoMemory;
 				}
@@ -765,7 +941,15 @@ void CHsDataMF::SetData(int nCh, int64_t nPos, double dVal, bool bCorrect)
 		return;
 	}
 	// 読む行と同じ行に書く。自分の持つ表なので、const を外してよい
-	m_aScale[nCh].SetValue(const_cast<uint8_t*>(GetStepTop(nCh, nPos, bCorrect)), dVal);
+	const uint8_t*		pRow	= GetStepTop(nCh, nPos, bCorrect);
+	const CHsDataGroup*	pGroup	= IsGrouped() ? &m_aGroup[m_anGroup[nCh]] : m_pViewGroup;
+	// 疎な表の欠測の塊は、全部の欠測の行が指すので書けない。呼び出し側が先に密にする
+	if (pGroup && pGroup->IsSparse() && pRow >= pGroup->GetBlankRow())
+	{
+		assert(false);
+		return;
+	}
+	m_aScale[nCh].SetValue(const_cast<uint8_t*>(pRow), dVal);
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -777,7 +961,7 @@ void CHsDataMF::SetData(int nCh, int64_t nPos, double dVal, bool bCorrect)
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 int64_t CHsDataMF::GetSteps() const
 {
-	return std::max<int64_t>(0, m_nAbsSteps - m_aScale.GetMaxOffset());
+	return std::max<int64_t>(0, m_nAbsSteps - MaxDelay());
 }
 
 namespace
@@ -989,7 +1173,7 @@ const uint8_t* CHsDataMF::GetStepTop(int nCh, int64_t nPos, bool bCorrect) const
 	nPos = std::clamp<int64_t>(nPos, INT64_MIN / 2, INT64_MAX / 2);
 	if (bCorrect)
 	{
-		const int64_t	nSteps	= m_nAbsSteps - m_aScale.GetMaxOffset();		// 負にもなる
+		const int64_t	nSteps	= m_nAbsSteps - MaxDelay();						// 負にもなる
 		if (nPos < 0)
 		{
 			nPos = nSteps - 1;
@@ -1006,9 +1190,9 @@ const uint8_t* CHsDataMF::GetStepTop(int nCh, int64_t nPos, bool bCorrect) const
 	if (!m_aGroup.IsEmpty())
 	{
 		const CHsDataGroup&	group	= m_aGroup[m_anGroup[nCh]];
-		return group.m_abData.GetData() + group.RowAt(nPos) * static_cast<int64_t>(group.m_dwStepSize);
+		return group.RowTop(group.RowAt(nPos));
 	}
-	return TableTop() + nPos * static_cast<int64_t>(m_dwStepSize);
+	return StepTop(nPos);
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -1074,7 +1258,7 @@ void CHsDataMF::ReadValues(int nCh, int64_t nPos, int64_t nCount, double* pOut, 
 		if (bCorrect)
 		{
 			// 補正後の右端(GetStepTop の nLast)を超える位置は、同じ行になる
-			const int64_t	nLast	= m_nAbsSteps - m_aScale.GetMaxOffset() - 1 + std::max<int64_t>(nOffset, 0);
+			const int64_t	nLast	= m_nAbsSteps - MaxDelay() - 1 + std::max<int64_t>(nOffset, 0);
 			nHi = std::min(nHi, nLast - nOffset + 1);
 		}
 		nBegin	= std::clamp<int64_t>(nLo - nPos, 0, nCount);
@@ -1085,12 +1269,16 @@ void CHsDataMF::ReadValues(int nCh, int64_t nPos, int64_t nCount, double* pOut, 
 	{
 		pOut[i] = GetData(nCh, nPos + i, bCorrect);
 	}
-	if (nEnd > nBegin && !m_aGroup.IsEmpty())
+	if (nEnd > nBegin && !m_aGroup.IsEmpty() && m_aGroup[m_anGroup[nUse]].IsCommon(m_nAbsSteps))
+	{
+		// 共通の時間軸の表では、位置がそのまま行になる
+		m_aGroup[m_anGroup[nUse]].ReadRows(m_aScale[nUse], nPos + nBegin + nOffset, nEnd - nBegin, pOut + nBegin);
+	}
+	else if (nEnd > nBegin && !m_aGroup.IsEmpty())
 	{
 		// 位置 p の行は、始まりが p 以下の最後の行。同じ行が続く区間と、1行ずつ進む区間をまとめて読む
 		const CHsDataGroup&	group	= m_aGroup[m_anGroup[nUse]];
 		const CHsScaleData&	scale	= m_aScale[nUse];
-		const int64_t		nStride	= group.m_dwStepSize;
 		const int64_t		nLast	= nPos + nEnd + nOffset;	// 読む位置の次
 		int64_t				p		= nPos + nBegin + nOffset;
 		int64_t				nRow	= group.RowAt(p);
@@ -1102,7 +1290,6 @@ void CHsDataMF::ReadValues(int nCh, int64_t nPos, int64_t nCount, double* pOut, 
 				++nRow;
 			}
 			const int64_t	nNext	= nRow + 1 < group.m_nRows ? std::min(group.RowStart(nRow + 1), nLast) : nLast;
-			const uint8_t*	pRow	= group.m_abData.GetData() + nRow * nStride;
 			int64_t			nCount	= nNext - p;
 			if (nCount == 1)
 			{
@@ -1112,16 +1299,20 @@ void CHsDataMF::ReadValues(int nCh, int64_t nPos, int64_t nCount, double* pOut, 
 				{
 					++nCount;
 				}
-				scale.GetValues(pRow, nStride, nCount, pDst);
+				group.ReadRows(scale, nRow, nCount, pDst);
 				nRow += nCount - 1;
 			}
 			else
 			{
-				std::fill(pDst, pDst + nCount, scale.GetValue(pRow));
+				std::fill(pDst, pDst + nCount, scale.GetValue(group.RowTop(nRow)));
 			}
 			pDst	+= nCount;
 			p		+= nCount;
 		}
+	}
+	else if (nEnd > nBegin && m_pViewGroup)
+	{
+		m_pViewGroup->ReadRows(m_aScale[nUse], nPos + nBegin + nOffset, nEnd - nBegin, pOut + nBegin);
 	}
 	else if (nEnd > nBegin)
 	{
@@ -1305,7 +1496,8 @@ EHsLoadResult CHsDataMF::AssignBlank(const CHsDataMF& src, const CHsScaleDataArr
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 void CHsDataMF::SetStartTimeText(const char* psz)
 {
-	m_strStartTime = HsTruncateTmdText(psz, sizeof(m_header.szTime), m_eMagic == EHsTmdMagic::Mk2);
+	const int	nSize	= m_eMagic == EHsTmdMagic::Mk3 ? sizeof(HSS_TMD3_HEADER::szTime) : sizeof(m_header.szTime);
+	m_strStartTime = HsTruncateTmdText(psz, nSize, HsIsUtf8Tmd(m_eMagic));
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -1317,7 +1509,8 @@ void CHsDataMF::SetStartTimeText(const char* psz)
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 void CHsDataMF::SetMeasDeviceName(const char* psz)
 {
-	m_strDeviceName = HsTruncateTmdText(psz, sizeof(m_header.szDeviceName), m_eMagic == EHsTmdMagic::Mk2);
+	const int	nSize	= m_eMagic == EHsTmdMagic::Mk3 ? sizeof(HSS_TMD3_HEADER::szDeviceName) : sizeof(m_header.szDeviceName);
+	m_strDeviceName = HsTruncateTmdText(psz, nSize, HsIsUtf8Tmd(m_eMagic));
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -1332,7 +1525,8 @@ void CHsDataMF::SetComment(int nIndex, const char* psz)
 {
 	if (nIndex >= 0 && nIndex < 4)
 	{
-		m_astrComment[nIndex] = HsTruncateTmdText(psz, sizeof(m_header.szzComment[0]), m_eMagic == EHsTmdMagic::Mk2);
+		const int	nSize	= m_eMagic == EHsTmdMagic::Mk3 ? sizeof(HSS_TMD3_HEADER::szzComment[0]) : sizeof(m_header.szzComment[0]);
+		m_astrComment[nIndex] = HsTruncateTmdText(psz, nSize, HsIsUtf8Tmd(m_eMagic));
 	}
 }
 
@@ -1389,16 +1583,25 @@ bool CHsDataMF::SetChannelText(int nCh, EHsChannelText eItem, const char* psz)
 		return false;
 	}
 	// 項目の欄の大きさ-----------------------------------------------------------------------------
-	int	nSize	= 0;
+	const bool	bMk3	= m_eMagic == EHsTmdMagic::Mk3;
+	int			nSize	= 0;
 	switch (eItem)
 	{
-	case EHsChannelText::DeviceName:	nSize = sizeof(HSS_TMD_DATAINFO::szDeviceName);	break;
-	case EHsChannelText::DataName:		nSize = sizeof(HSS_TMD_DATAINFO::szDataName);	break;
-	case EHsChannelText::TagName:		nSize = sizeof(HSS_TMD_DATAINFO::szTagName);	break;
-	case EHsChannelText::Unit:			nSize = sizeof(HSS_TMD_DATAINFO::szUnit);		break;
+	case EHsChannelText::DeviceName:
+		nSize = bMk3 ? sizeof(HSS_TMD3_CHANNEL::szDeviceName) : sizeof(HSS_TMD_DATAINFO::szDeviceName);
+		break;
+	case EHsChannelText::DataName:
+		nSize = bMk3 ? sizeof(HSS_TMD3_CHANNEL::szDataName) : sizeof(HSS_TMD_DATAINFO::szDataName);
+		break;
+	case EHsChannelText::TagName:
+		nSize = bMk3 ? sizeof(HSS_TMD3_CHANNEL::szTagName) : sizeof(HSS_TMD_DATAINFO::szTagName);
+		break;
+	case EHsChannelText::Unit:
+		nSize = bMk3 ? sizeof(HSS_TMD3_CHANNEL::szUnit) : sizeof(HSS_TMD_DATAINFO::szUnit);
+		break;
 	}
 	// 旧版は「欄の大きさ - 1」byte未満だけを受け付ける
-	if (HsTmdTextLength(psz, m_eMagic == EHsTmdMagic::Mk2) >= nSize - 1)
+	if (HsTmdTextLength(psz, HsIsUtf8Tmd(m_eMagic)) >= nSize - 1)
 	{
 		return false;
 	}
@@ -1617,8 +1820,20 @@ bool CHsDataMF::AssignGroupView(const CHsDataMF& src, int nGroup)
 		m_abData.RemoveAll();
 		m_aGroup.RemoveAll();
 		m_anGroup.RemoveAll();
-		// 書くかどうかは呼び出し側が決める
-		m_pView				= const_cast<uint8_t*>(group.m_abData.GetData());
+		// 書くかどうかは呼び出し側が決める。疎な表は、グループそのものを指す
+		m_pView				= group.IsSparse() ? nullptr : const_cast<uint8_t*>(group.m_abData.GetData());
+		m_pViewGroup		= group.IsSparse() ? &group : nullptr;
+		// 遅れの補正の端は、同じ時間軸のグループが分かれていても、1つの表のときと同じにする
+		CHsScaleDataArray	aAxis;
+		for (int64_t i = 0; i < src.m_aScale.GetSize(); ++i)
+		{
+			if (src.m_aGroup[src.m_anGroup[i]].IsSameAxis(group) && aAxis.Add(src.m_aScale[i]) < 0)
+			{
+				return false;
+			}
+		}
+		aAxis.CalcOffset(m_fSmpRate, m_nSmpRateType);
+		m_nViewDelay		= static_cast<int32_t>(aAxis.GetMaxOffset());
 		return true;
 	}
 	catch (const std::bad_alloc&)
@@ -1701,6 +1916,289 @@ int64_t CHsDataMF::GetRawSize() const
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CHsDataMF::IsSparse
+// [機能]	疎な表を持つかを返す
+// [引数]	なし
+// [戻値]	true:持つ
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+bool CHsDataMF::IsSparse() const
+{
+	for (int64_t i = 0; i < m_aGroup.GetSize(); ++i)
+	{
+		if (m_aGroup[i].IsSparse())
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CHsDataMF::GetDenseSize
+// [機能]	全部の表を密にした大きさを返す
+// [引数]	なし
+// [戻値]	大きさ [byte]。64bit を超えるときは INT64_MAX
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+int64_t CHsDataMF::GetDenseSize() const
+{
+	int64_t	nSize	= m_abData.GetSize();
+	for (int64_t i = 0; i < m_aGroup.GetSize(); ++i)
+	{
+		const int64_t	n	= m_aGroup[i].GetDenseSize();
+		nSize = n > INT64_MAX - nSize ? INT64_MAX : nSize + n;
+	}
+	return nSize;
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CHsDataMF::MakeDense
+// [機能]	疎な表を密にする
+// [引数]	nGroup		: グループの番号。負なら全部
+//			pProgress	: 進み具合の通知先、nullptr なら通知しない
+// [戻値]	Ok、NoMemory、Canceled
+// [備考]	失敗や中止のときは、値は変わらない
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+EHsLoadResult CHsDataMF::MakeDense(int nGroup, IHsProgress* pProgress)
+{
+	if (!IsSparse())
+	{
+		return EHsLoadResult::Ok;
+	}
+	try
+	{
+		CHsArray<CHsByteArray>	aTable;
+		if (!aTable.SetSize(m_aGroup.GetSize()))
+		{
+			return EHsLoadResult::NoMemory;
+		}
+		// 全部の表を作ってから、入れ替える
+		for (int64_t g = 0; g < m_aGroup.GetSize(); ++g)
+		{
+			if (!Notify(pProgress, g, m_aGroup.GetSize()))
+			{
+				return EHsLoadResult::Canceled;
+			}
+			if ((nGroup < 0 || g == nGroup) && m_aGroup[g].IsSparse() && !m_aGroup[g].BuildDense(aTable[g]))
+			{
+				return EHsLoadResult::NoMemory;
+			}
+		}
+		for (int64_t g = 0; g < m_aGroup.GetSize(); ++g)
+		{
+			if ((nGroup < 0 || g == nGroup) && m_aGroup[g].IsSparse())
+			{
+				m_aGroup[g].SetDense(aTable[g]);
+			}
+		}
+		return CollapseGroups(pProgress);
+	}
+	catch (const std::bad_alloc&)
+	{
+		return EHsLoadResult::NoMemory;
+	}
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CHsDataMF::CollapseGroups
+// [機能]	全部のグループが密な共通の時間軸なら、普通の表にする
+// [引数]	pProgress	: 進み具合の通知先、nullptr なら通知しない
+// [戻値]	Ok、NoMemory、Canceled。失敗のときはグループのまま(値は同じ)
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+EHsLoadResult CHsDataMF::CollapseGroups(IHsProgress* pProgress)
+{
+	for (int64_t g = 0; g < m_aGroup.GetSize(); ++g)
+	{
+		if (m_aGroup[g].IsSparse() || !m_aGroup[g].IsCommon(m_nAbsSteps))
+		{
+			return EHsLoadResult::Ok;
+		}
+	}
+	return ExpandGroups(pProgress);
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CHsDataMF::AskMakeDense
+// [機能]	聞いてから、全部を密にする
+// [引数]	pProgress	: 通知先、nullptr なら聞かない
+// [戻値]	Ok、NoMemory、Canceled
+// [備考]	疎な表がなければ何もしない
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+EHsLoadResult CHsDataMF::AskMakeDense(IHsProgress* pProgress)
+{
+	if (IsSparse() && pProgress && !pProgress->OnExpand(GetRawSize(), GetDenseSize()))
+	{
+		return EHsLoadResult::Canceled;
+	}
+	return MakeDense(-1, pProgress);
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CHsDataMF::AskMakeDense
+// [機能]	書くチャンネルのある疎なグループを、聞いてから密にする
+// [引数]	anChannel	: チャンネル番号の並び。範囲外は無視する
+//			pProgress	: 通知先、nullptr なら聞かない
+// [戻値]	Ok、NoMemory、Canceled
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+EHsLoadResult CHsDataMF::AskMakeDense(const CHsIntArray& anChannel, IHsProgress* pProgress)
+{
+	if (!IsSparse())
+	{
+		return EHsLoadResult::Ok;
+	}
+	CHsBoolArray	abDense;
+	if (!abDense.SetSize(m_aGroup.GetSize()))
+	{
+		return EHsLoadResult::NoMemory;
+	}
+	int64_t	nMore	= 0;
+	for (int64_t i = 0; i < anChannel.GetSize(); ++i)
+	{
+		const int	nCh	= anChannel[i];
+		if (nCh >= 0 && nCh < GetChannels())
+		{
+			const int	g	= m_anGroup[nCh];
+			if (m_aGroup[g].IsSparse() && !abDense[g])
+			{
+				abDense[g]	= 1;
+				nMore		+= std::min(m_aGroup[g].GetDenseSize(), INT64_MAX / 4) - m_aGroup[g].m_abData.GetSize();
+			}
+		}
+	}
+	bool	bAny	= false;
+	for (int64_t g = 0; g < abDense.GetSize(); ++g)
+	{
+		bAny = bAny || abDense[g];
+	}
+	if (!bAny)
+	{
+		return EHsLoadResult::Ok;
+	}
+	if (pProgress && !pProgress->OnExpand(GetRawSize(), GetRawSize() + nMore))
+	{
+		return EHsLoadResult::Canceled;
+	}
+	try
+	{
+		CHsArray<CHsByteArray>	aTable;
+		if (!aTable.SetSize(m_aGroup.GetSize()))
+		{
+			return EHsLoadResult::NoMemory;
+		}
+		for (int64_t g = 0; g < m_aGroup.GetSize(); ++g)
+		{
+			if (abDense[g] && !m_aGroup[g].BuildDense(aTable[g]))
+			{
+				return EHsLoadResult::NoMemory;
+			}
+		}
+		for (int64_t g = 0; g < m_aGroup.GetSize(); ++g)
+		{
+			if (abDense[g])
+			{
+				m_aGroup[g].SetDense(aTable[g]);
+			}
+		}
+		return CollapseGroups(pProgress);
+	}
+	catch (const std::bad_alloc&)
+	{
+		return EHsLoadResult::NoMemory;
+	}
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CHsDataMF::MakeSparse
+// [機能]	全部の行が欠測の行と同じ塊を省く
+// [引数]	nGroup		: グループの番号。グループがなければ 0
+//			pBlankRow	: そのグループの欠測の1行。表の中を指していないこと
+// [戻値]	true:成功、false:番号が範囲外、確保の失敗
+// [備考]	グループのないデータは、省く塊があれば、グループ1つのデータにする
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+bool CHsDataMF::MakeSparse(int nGroup, const uint8_t* pBlankRow)
+{
+	if (IsGrouped())
+	{
+		return nGroup >= 0 && nGroup < GetGroupCount() && m_aGroup[nGroup].MakeSparse(pBlankRow);
+	}
+	if (nGroup != 0 || m_nAbsSteps <= 0 || m_dwStepSize == 0)
+	{
+		return false;
+	}
+	try
+	{
+		CHsDataGroup	own;
+		own.m_dSmpRate		= m_fSmpRate;
+		own.m_nRateType		= m_nSmpRateType;
+		own.m_nRows			= m_nAbsSteps;
+		own.m_dwStepSize	= m_dwStepSize;
+		own.m_abData		= m_abData;
+		CHsIntArray	anGroup;
+		if (!own.SetAxis(m_fSmpRate, m_nSmpRateType) || !own.MakeSparse(pBlankRow) || !anGroup.SetSize(GetChannels()))
+		{
+			return false;
+		}
+		if (own.IsSparse())
+		{
+			if (m_aGroup.Add(own) < 0)
+			{
+				return false;
+			}
+			m_anGroup	= std::move(anGroup);		// 番号は全部 0
+			m_abData	= CHsByteArray();
+			m_dTopRate	= m_fSmpRate;
+		}
+		return true;
+	}
+	catch (const std::bad_alloc&)
+	{
+		return false;
+	}
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CHsDataMF::GetBlankRun
+// [機能]	欠測の行の値になる位置が、nPos から何個続くかを返す
+// [引数]	nCh			: チャンネル番号
+//			nPos		: 最初の位置
+//			nMax		: 数える上限
+//			bCorrect	: true:遅れの補正をする
+// [戻値]	個数。欠測の行でないか、分からなければ 0
+// [備考]	位置がそのまま行になる区間(共通の時間軸のチャンネルと、グループを見ている結果)だけを調べる
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+int64_t CHsDataMF::GetBlankRun(int nCh, int64_t nPos, int64_t nMax, bool bCorrect) const
+{
+	const CHsDataGroup*	pGroup	= m_pViewGroup;
+	if (nCh < 0 || nCh >= GetChannels())
+	{
+		return 0;
+	}
+	if (IsGrouped())
+	{
+		pGroup = IsCommonAxisChannel(nCh) ? &m_aGroup[m_anGroup[nCh]] : nullptr;
+	}
+	if (!pGroup || !pGroup->IsSparse() || nPos < 0 || nPos >= m_nAbsSteps)
+	{
+		return 0;
+	}
+	const int64_t	nOffset	= bCorrect ? m_aScale.GetOffset(nCh) : 0;
+	const int64_t	nRow	= nPos + nOffset;
+	int64_t			nLimit	= m_nAbsSteps - nOffset;
+	if (bCorrect)
+	{
+		nLimit = std::min(nLimit, m_nAbsSteps - MaxDelay() - 1 + std::max<int64_t>(nOffset, 0) - nOffset + 1);
+	}
+	if (nRow < 0 || nRow >= m_nAbsSteps || nPos >= nLimit || !pGroup->IsBlank(nRow))
+	{
+		return 0;
+	}
+	return std::min({ pGroup->RunLength(nRow), nLimit - nPos, nMax });
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 // [関数]	CHsDataMF::GetExpandedSize
 // [機能]	共通の時間軸の1つの表にしたときのデータの大きさを返す
 // [引数]	なし
@@ -1780,8 +2278,7 @@ EHsLoadResult CHsDataMF::AssignGroups(const HSS_TMD_HEADER& header, const CHsSca
 			return EHsLoadResult::Corrupt;
 		}
 		CHsDataMF		work;
-		work.m_eMagic	= std::memcmp(header.szMagic, HS_TMD_MAGIC_MK2, HS_TMD_MAGIC_LEN) == 0 ? EHsTmdMagic::Mk2
-			: EHsTmdMagic::Mk1;
+		HsTmdMagicFromName(header.szMagic, work.m_eMagic);		// 分からなければ Mk1
 		work.m_aScale	= aCh;
 		work.m_anGroup	= anGroup;
 		CHsDWordArray	adwStepSize;
@@ -1949,7 +2446,7 @@ EHsLoadResult CHsDataMF::AssignExpanded(const CHsDataMF& src, IHsProgress* pProg
 					{
 						++nRow;
 					}
-					const uint8_t*	pSrc	= group.m_abData.GetData() + nRow * group.m_dwStepSize;
+					const uint8_t*	pSrc	= group.RowTop(nRow);
 					uint8_t*		pDst	= work.m_abData.GetData() + p * nStepSize;
 					for (int64_t k = f; k < nNext; ++k)
 					{
@@ -2000,6 +2497,7 @@ EHsLoadResult CHsDataMF::ApplyBlosc2Groups(HsBlosc2Data& data)
 		return EHsLoadResult::Corrupt;
 	}
 	int64_t	nColumn	= 0;
+	int64_t	nNatural	= 0;		// グループが1つなら、列はチャンネルの順
 	for (int64_t g = 0; g < nGroups; ++g)
 	{
 		const HsBlosc2Group&	read	= data.aGroup[g];
@@ -2007,7 +2505,15 @@ EHsLoadResult CHsDataMF::ApplyBlosc2Groups(HsBlosc2Data& data)
 		for (int64_t c = 0; c < read.nColumns; ++c, ++nColumn)
 		{
 			// 1つの単位は1回だけ
-			const int64_t	nCh	= data.adwChannel[nColumn];
+			int64_t	nCh	= nNatural;
+			if (!data.adwChannel.IsEmpty())
+			{
+				nCh = data.adwChannel[nColumn];
+			}
+			else
+			{
+				nNatural += std::max(1, m_aScale[nNatural].GetBitCount());
+			}
 			if (nCh >= nChannels || abUnit[nCh] != 1)
 			{
 				return EHsLoadResult::Corrupt;
@@ -2060,11 +2566,22 @@ EHsLoadResult CHsDataMF::ApplyBlosc2Groups(HsBlosc2Data& data)
 	}
 	for (int64_t g = 0; g < nGroups; ++g)
 	{
+		HsBlosc2Group&	read	= data.aGroup[g];
 		CHsDataGroup&	group	= m_aGroup[g];
-		group.m_nRows	= data.aGroup[g].nReadRows;
-		group.m_nRows	= group.RowAt(nSteps - 1) + 1;
-		group.m_abData	= std::move(data.aGroup[g].abData);
-		if (!group.m_abData.SetSize(group.m_nRows * group.m_dwStepSize))
+		group.m_nRows	= read.nReadRows;
+		const int64_t	nRows	= group.RowAt(nSteps - 1) + 1;
+		if (read.bSparse)
+		{
+			if (!group.AssignSparse(read.abHeld, read.abData, read.abBlank.GetData()))
+			{
+				return EHsLoadResult::NoMemory;
+			}
+		}
+		else
+		{
+			group.m_abData = std::move(read.abData);
+		}
+		if (!group.ShrinkRows(nRows))
 		{
 			return EHsLoadResult::NoMemory;
 		}
@@ -2072,5 +2589,6 @@ EHsLoadResult CHsDataMF::ApplyBlosc2Groups(HsBlosc2Data& data)
 	m_dTopRate		= dTopRate;
 	m_nAbsSteps		= nSteps;
 	m_bTruncated	= nSteps < m_nDeclaredSteps;
-	return EHsLoadResult::Ok;
+	// 周波数が1つのデータを塊で分けた表が、どれも欠測を持たなくなっていれば、普通の表にする
+	return IsSparse() ? EHsLoadResult::Ok : CollapseGroups(nullptr);
 }

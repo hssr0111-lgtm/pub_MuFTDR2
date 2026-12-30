@@ -196,6 +196,8 @@ public:
 	EHsCalcResult				RunFormula(int64_t nStart, int64_t nEnd, IHsProgress* pProgress);
 	//	Ok 以外ではデータを変えない
 	EHsAnalResult				ApplyFilter(const HsFilterParam& param, const char* pszNewTag, IHsProgress* pProgress);
+	//	フィルター設定の条件を順にかける。かけられない条件は飛ばして、理由を strError に返す
+	EHsAnalResult				RunFilterList(IHsProgress* pProgress, CHsString& strError);
 	//	区間がなければ前の結果を消して NoData。中止などでは前の結果を保つ。どちらも積算の結果は無効になる
 	EHsAnalResult				RunStat(const CHsStatSegmentArray& aSegment, IHsProgress* pProgress);
 	EHsAnalResult				RunIntegrate(IHsProgress* pProgress, CHsString& strError);		// 読み取り線の範囲を積算する。失敗の内容は strError に返す

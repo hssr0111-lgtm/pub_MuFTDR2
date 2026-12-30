@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <limits>
 
+#include "core/HsFilterSetting.h"
 #include "lib/HsMeas/HsTmdFormat.h"
 #include "lib/HsMeas/HsValueText.h"
 #include "lib/HsMisc/HsProfile.h"
@@ -99,6 +100,50 @@ CHsString HsSampleRateUnit(const CHsDataMF& data)
 	static const char* const	UNIT[]	= { "nsec.", "μsec.", "msec.", "sec.", "min", "hour", "day" };
 	const int					nType	= data.GetRateType();
 	return (nType >= 0 && nType < 7) ? UNIT[nType] : "Unknown";
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	HsRateSummary
+// [機能]	周波数ごとのチャンネル数を1行の文字列にする
+// [引数]	data	: 対象のデータ
+// [戻値]	周波数の高い順に「100Hz：3ch、40Hz：12ch」。周波数が1つだけなら空
+// [備考]	開始位置だけが違うグループは、まとめて数える
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+CHsString HsRateSummary(const CHsDataMF& data)
+{
+	CHsStringArray	aRate;
+	CHsDoubleArray	adRate;
+	CHsIntArray		anCount;
+	// 周波数の表示が同じチャンネルを、まとめて数える-----------------------------------------------
+	for (int nCh = 0; data.IsGrouped() && nCh < data.GetChannels(); ++nCh)
+	{
+		const double	dRate	= HsChannelRateHz(data, nCh);
+		const CHsString	str		= HsFormatG(dRate);
+		int				n		= 0;
+		while (n < aRate.GetSize() && !(aRate[n] == str))
+		{
+			++n;
+		}
+		if (n == aRate.GetSize() && (aRate.Add(str) < 0 || adRate.Add(dRate) < 0 || anCount.Add(0) < 0))
+		{
+			return CHsString();
+		}
+		++anCount[n];
+	}
+	// 周波数の高い順に並べる-----------------------------------------------------------------------
+	CHsString	strResult;
+	for (int64_t i = 0; aRate.GetSize() > 1 && i < aRate.GetSize(); ++i)
+	{
+		int64_t	nTop	= 0;
+		for (int64_t n = 1; n < aRate.GetSize(); ++n)
+		{
+			nTop = adRate[n] > adRate[nTop] ? n : nTop;
+		}
+		strResult += i > 0 ? "、" : "";
+		strResult += aRate[nTop] + "Hz：" + Number(anCount[nTop]) + "ch";
+		adRate[nTop] = -1.0;		// 使った印
+	}
+	return strResult;
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -575,6 +620,11 @@ CHsString CHsFileInfoTable::GetText(int64_t nRow, int nCol) const
 		str = HsFormatG(m_data.GetRate());
 		str += " / ";
 		str += HsSampleRateUnit(m_data);
+		// 周波数の違うチャンネルがあれば、内訳を付ける。前の値は共通の時間軸のもの
+		if (const CHsString strSummary = HsRateSummary(m_data); !strSummary.IsEmpty())
+		{
+			str += "（" + strSummary + "）";
+		}
 		return str;
 	case EHsFileItem::StartTime:	return m_data.GetStartTimeText();
 	case EHsFileItem::DeviceName:	return m_data.GetDeviceName();
@@ -610,6 +660,7 @@ CHsString CHsChannelInfoTable::GetText(int64_t nRow, int nCol) const
 	{
 		"Ch", "計測装置", "データ名称", "データタグ", "単位", "型", "元データ\n0%点", "元データ\n100％点",
 		"変換\nデータ\n100%点", "変換\nデータ\n100%点", "スロープ", "オフ\nセット", "小数点", "遅れ時間\n",
+		"計測\n周波数\n/ ", "データ数",
 	};
 	if (nRow < 0 || nRow >= GetRows() || nCol < 0 || nCol >= GetCols())
 	{
@@ -620,7 +671,7 @@ CHsString CHsChannelInfoTable::GetText(int64_t nRow, int nCol) const
 	if (nRow == 0)
 	{
 		CHsString	str	= HEADER[nCol];
-		if (eItem == EHsChannelItem::Delay)
+		if (eItem == EHsChannelItem::Delay || eItem == EHsChannelItem::Rate)
 		{
 			str += HsSampleRateUnit(m_data);
 		}
@@ -644,6 +695,12 @@ CHsString CHsChannelInfoTable::GetText(int64_t nRow, int nCol) const
 	case EHsChannelItem::Slope:			return HsFormatG(channel.GetSlope());
 	case EHsChannelItem::Offset:		return HsFormatG(channel.GetOffset());
 	case EHsChannelItem::Digit:			return Number(channel.GetDigit());
+	case EHsChannelItem::Rate:
+		// 見出しの単位(共通の時間軸の単位)にそろえる
+		return HsFormatG(m_data.IsGrouped() ? static_cast<double>(m_data.GetRate()) * HsChannelRateHz(m_data, nCh)
+			/ m_data.GetSmpRateHz() : static_cast<double>(m_data.GetRate()));
+	case EHsChannelItem::Steps:
+		return Number(m_data.IsGrouped() ? m_data.GetGroup(m_data.GetChannelGroup(nCh)).m_nRows : m_data.GetAbsSteps());
 	default:							return HsFormatG(channel.GetDelay());	// 遅れ時間
 	}
 }

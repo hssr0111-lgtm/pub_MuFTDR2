@@ -5,6 +5,7 @@
 //	目的		:	試験用の最小限のマクロ。失敗しても続行し、最後に失敗数を返す
 //	作成		:	2026/12/22	渡辺　裕朗
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+#include <chrono>
 #include <cstdio>
 #include <string>
 #ifdef _WIN32
@@ -24,8 +25,9 @@ inline int	g_nHsTestFail	= 0;
 // [関数]	HsTestTempName
 // [機能]	試験の一時ファイルの名前を作る
 // [引数]	pszBase	: 名前の元
-// [戻値]	pszBase の後にプロセス番号を付けた名前
-// [備考]	debugとreleaseの試験を同時に動かしても一時ファイルが衝突しないようにする
+// [戻値]	pszBase の後に、プロセス番号と、最初に呼んだ時刻を付けた名前。同じプロセスでは同じ
+// [備考]	debugとreleaseの試験を同時に動かしても一時ファイルが衝突しないようにする。
+//			プロセス番号は再利用されるので、前の試験が消せずに残したフォルダーと重ならないように、時刻も付ける
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 inline std::u8string HsTestTempName(const char8_t* pszBase)
 {
@@ -34,7 +36,9 @@ inline std::u8string HsTestTempName(const char8_t* pszBase)
 #else
 	const std::string	strPid	= std::to_string(getpid());
 #endif
-	return pszBase + std::u8string(strPid.begin(), strPid.end());
+	static const std::string	strTime	= std::to_string(std::chrono::system_clock::now().time_since_epoch().count());
+	const std::string			strName	= strPid + "_" + strTime;
+	return pszBase + std::u8string(strName.begin(), strName.end());
 }
 
 #ifndef _WIN32

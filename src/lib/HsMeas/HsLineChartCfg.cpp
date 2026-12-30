@@ -6,7 +6,10 @@
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 #include "lib/HsMeas/HsLineChartCfg.h"
 
+#include <algorithm>
+#include <cfloat>
 #include <cmath>
+#include <utility>
 
 #include "lib/HsMeas/HsValueText.h"
 
@@ -19,8 +22,6 @@ namespace
 	{
 		0xFF0000, 0x008000, 0x0000FF, 0xFF00FF, 0x800000, 0x808000, 0x800080, 0xFF8000,
 	};
-
-	constexpr int	CALC_LIMIT	= 1000000;	// 旧版で終わらない入力を打ち切る回数
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	// [関数]	Pow10
@@ -114,11 +115,12 @@ void CHsLineChartCfgArray::AssignChannels(const CHsDataMF& data)
 		const CHsScaleData&	channel	= data.GetChannel(cfg.m_nChannel);
 		if (!m_bLockScale)
 		{
-			cfg.m_dFrom	= channel.GetZero();
-			cfg.m_dTo	= channel.GetFull();
-			cfg.m_dTick	= cfg.m_dTo - cfg.m_dFrom;
+			cfg.SetChannelRange(channel);
 		}
-		cfg.m_nDigit = channel.GetDigit();
+		else
+		{
+			cfg.m_nDigit = channel.GetDigit();
+		}
 	}
 
 	// X軸==========================================================================================
@@ -329,69 +331,121 @@ bool CHsLineChartCfgArray::SaveFile(const char* pszUtf8Path, const CHsDataMF& da
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 // [関数]	CHsLineChartCfgArray::CalcAutoRange
-// [機能]	データの最小、最大から軸の範囲を求める(旧版の式)
-// [引数]	dMin	: データの最小値
-//			dMax	: データの最大値
-//			dFrom	: 軸の下限の入出力
-//			dTo		: 軸の上限の入出力
-// [戻値]	true:下限か上限を変えた、false:最小値と最大値が使えない
-// [備考]	求められない側は変えない。下限は、最小値が負のときに最小値より上になることがある
+// [機能]	データの最小、最大から、きりのよい軸の範囲と目盛りの間隔を求める
+// [引数]	dMin		: データの最小値
+//			dMax		: データの最大値
+//			dFrom		: 軸の下限の格納先
+//			dTo			: 軸の上限の格納先
+//			dTick		: 目盛りの間隔の格納先
+//			dMinTick	: 目盛りの間隔の下限。0 なら決めない
+// [戻値]	true:求めた、false:最小値と最大値が使えない(格納先は変えない)
+// [備考]	間隔は 1、2、5 に10の累乗を掛けた値で、範囲を DIVISIONS 個以下に分ける最小のもの。
+//			下限と上限は間隔の倍数で、データの全体を含む
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-bool CHsLineChartCfgArray::CalcAutoRange(double dMin, double dMax, double& dFrom, double& dTo)
+bool CHsLineChartCfgArray::CalcAutoRange(double dMin, double dMax, double& dFrom, double& dTo, double& dTick,
+	double dMinTick)
 {
-	constexpr double	RATIO	= 0.8;
+	constexpr double	DIVISIONS	= 10.0;		// 目盛りの数の上限
+	constexpr double	MIN_TICK	= 1.0e-300;	// 計算できる間隔の下限
+	constexpr double	RESOLUTION	= 1.0e-14;	// 値に対する間隔の比の下限。double の桁に収める
+	constexpr double	BASE[]		= { 1.0, 2.0, 5.0 };
 	if (!std::isfinite(dMin) || !std::isfinite(dMax) || dMin > dMax)
 	{
 		return false;
 	}
-	// 上限。有効数字2桁に切り上げる================================================================
-	// RATIO の分だけ、最大値より外側、最小値より内側を目安にする
-	double			dUpper	= dMax + (dMax - dMin) * (1.0 - RATIO) / 2.0;
-	double			dLower	= dMin + (dMax - dMin) * (1.0 - RATIO) / 2.0;
-	// 指数表記の仮数部と指数部から、2桁の整数と 10 の指数を作る
-	const CHsString	str		= HsFormatE(dUpper, 1, true);
-	int				nValue	= HsValueToInt(str.GetField('E', 0).Double() * 10.0);
-	int				nExp	= str.GetField('E', 1).Int() - 1;
-	bool			bResult	= false;
+	// 間隔の目安。幅のないデータは、値の大きさから決める===========================================
+	const double	dAbs	= std::max(std::fabs(dMin), std::fabs(dMax));
+	double			dRough	= dMax / DIVISIONS - dMin / DIVISIONS;
+	if (dMin == dMax)
+	{
+		dRough = dAbs > 0.0 ? dAbs / DIVISIONS : 1.0;
+	}
+	dRough = std::max({ dRough, dMinTick, dAbs * RESOLUTION, MIN_TICK });
 
-	// 上限の RATIO 倍が最大値を超えるまで、1ずつ増やす---------------------------------------------
-	dUpper = nValue * Pow10(nExp);
-	int	nCount	= 0;
-	for (; nCount < CALC_LIMIT && dUpper * RATIO <= dMax; ++nCount)
+	// 目安に近い間隔から順に、目盛りの数が収まるまで広げる=========================================
+	for (int nExp = static_cast<int>(std::floor(std::log10(dRough))); ; ++nExp)
 	{
-		++nValue;
-		dUpper = nValue * Pow10(nExp);
+		for (const double dBase : BASE)
+		{
+			// 10の負の累乗は割り算で掛ける。0.3 のような値に余分な端数を付けないため
+			const double	dPower	= Pow10(std::abs(nExp));
+			const auto		Value	= [=](double dCount)
+			{
+				const double	d	= nExp < 0 ? dCount * dBase / dPower : dCount * dBase * dPower;
+				return std::clamp(d, -DBL_MAX, DBL_MAX) + 0.0;		// -0 を 0 にする
+			};
+			const double	dStep	= Value(1.0);
+			// float の換算の端数は、ここでも無視する
+			if (dStep < dRough * (1.0 - 1.0e-6))
+			{
+				continue;
+			}
+			// float の換算で付いた端数のために、目盛りを1つ増やさない------------------------------
+			const double	dMargin	= std::min(1.0e-3, 1.0e-6 + dAbs / dStep * 1.2e-7);
+			double			dLower	= std::floor(dMin / dStep + dMargin);
+			double			dUpper	= std::ceil(dMax / dStep - dMargin);
+			if (dLower >= dUpper)
+			{
+				--dLower;
+				++dUpper;
+			}
+			if (dUpper - dLower <= DIVISIONS)
+			{
+				dFrom	= Value(dLower);
+				dTo		= Value(dUpper);
+				dTick	= dStep;
+				return true;
+			}
+		}
 	}
-	if (nCount < CALC_LIMIT && std::isfinite(dUpper))
-	{
-		dTo		= dUpper;
-		bResult	= true;
-	}
+}
 
-	// 下限。上限と同じ指数で表し、2桁以内にする====================================================
-	nValue = HsValueToInt(dLower / Pow10(nExp));
-	while (nValue > 99)
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CHsLineChartCfg::FitRange
+// [機能]	軸の範囲と目盛りの間隔を、データの最小、最大に合うきりのよい値にする
+// [引数]	dMin	: データの最小値
+//			dMax	: データの最大値
+//			nDigit	: チャンネルの小数点桁。間隔を表せないときは、凡例の桁を増やす
+// [戻値]	true:変えた、false:最小値と最大値が使えない
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+bool CHsLineChartCfg::FitRange(double dMin, double dMax, int nDigit)
+{
+	constexpr int	MAX_DIGIT	= 10;		// 凡例の桁の上限
+	if (!CHsLineChartCfgArray::CalcAutoRange(dMin, dMax, m_dFrom, m_dTo, m_dTick))
 	{
-		nValue /= 10;
-		++nExp;
+		return false;
 	}
-	dLower = nValue * Pow10(nExp);
-	// 下限が条件に合うまで、1ずつ減らす------------------------------------------------------------
-	// 旧版の条件だけでは、最小値が負のとき下限が最小値より上になることがある
-	for (nCount = 0; nCount < CALC_LIMIT && (dLower > dMin || dLower >= dMin * RATIO); ++nCount)
+	const int	nNeed	= std::clamp(-static_cast<int>(std::floor(std::log10(m_dTick) + 1.0e-9)), 0, MAX_DIGIT);
+	m_nDigit = nDigit < 0 ? nDigit : std::max(nDigit, nNeed);
+	return true;
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CHsLineChartCfg::SetChannelRange
+// [機能]	軸の範囲、目盛りの間隔、桁を、チャンネルの 0% と 100% の値から決める
+// [引数]	channel	: チャンネル
+// [戻値]	なし
+// [備考]	きりのよい値に広げる。0% が 100% より大きいチャンネルは、上下を逆にしたままにする
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CHsLineChartCfg::SetChannelRange(const CHsScaleData& channel)
+{
+	const double	dZero	= channel.GetZero();
+	const double	dFull	= channel.GetFull();
+	const double	dLower	= std::min(dZero, dFull);
+	const double	dUpper	= std::max(dZero, dFull);
+	m_nDigit = channel.GetDigit();
+	// 桁で表せない細かい間隔にはしない。範囲がそれより狭いときは除く
+	const double	dUnit	= m_nDigit >= 0 ? 1.0 / Pow10(m_nDigit) : 0.0;
+	if (!CHsLineChartCfgArray::CalcAutoRange(dLower, dUpper, m_dFrom, m_dTo, m_dTick,
+		dUpper - dLower >= dUnit * (1.0 - 1.0e-6) ? dUnit : 0.0))
 	{
-		nValue = static_cast<int>(static_cast<uint32_t>(nValue) - 1u);
-		dLower = nValue * Pow10(nExp);
+		m_dFrom	= dZero;
+		m_dTo	= dFull;
+		m_dTick	= dFull - dZero;
 	}
-	if (nCount < CALC_LIMIT && std::isfinite(dLower))
+	else if (dZero > dFull)
 	{
-		dFrom	= dLower;
-		bResult	= true;
+		std::swap(m_dFrom, m_dTo);
 	}
-	else
-	{
-		dFrom	= dMin;		// 打ち切ったときも、下限は最小値を超えない
-		bResult	= true;
-	}
-	return bResult;
 }

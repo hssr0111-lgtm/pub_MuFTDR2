@@ -619,7 +619,7 @@ namespace
 			};
 			// ゼロとフルは系列の軸も戻すので、DOC_GRAPH が2回
 			const bool			bAxis	= nCol == 8 || nCol == 9;
-			f.doc.EditChannelInfo(1, static_cast<EHsChannelItem>(nCol), "5");
+			f.doc.EditChannelInfo(1, static_cast<EHsChannelItem>(nCol), "40000");
 			if (bAxis)
 			{
 				HS_CHECK(f.rec.Take({ DOC_MODIFIED, DOC_GRAPH, DOC_GRAPH, DOC_EDIT }));	// まとめるときは、ここを直す
@@ -630,15 +630,15 @@ namespace
 				HS_CHECK(f.rec.Take({ DOC_MODIFIED, DOC_GRAPH, DOC_EDIT }));			// まとめるときは、ここを直す
 				HS_CHECK(rev.Added(f.doc, 1, 1, 1));
 			}
-			HS_CHECK(Value() == 5.0f);
+			HS_CHECK(Value() == 40000.0f);
 			HS_CHECK(f.doc.IsModified());
 			if (nCol == 8)
 			{
-				HS_CHECK(f.doc.GetCfg(GRAPH_LOWER)[2].m_dFrom == 5.0);
+				HS_CHECK(f.doc.GetCfg(GRAPH_LOWER)[2].m_dFrom == 40000.0);
 			}
 			if (nCol == 9)
 			{
-				HS_CHECK(f.doc.GetCfg(GRAPH_LOWER)[2].m_dTo == 5.0);
+				HS_CHECK(f.doc.GetCfg(GRAPH_LOWER)[2].m_dTo == 40000.0);
 			}
 			// 数値でない入力は、無視せず 0 にする
 			f.doc.EditChannelInfo(1, static_cast<EHsChannelItem>(nCol), "abc");
@@ -1205,9 +1205,9 @@ namespace
 			HS_CHECK(f.rec.Take({ DOC_GRAPH }));
 			HS_CHECK(rev.Added(f.doc, 1, 0, 0));
 			const double	dTo	= f.doc.GetCfg()[1].m_dTo;
-			HS_CHECK(dTo > 99.0 && dTo < 200.0);
-			HS_CHECK(f.doc.GetCfg()[2].m_dTo == 65535.0);
-			HS_CHECK(f.doc.GetCfg(GRAPH_UPPER)[1].m_dTo == 65535.0);
+			HS_CHECK(dTo >= 99.0 && dTo < 200.0);
+			HS_CHECK(f.doc.GetCfg()[2].m_dTo == 70000.0);
+			HS_CHECK(f.doc.GetCfg(GRAPH_UPPER)[1].m_dTo == 70000.0);
 			HS_CHECK(!f.doc.GetCfg().m_bLockScale);
 			f.doc.AutoScale(abSelect);		// 値が変わらなくても知らせる
 			HS_CHECK(f.rec.Take({ DOC_GRAPH }));

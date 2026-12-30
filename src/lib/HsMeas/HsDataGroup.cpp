@@ -8,6 +8,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
+
+#include "lib/HsMeas/HsScaleData.h"
 
 namespace
 {
@@ -107,6 +110,254 @@ int64_t CHsDataGroup::RowAt(int64_t nPos) const
 		++nRow;
 	}
 	return nRow;
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CHsDataGroup::GetDenseSize
+// [機能]	密な表にしたときの大きさを返す
+// [引数]	なし
+// [戻値]	大きさ [byte]。64bit を超えるときは INT64_MAX
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+int64_t CHsDataGroup::GetDenseSize() const
+{
+	return (m_dwStepSize > 0 && m_nRows > INT64_MAX / m_dwStepSize) ? INT64_MAX
+		: m_nRows * static_cast<int64_t>(m_dwStepSize);
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CHsDataGroup::RunLength
+// [機能]	RowTop(nRow) から隙間なく並ぶ行数を返す
+// [引数]	nRow	: 行。0 ～ m_nRows-1
+//			nMax	: この行数以上になったら数えるのをやめる
+// [戻値]	行数。1 以上。表の終わりは超えない
+// [備考]	持っている塊は順に詰めてあるので、続く塊も持っていれば続きになる
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+int64_t CHsDataGroup::RunLength(int64_t nRow, int64_t nMax) const
+{
+	if (!IsSparse())
+	{
+		return m_nRows - nRow;
+	}
+	int64_t	nChunk	= nRow / HS_SPARSE_ROWS;
+	int64_t	nLength	= std::min((nChunk + 1) * HS_SPARSE_ROWS, m_nRows) - nRow;
+	if (m_anChunk[nChunk] >= m_nStored)
+	{
+		return nLength;
+	}
+	for (++nChunk; nLength < nMax && nChunk < m_anChunk.GetSize() && m_anChunk[nChunk] < m_nStored; ++nChunk)
+	{
+		nLength += std::min(HS_SPARSE_ROWS, m_nRows - nChunk * HS_SPARSE_ROWS);
+	}
+	return nLength;
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CHsDataGroup::ReadRows
+// [機能]	続く行の、チャンネルの換算した値を読む
+// [引数]	channel	: チャンネル
+//			nRow	: 最初の行
+//			nCount	: 行数。表の中であること
+//			pOut	: 値の格納先(nCount 個)
+// [戻値]	なし
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CHsDataGroup::ReadRows(const CHsScaleData& channel, int64_t nRow, int64_t nCount, double* pOut) const
+{
+	while (nCount > 0)
+	{
+		const int64_t	n	= std::min(nCount, RunLength(nRow, nCount));
+		channel.GetValues(RowTop(nRow), m_dwStepSize, n, pOut);
+		nRow	+= n;
+		nCount	-= n;
+		pOut	+= n;
+	}
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CHsDataGroup::AssignSparse
+// [機能]	塊の有無、持っている行の表、欠測の1行から、疎な表を組み立てる。疎な表を作るのはここだけ
+// [引数]	abHeld		: 塊ごとに、持つなら 0 以外。塊の数より少なければ、後ろは欠測
+//			abStored	: 持っている行を順に詰めた表。中身は移される
+//			pBlank		: 欠測の1行。abStored の中を指していてもよい
+// [戻値]	true:成功、false:指定が合わない、確保の失敗(内容は変わらない)
+// [備考]	m_nRows と m_dwStepSize は設定しておく
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+bool CHsDataGroup::AssignSparse(const CHsByteArray& abHeld, CHsByteArray& abStored, const uint8_t* pBlank)
+{
+	const int64_t	nChunks	= ChunkCount(m_nRows);
+	const int64_t	nStep	= m_dwStepSize;
+	CHsInt64Array	anChunk;
+	CHsByteArray	abBlank;
+	if (nChunks <= 0 || nStep <= 0 || abHeld.GetSize() > nChunks || !anChunk.SetSize(nChunks) || !abBlank.SetSize(nStep))
+	{
+		return false;
+	}
+	std::memcpy(abBlank.GetData(), pBlank, static_cast<size_t>(nStep));
+	int64_t	nStored	= 0;
+	for (int64_t i = 0; i < nChunks; ++i)
+	{
+		const bool	bHeld	= i < abHeld.GetSize() && abHeld[i] != 0;
+		anChunk[i]	= bHeld ? nStored : -1;
+		nStored		+= bHeld ? std::min(HS_SPARSE_ROWS, m_nRows - i * HS_SPARSE_ROWS) : 0;
+	}
+	if (nStored > (INT64_MAX / nStep) - HS_SPARSE_ROWS || abStored.GetSize() != nStored * nStep
+		|| !abStored.SetSize((nStored + HS_SPARSE_ROWS) * nStep))
+	{
+		return false;
+	}
+	for (int64_t i = 0; i < nChunks; ++i)
+	{
+		anChunk[i] = anChunk[i] < 0 ? nStored : anChunk[i];
+	}
+	uint8_t*	pDst	= abStored.GetData() + nStored * nStep;
+	for (int64_t i = 0; i < HS_SPARSE_ROWS; ++i, pDst += nStep)
+	{
+		std::memcpy(pDst, abBlank.GetData(), static_cast<size_t>(nStep));
+	}
+	m_abData	= std::move(abStored);
+	m_anChunk	= std::move(anChunk);
+	m_nStored	= nStored;
+	return true;
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CHsDataGroup::MakeSparse
+// [機能]	密な表を、全部の行が欠測の行と同じ塊を省いた疎な表にする
+// [引数]	pBlank	: 欠測の1行。この表の中を指していないこと
+// [戻値]	true:成功、false:確保の失敗(内容は変わらない)
+// [備考]	持つ塊がなくなるときは先頭の塊を持つ。省く塊がなければ密のまま
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+bool CHsDataGroup::MakeSparse(const uint8_t* pBlank)
+{
+	if (IsSparse() || m_nRows <= 0 || m_dwStepSize == 0)
+	{
+		return true;
+	}
+	const int64_t	nChunks	= ChunkCount(m_nRows);
+	const int64_t	nStep	= m_dwStepSize;
+	CHsByteArray	abHeld;
+	if (!abHeld.SetSize(nChunks))
+	{
+		return false;
+	}
+	int64_t	nHeld	= 0;
+	int64_t	nRows	= 0;
+	for (int64_t i = 0; i < nChunks; ++i)
+	{
+		const int64_t	nEnd	= std::min(m_nRows, (i + 1) * HS_SPARSE_ROWS);
+		bool			bBlank	= true;
+		for (int64_t r = i * HS_SPARSE_ROWS; bBlank && r < nEnd; ++r)
+		{
+			bBlank = std::memcmp(RowTop(r), pBlank, static_cast<size_t>(nStep)) == 0;
+		}
+		abHeld[i]	= !bBlank;
+		nHeld		+= !bBlank;
+		nRows		+= bBlank ? 0 : nEnd - i * HS_SPARSE_ROWS;
+	}
+	if (nHeld == nChunks)
+	{
+		return true;
+	}
+	if (nHeld == 0)
+	{
+		abHeld[0]	= 1;
+		nRows		= std::min(m_nRows, HS_SPARSE_ROWS);
+	}
+	CHsByteArray	abStored;
+	if (!abStored.SetSize(nRows * nStep))
+	{
+		return false;
+	}
+	int64_t	nPos	= 0;
+	for (int64_t i = 0; i < nChunks; ++i)
+	{
+		if (abHeld[i])
+		{
+			const int64_t	n	= std::min(HS_SPARSE_ROWS, m_nRows - i * HS_SPARSE_ROWS);
+			std::memcpy(abStored.GetData() + nPos * nStep, RowTop(i * HS_SPARSE_ROWS), static_cast<size_t>(n * nStep));
+			nPos += n;
+		}
+	}
+	return AssignSparse(abHeld, abStored, pBlank);
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CHsDataGroup::BuildDense
+// [機能]	密にした表を作る
+// [引数]	abDense	: 出力先
+// [戻値]	true:成功、false:確保の失敗
+// [備考]	この表は変えない
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+bool CHsDataGroup::BuildDense(CHsByteArray& abDense) const
+{
+	const int64_t	nStep	= m_dwStepSize;
+	const int64_t	nSize	= GetDenseSize();
+	if (nSize == INT64_MAX || !abDense.SetSize(nSize))
+	{
+		return false;
+	}
+	for (int64_t r = 0; r < m_nRows; )
+	{
+		const int64_t	n	= std::min(RunLength(r, HS_SPARSE_ROWS), m_nRows - r);
+		std::memcpy(abDense.GetData() + r * nStep, RowTop(r), static_cast<size_t>(n * nStep));
+		r += n;
+	}
+	return true;
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CHsDataGroup::SetDense
+// [機能]	表を密な表に置き換える
+// [引数]	abDense	: BuildDense の結果。中身は移される
+// [戻値]	なし
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CHsDataGroup::SetDense(CHsByteArray& abDense)
+{
+	m_abData	= std::move(abDense);
+	m_anChunk	= CHsInt64Array();
+	m_nStored	= 0;
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CHsDataGroup::ShrinkRows
+// [機能]	行数を減らす。途中で切れたファイルと、長すぎる行を捨てるときに使う
+// [引数]	nRows	: 新しい行数。1 ～ m_nRows
+// [戻値]	true:成功、false:確保の失敗
+// [備考]	密な表は m_abData が足りなければ増やさない
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+bool CHsDataGroup::ShrinkRows(int64_t nRows)
+{
+	const int64_t	nStep	= m_dwStepSize;
+	if (!IsSparse())
+	{
+		m_nRows = nRows;
+		return m_abData.SetSize(nRows * nStep);
+	}
+	if (nRows == m_nRows)
+	{
+		return true;
+	}
+	const int64_t	nChunks	= ChunkCount(nRows);
+	CHsByteArray	abHeld, abStored;
+	CHsByteArray	abBlank;
+	if (!abHeld.SetSize(nChunks) || !abBlank.SetSize(nStep))
+	{
+		return false;
+	}
+	std::memcpy(abBlank.GetData(), GetBlankRow(), static_cast<size_t>(nStep));
+	int64_t	nStored	= 0;
+	for (int64_t i = 0; i < nChunks; ++i)
+	{
+		abHeld[i]	= m_anChunk[i] < m_nStored;
+		nStored		+= abHeld[i] ? std::min(HS_SPARSE_ROWS, nRows - i * HS_SPARSE_ROWS) : 0;
+	}
+	// 持っている行は先頭から詰まっているので、後ろを捨てるだけでよい
+	m_abData.SetSize(nStored * nStep);
+	abStored	= std::move(m_abData);
+	m_nRows		= nRows;
+	return AssignSparse(abHeld, abStored, abBlank.GetData());
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++

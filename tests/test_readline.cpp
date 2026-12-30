@@ -137,13 +137,18 @@ namespace
 		limit.m_dThreshold	= 5.0;
 		HS_CHECK(!limit.IsLimit(0.0) && limit.FindChannel(mf) == -1);
 		limit.m_bEnable		= true;
-		HS_CHECK(limit.IsLimit(4.0) && !limit.IsLimit(5.0) && limit.FindChannel(mf) == 0);		// 4は「>」と同じ
+		HS_CHECK(limit.IsLimit(4.0) && limit.IsLimit(5.0) && !limit.IsLimit(6.0) && limit.FindChannel(mf) == 0);
+		limit.m_nCond = 3;
+		HS_CHECK(limit.IsLimit(4.0) && !limit.IsLimit(5.0));
 		limit.m_nCond = 1;
 		HS_CHECK(limit.IsLimit(5.0) && limit.IsLimit(6.0) && !limit.IsLimit(4.0));
 
 		// 間引きへの反映---------------------------------------------------------------------------
 		HsPlotColumn	col	= {};
 		HS_CHECK(HsDecimate(mf, 1, 0, 10, 1, &col, &limit) && col.nValid == 5 && col.dMax == 40.0 && col.dAvg == 20.0);
+		limit.m_nCond = 4;
+		HS_CHECK(HsDecimate(mf, 1, 0, 10, 1, &col, &limit) && col.nValid == 4 && col.dMin == 60.0);
+		limit.m_nCond = 1;
 		limit.m_bEnable = false;
 		HS_CHECK(HsDecimate(mf, 1, 0, 10, 1, &col, &limit) && col.nValid == 10 && col.dMax == 90.0);
 

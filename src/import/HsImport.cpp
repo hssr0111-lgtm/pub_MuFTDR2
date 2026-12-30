@@ -106,6 +106,27 @@ namespace
 	}
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	IsVersion2Image
+	// [機能]	グループのイメージのデータ部が、版2(疎な表を持てる)かを調べる
+	// [引数]	image	: IsGroupImage が true のイメージ
+	// [戻値]	true:版2以上
+	// [備考]	大きさが足りないものは false(読込みで壊れていると分かる)
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	bool IsVersion2Image(const HsImportImage& image)
+	{
+		uint32_t	dwChannels	= 0;
+		std::memcpy(&dwChannels, image.pData + offsetof(HSS_TMD_HEADER, dwChNum), sizeof(dwChannels));
+		const int64_t	nTop	= sizeof(HSS_TMD_HEADER) + dwChannels * static_cast<int64_t>(sizeof(HSS_TMD_DATAINFO));
+		uint16_t		wVersion	= 0;
+		if (image.nSize - nTop < static_cast<int64_t>(sizeof(HSS_TMD_BLOCK_HEADER)))
+		{
+			return false;
+		}
+		std::memcpy(&wVersion, image.pData + nTop + offsetof(HSS_TMD_BLOCK_HEADER, wVersion), sizeof(wVersion));
+		return wVersion >= HS_TMD_BLOCK_VERSION2;
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	// [関数]	CHsPluginImage::Read
 	// [機能]	プラグインの読込み関数を呼び、戻値を取込みの結果にする
 	// [引数]	plugin		: プラグインの情報
@@ -113,7 +134,7 @@ namespace
 	//			pProgress	: 進捗の通知先。nullptr 可
 	//			pszCfgDir	: cfg を探すフォルダー。nullptr 可
 	// [戻値]	取込みの結果。知らない戻値と、成功なのにイメージが空のときは Unsupported。
-	//			版1のプラグインがグループのイメージを返したら Corrupt
+	//			版1のプラグインがグループのイメージを、版2以下のプラグインが版2のデータ部を返したら Corrupt
 	// [備考]	なし
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	EHsImportResult CHsPluginImage::Read(const HsImportPlugin& plugin, const char* pszUtf8Path, IHsProgress* pProgress,
@@ -138,8 +159,12 @@ namespace
 			{
 				return EHsImportResult::Unsupported;
 			}
-			return plugin.nAbi < HS_IMPORT_PLUGIN_ABI_GROUPS && IsGroupImage(m_image) ? EHsImportResult::Corrupt
-				: EHsImportResult::Ok;
+			if (IsGroupImage(m_image) && (plugin.nAbi < HS_IMPORT_PLUGIN_ABI_GROUPS
+				|| (plugin.nAbi < HS_IMPORT_PLUGIN_ABI_SPARSE && IsVersion2Image(m_image))))
+			{
+				return EHsImportResult::Corrupt;
+			}
+			return EHsImportResult::Ok;
 		case HS_IMPORT_PLUGIN_OPEN_ERROR:	return EHsImportResult::OpenError;
 		case HS_IMPORT_PLUGIN_UNSUPPORTED:	return EHsImportResult::Unsupported;
 		case HS_IMPORT_PLUGIN_CORRUPT:		return EHsImportResult::Corrupt;

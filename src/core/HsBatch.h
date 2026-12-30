@@ -41,3 +41,6 @@ enum class EHsPickupResult
 //	src にない TAG の列は記録値が 0 のままで、TAG を aMissing に返す
 EHsPickupResult	HsPickupData(const CHsDataMF& src, const CHsScaleDataArray& aCh, CHsDataMF& dst,
 					CHsStringArray& aMissing, IHsProgress* pProgress = nullptr);
+//	src が周波数ごとの表を持つとき、抽出で引き伸ばす必要があるか。1つの接点の組に、周波数の違うチャンネルを
+//	入れる設定や、見つかる TAG がない設定では true
+bool			HsPickupWillExpand(const CHsDataMF& src, const CHsScaleDataArray& aCh);

@@ -1002,6 +1002,30 @@ namespace
 	}
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	CountRest
+	// [機能]	空行で読むのをやめた後ろに、データらしい行(数字を含む行)がいくつあるかを数える
+	// [引数]	reader		: 空行まで読んだファイル
+	//			progress	: 進捗の通知
+	//			nRest		: 行の数の出力先
+	// [戻値]	false:利用者による中止
+	// [備考]	なし
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	bool CountRest(CHsImportLineReader& reader, CHsImportProgress& progress, int64_t& nRest)
+	{
+		CHsString	strLine;
+		nRest	= 0;
+		while (reader.ReadRawLine(strLine))
+		{
+			nRest += std::strpbrk(strLine, "0123456789") != nullptr;
+			if (!progress.Notify(reader.GetPos()))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	// [関数]	ReadData
 	// [機能]	データの行を読み、時刻の空きを埋めながらイメージに足す。空行で打ち切る
 	// [引数]	reader		: データの先頭まで読んだファイル
@@ -1011,11 +1035,13 @@ namespace
 	//			step		: 作業領域
 	//			image		: 出力するTMDイメージ
 	//			progress	: 進捗の通知。空きを埋める間も通知する
+	//			nRest		: 空行の後ろに残った、データらしい行の数の出力先
 	// [戻値]	Ok、Canceled、NoMemory、Corrupt、追加の失敗。読込みの誤りは呼ぶ側で調べる
 	// [備考]	なし
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	EHsImportResult ReadData(CHsImportLineReader& reader, const Section& section, const Channels& channels,
-		const Timing& timing, CHsImportStepData& step, CHsTmdImage& image, CHsImportProgress& progress)
+		const Timing& timing, CHsImportStepData& step, CHsTmdImage& image, CHsImportProgress& progress,
+		int64_t& nRest)
 	{
 		CHsString		strLine;
 		CHsImportItems	items;
@@ -1031,8 +1057,16 @@ namespace
 			// 次の行を読み、先頭の項目を時刻にする-------------------------------------------------
 			if (!bFill)
 			{
-				if (!reader.ReadRawLine(strLine) || strLine.IsEmpty())		// 空行で打ち切る
+				if (!reader.ReadRawLine(strLine))
 				{
+					break;
+				}
+				if (strLine.IsEmpty())		// 空行で打ち切る
+				{
+					if (!CountRest(reader, progress, nRest))
+					{
+						return EHsImportResult::Canceled;
+					}
 					break;
 				}
 				if (!items.Set(strLine))
@@ -1157,13 +1191,21 @@ EHsImportResult HsReadDelimText(const char* pszUtf8Path, CHsTmdImage& image, IHs
 		return eMake;
 	}
 	CHsImportProgress		progress(pProgress, reader.GetSize());
-	const EHsImportResult	eRead	= ReadData(reader, section, channels, timing, step, image, progress);
+	int64_t					nRest	= 0;
+	const EHsImportResult	eRead	= ReadData(reader, section, channels, timing, step, image, progress, nRest);
 	if (eRead != EHsImportResult::Ok)
 	{
 		return eRead;
 	}
 	// ステップ数の確定=============================================================================
-	return HsImportFinish(reader, step, header, image, progress);
+	const EHsImportResult	eFinish	= HsImportFinish(reader, step, header, image, progress);
+	// 空行の後ろにデータが残っていれば、その分もステップ数に数える。本体は、途中で切れたデータとして知らせる
+	if (eFinish == EHsImportResult::Ok && nRest > 0)
+	{
+		header.dwStepNum = static_cast<uint32_t>(std::min<int64_t>(header.dwStepNum + nRest, UINT32_MAX));
+		image.SetHeader(header);
+	}
+	return eFinish;
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++

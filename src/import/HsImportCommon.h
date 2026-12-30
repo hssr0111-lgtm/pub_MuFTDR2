@@ -27,9 +27,10 @@ EHsImportResult	HsReadDelimText(const char* pszUtf8Path, CHsTmdImage& image, IHs
 	const char* pszCfgDir, const char* pszId, bool bReadUnmatched);
 EHsImportResult	HsReadMSEED(const char* pszUtf8Path, CHsTmdImage& image, IHsProgress* pProgress, const char* pszCfgDir);
 // HsReadMSEED の復号のスレッド数を指定する版(0 以下は自動)。試験と計測が使う
-// pszTimeZone は開始日時を直す時間帯("local" "UTC" "+09:00")。nullptr は UTC のまま
+// pszTimeZone は開始日時を直す時間帯("local" "UTC" "+09:00")。nullptr は UTC のまま。
+// bSparse が false なら、欠測の塊を省かない(試験と計測が、比べる相手に使う)
 EHsImportResult	HsReadMSEEDThreads(const char* pszUtf8Path, CHsTmdImage& image, IHsProgress* pProgress,
-	const char* pszCfgDir, int nThreads, const char* pszTimeZone = nullptr);
+	const char* pszCfgDir, int nThreads, const char* pszTimeZone = nullptr, bool bSparse = true);
 EHsImportResult	HsReadNETCDF(const char* pszUtf8Path, CHsTmdImage& image, IHsProgress* pProgress, const char* pszCfgDir);
 // HsReadNETCDF の並べ替えのスレッド数を指定する版(0 以下は自動)。試験と計測が使う
 // pszTimeZone は開始日時を直す時間帯("local" "UTC" "+09:00")。nullptr はファイルの日時のまま

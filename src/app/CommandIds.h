@@ -53,6 +53,10 @@ enum
 	ID_STAT_ALTERNATE,							// 1区間おきの統計の切替
 	ID_STAT_RANGE,								// 範囲を指定した統計
 	ID_FILTER,									// フィルター
+	ID_FILTER_OPEN,								// フィルター設定を開く
+	ID_FILTER_SETUP,							// フィルター設定の編集
+	ID_FILTER_RUN,								// フィルター設定の実行
+	ID_FILTER_ON_LOAD,							// 読込時の自動実行の切替
 	ID_HIST2D,									// 2次元頻度
 	ID_FORMULA_OPEN,							// 演算式を開く
 	ID_FORMULA_SETUP,							// 演算式の設定

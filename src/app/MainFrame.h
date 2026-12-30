@@ -139,6 +139,10 @@ public:
 	bool				LoadFormula(const wxString& strPath);
 	//	演算処理。式がなければ何もしない
 	void				RunFormula();
+	//	フィルター設定(.flc)を読む。読めなければ知らせて false
+	bool				LoadFilterList(const wxString& strPath);
+	// フィルター設定の条件を順にかける。条件かデータがなければ何もしない
+	void				RunFilterList();
 
 private:
 	// MainFrame.cpp--------------------------------------------------------------------------------
@@ -166,6 +170,7 @@ private:
 	void				SetPrintFontSize(int nSize) override	{ m_settings.m_nPrintFontSize = nSize;	}
 	int					GetClipFontSize() const override		{ return m_settings.m_nClipFontSize;	}
 	void				SetClipFontSize(int nSize) override		{ m_settings.m_nClipFontSize = nSize;	}
+	bool				IsGraphDelayCorrected() const override	{ return m_doc.IsDelayEnabled();	}
 	//	処理の途中か、印刷プレビュー中。データを変えない
 	bool				IsLocked() const		{ return m_bBusy || HasPreview();	}
 	void				ToggleAdvancedEdit();
@@ -233,6 +238,7 @@ private:
 	static void			AppendPrintItems(wxMenu& menu);
 	// 演算処理と複数区間解析の項目を追加する
 	static void			AppendFormulaItems(wxMenu& menu, bool bCalcRange);
+	static void			AppendFilterItems(wxMenu& menu);
 	static void			AppendMultiItems(wxMenu& menu);
 	//	bBar ならメニューバー用(旧版は「開く」の表記が違う)
 	static void			AppendIntegItems(wxMenu& menu, bool bRun, bool bBar);
@@ -272,7 +278,7 @@ private:
 	bool				ConfirmLoss(const wxString& strPath, const HsTmdSaveOption& option);
 	//	周波数ごとの表を引き伸ばす保存と編集の前に、大きさを示して続けるか聞く。引き伸ばさなければ true
 	bool				ConfirmSaveExpand(const HsTmdSaveOption& option);
-	bool				ConfirmEditExpand(const CHsDataMF* pAdd = nullptr);
+	bool				ConfirmAppendExpand(const CHsDataMF& add);
 	void				ReportSaveError(EHsSaveResult eResult, const wxString& strPath);
 	//	保存先を聞く。取消は空。nFilter は0から
 	wxString			AskTmdPath(const char* pszTitle, int& nFilter);
@@ -335,6 +341,12 @@ private:
 	void				OnHist2D();
 	void				OnOpenFormula();
 	void				OnSetupFormula();
+	void				OnOpenFilterList();
+	// 前回のフィルターの条件を戻す。変えたときは保存する
+	void				RestoreFilterList();
+	void				SaveFilterList();
+	void				ToggleFilterOnLoad();
+	void				OnSetupFilterList();
 	void				OnOpenMulti();
 	void				OnEditMulti();
 	void				OnRunMulti();

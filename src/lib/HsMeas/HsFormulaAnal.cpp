@@ -16,6 +16,7 @@
 #include <utility>
 
 #include "lib/HsMath/HsMathVC6.h"
+#include "lib/HsMeas/HsDataEdit.h"
 #include "lib/HsMisc/HsProfile.h"
 #include "lib/base/HsConv.h"
 #include "lib/base/HsFile.h"
@@ -193,7 +194,9 @@ namespace
 		int64_t				nStep		= 1;		// 計算のステップの間隔
 		CHsDataMF*			pRows		= nullptr;	// 計算するグループの行のデータ。nullptr なら共通の時間軸
 		const CHsDataGroup*	pGroup		= nullptr;	// pRows のグループ
-		CHsIntArray			anColumn;				// チャンネルごとの pRows の中の番号。ほかのグループは -1
+		CHsArray<CHsDataMF>	aRows;					// 同じ時間軸のグループごとの行のデータ
+		CHsIntArray			anView;					// チャンネルごとの aRows の番号。別の時間軸は -1
+		CHsIntArray			anColumn;				// チャンネルごとの aRows の中の番号。別の時間軸は -1
 
 		// 計算の点数
 		int64_t	GetSteps() const	{ return pRows ? pRows->GetSteps() : pData->GetSteps();	}
@@ -205,23 +208,23 @@ namespace
 			{
 				return pData->GetData(nCh, i, dVal, true);
 			}
-			if (anColumn[nCh] >= 0)
+			if (anView[nCh] >= 0)
 			{
-				return pRows->GetData(anColumn[nCh], i, dVal, true);
+				return aRows[anView[nCh]].GetData(anColumn[nCh], i, dVal, true);
 			}
 			return pData->GetData(nCh, std::max<int64_t>(pGroup->RowStart(i), 0), dVal, true);
 		}
 
-		// 点 i に書く。行で計算するときの書き込み先は、計算するグループのチャンネルだけ
-		void	Write(int nCh, int64_t i, double dVal) const
+		// 点 i に書く。行で計算するときの書き込み先は、計算するグループと同じ時間軸のチャンネルだけ
+		void	Write(int nCh, int64_t i, double dVal)
 		{
 			if (!pRows)
 			{
 				pData->SetData(nCh, i, dVal, true);
 			}
-			else if (anColumn[nCh] >= 0)
+			else if (anView[nCh] >= 0)
 			{
-				pRows->SetData(anColumn[nCh], i, dVal, true);
+				aRows[anView[nCh]].SetData(anColumn[nCh], i, dVal, true);
 			}
 		}
 	};
@@ -284,7 +287,7 @@ namespace
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	void SetStepData(int /*nDtIdx*/, int nIdx, int64_t nPos, double dVal, void* pParam)
 	{
-		const HsStepContext&	ctx		= *static_cast<const HsStepContext*>(pParam);
+		HsStepContext&			ctx		= *static_cast<HsStepContext*>(pParam);
 		const int64_t			nSteps	= ctx.GetSteps();
 		for (int64_t i = nPos; i < nPos + ctx.nStep && i < nSteps; ++i)
 		{
@@ -320,7 +323,7 @@ namespace
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	void SetRowData(int /*nDtIdx*/, int nIdx, int64_t nPos, double dVal, void* pParam)
 	{
-		static_cast<const HsStepContext*>(pParam)->Write(nIdx, nPos, dVal);
+		static_cast<HsStepContext*>(pParam)->Write(nIdx, nPos, dVal);
 	}
 }
 
@@ -676,6 +679,7 @@ EHsCalcResult CHsFormulaAnal::CalcSingleData(CHsDataMF& data, int64_t nStart, in
 		CHsDataMF			work;
 		// グループがあるときは、先に計算するグループを決め、追加する出力はそのグループに入れる
 		int					nGroup	= -1;
+		CHsIntArray			anWrite;		// 式で書くチャンネル
 		if (data.IsGrouped())
 		{
 			CHsDataMF	probe;
@@ -683,31 +687,85 @@ EHsCalcResult CHsFormulaAnal::CalcSingleData(CHsDataMF& data, int64_t nStart, in
 			{
 				return EHsCalcResult::NoMemory;
 			}
-			nGroup	= SelectGroup(data, probe);
+			nGroup	= SelectGroup(data, probe, anWrite);
 		}
 		const EHsLoadResult	eAppend	= work.AssignAppended(data, aAdd, pProgress, nGroup);
 		if (eAppend != EHsLoadResult::Ok)
 		{
 			return eAppend == EHsLoadResult::Canceled ? EHsCalcResult::Canceled : EHsCalcResult::NoMemory;
 		}
+		// 出力と同じ TAG の整数のチャンネルは、結果の小数が切り捨てられないように、実数にする
+		CHsIntArray	anOut;
+		for (int64_t i = 0; i < m_aOutSC.GetSize(); ++i)
+		{
+			const int	nCh	= data.Tag2Index(m_aOutSC[i].GetTagName());
+			if (nCh >= 0 && anOut.Add(nCh) < 0)
+			{
+				return EHsCalcResult::NoMemory;
+			}
+		}
+		// 書くチャンネルが疎な表にあれば、先にそのグループを密にする
+		for (int64_t i = 0; i < anOut.GetSize(); ++i)
+		{
+			if (anWrite.Add(anOut[i]) < 0)
+			{
+				return EHsCalcResult::NoMemory;
+			}
+		}
+		// 共通の時間軸で計算して別の周波数のチャンネルに書くときは、全部を引き伸ばすので、ここで行う
+		bool	bExpand	= false;
+		for (int64_t i = 0; work.IsSparse() && nGroup < 0 && i < anWrite.GetSize(); ++i)
+		{
+			bExpand = bExpand || (anWrite[i] >= 0 && anWrite[i] < work.GetChannels() && !work.IsCommonAxisChannel(anWrite[i]));
+		}
+		const EHsLoadResult	eDense	= bExpand ? work.AskExpandGroups(pProgress) : work.AskMakeDense(anWrite, pProgress);
+		if (eDense != EHsLoadResult::Ok)
+		{
+			return eDense == EHsLoadResult::Canceled ? EHsCalcResult::Canceled : EHsCalcResult::NoMemory;
+		}
+		const EHsEditResult	eReal	= CHsDataEdit::ChangeToReal(work, anOut, pProgress);
+		if (eReal != EHsEditResult::Ok)
+		{
+			return eReal == EHsEditResult::Canceled ? EHsCalcResult::Canceled : EHsCalcResult::NoMemory;
+		}
 		// パーサーの準備===========================================================================
 		HsStepContext	ctx;
 		ctx.pData	= &work;
 		ctx.nMaxCh	= data.GetChannels();
 		ctx.nStep	= m_dwStep;
-		CHsDataMF	rows;
 		if (nGroup >= 0)
 		{
-			if (!rows.AssignGroupView(work, nGroup) || !ctx.anColumn.SetSize(work.GetChannels()))
+			// 計算するグループと同じ時間軸のグループを、それぞれ行のデータにする
+			const CHsDataGroup&	axis	= work.GetGroup(nGroup);
+			CHsIntArray			anRows;			// グループごとの aRows の番号
+			int					nRows	= 0;
+			if (!anRows.SetSize(work.GetGroupCount()) || !ctx.anView.SetSize(work.GetChannels())
+				|| !ctx.anColumn.SetSize(work.GetChannels()))
 			{
 				return EHsCalcResult::NoMemory;
 			}
+			for (int g = 0; g < work.GetGroupCount(); ++g)
+			{
+				anRows[g] = work.GetGroup(g).IsSameAxis(axis) ? nRows++ : -1;
+			}
+			if (!ctx.aRows.SetSize(nRows))
+			{
+				return EHsCalcResult::NoMemory;
+			}
+			for (int g = 0; g < work.GetGroupCount(); ++g)
+			{
+				if (anRows[g] >= 0 && !ctx.aRows[anRows[g]].AssignGroupView(work, g))
+				{
+					return EHsCalcResult::NoMemory;
+				}
+			}
 			for (int i = 0; i < work.GetChannels(); ++i)
 			{
-				ctx.anColumn[i] = work.GetChannelGroup(i) == nGroup ? work.GetGroupColumn(i) : -1;
+				ctx.anView[i]	= anRows[work.GetChannelGroup(i)];
+				ctx.anColumn[i]	= ctx.anView[i] >= 0 ? work.GetGroupColumn(i) : -1;
 			}
-			ctx.pRows	= &rows;
-			ctx.pGroup	= &work.GetGroup(nGroup);
+			ctx.pRows	= &ctx.aRows[anRows[nGroup]];
+			ctx.pGroup	= &axis;
 		}
 
 		m_FP.InitFastCalc();
@@ -745,13 +803,14 @@ EHsCalcResult CHsFormulaAnal::CalcSingleData(CHsDataMF& data, int64_t nStart, in
 // [機能]	グループのあるデータで、式をどのグループの行で計算するかを決める
 // [引数]	data	: グループのあるデータ
 //			probe	: data に出力のチャンネルを加えた、式を調べるための1ステップの表(AssignProbe)
+//			anWrite	: 式で書くチャンネルを返す。式に誤りがあれば一部
 // [戻値]	グループの番号。共通の時間軸で計算するときは -1
 // [備考]	式で読み書きする今あるチャンネル(出力先を含む)の中で、一番高い周波数のグループ。同じ周波数が
 //			いくつかあれば、書き込むチャンネル、次に番号の小さいチャンネルのグループ。共通の時間軸の
 //			チャンネルを使うか、ほかのグループのチャンネルに書くときは共通の時間軸にする。式に誤りがあるときも
 //			-1(本番の計算で同じ誤りになる)。調べるための計算器は別に作るので、本番の蓄積データは変わらない
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-int CHsFormulaAnal::SelectGroup(const CHsDataMF& data, CHsDataMF& table) const
+int CHsFormulaAnal::SelectGroup(const CHsDataMF& data, CHsDataMF& table, CHsIntArray& anWrite) const
 {
 	const int		nOrigin	= data.GetChannels();
 	CHsFuncParserEx	probe;
@@ -776,7 +835,7 @@ int CHsFormulaAnal::SelectGroup(const CHsDataMF& data, CHsDataMF& table) const
 		}
 	}
 	RemoveComment(m_straFormula, straFormula);
-	CHsIntArray	anWrite, anRead;
+	CHsIntArray	anRead;
 	if (!probe.InitFastCalc(straFormula) || !probe.m_SEQ.GetWriteChannels(anWrite) || !probe.m_SEQ.GetReadChannels(anRead))
 	{
 		return -1;
@@ -823,7 +882,8 @@ int CHsFormulaAnal::SelectGroup(const CHsDataMF& data, CHsDataMF& table) const
 	const int	nGroup	= data.GetChannelGroup(nBest);
 	for (int64_t i = 0; i < anWrite.GetSize(); ++i)
 	{
-		if (anWrite[i] >= 0 && anWrite[i] < nOrigin && data.GetChannelGroup(anWrite[i]) != nGroup)
+		if (anWrite[i] >= 0 && anWrite[i] < nOrigin
+			&& !data.GetGroup(data.GetChannelGroup(anWrite[i])).IsSameAxis(data.GetGroup(nGroup)))
 		{
 			return -1;
 		}
@@ -845,7 +905,7 @@ int CHsFormulaAnal::SelectGroup(const CHsDataMF& data, CHsDataMF& table) const
 EHsCalcResult CHsFormulaAnal::Calc(CHsDataMF& work, int64_t nStart, int64_t nEnd, int nGroup, IHsProgress* pProgress)
 {
 	// グループの行で計算するときは、点を行にする---------------------------------------------------
-	const HsStepContext*	pContext	= static_cast<const HsStepContext*>(m_FP.m_SEQ.m_pGetDataParam);
+	HsStepContext*			pContext	= static_cast<HsStepContext*>(m_FP.m_SEQ.m_pGetDataParam);
 	CHsDataMF*				pRows		= nGroup >= 0 ? pContext->pRows : nullptr;
 	CHsDataMF&				target		= pRows ? *pRows : work;
 	if (pRows)
@@ -894,7 +954,14 @@ EHsCalcResult CHsFormulaAnal::Calc(CHsDataMF& work, int64_t nStart, int64_t nEnd
 		const int	nIdx	= work.Tag2Index(m_aOutSC[i].GetTagName());
 		if (nIdx >= 0 && m_FP.Calculate(m_aOutSC[i].GetTagName(), &dVal) == CHsFuncParser::STATEMENT_OK)
 		{
-			target.SetData(pRows ? pContext->anColumn[nIdx] : nIdx, nStart, dVal, true);
+			if (pRows)
+			{
+				pContext->Write(nIdx, nStart, dVal);
+			}
+			else
+			{
+				target.SetData(nIdx, nStart, dVal, true);
+			}
 		}
 	}
 	// 毎ステップ式の準備===========================================================================
@@ -934,7 +1001,8 @@ EHsCalcResult CHsFormulaAnal::Calc(CHsDataMF& work, int64_t nStart, int64_t nEnd
 		// Step>1 の読み出しは、出力を加える前のチャンネルだけを読む
 		const int	nMaxCh	= nStep > 1 ? pContext->nMaxCh : work.GetChannels();
 		const CHsIntArray	anNone;
-		const EHsCalcResult	eResult	= CalcParallel(target, pRows ? pContext->anColumn : anNone, nMaxCh, nStart,
+		const EHsCalcResult	eResult	= CalcParallel(target, pRows ? pContext->anColumn : anNone,
+			pRows ? pContext->anView : anNone, pRows ? pContext->aRows.GetData() : nullptr, nMaxCh, nStart,
 			nSteps - SERIAL_TAIL, nEnd - nStart, pProgress, nCount);
 		if (eResult != EHsCalcResult::Ok)
 		{
@@ -956,7 +1024,9 @@ EHsCalcResult CHsFormulaAnal::Calc(CHsDataMF& work, int64_t nStart, int64_t nEnd
 // [関数]	CHsFormulaAnal::CalcParallel
 // [機能]	順番に依存しない式の、先頭の nCount ステップを複数のスレッドで計算する
 // [引数]	target		: 書き込む先のデータ
-//			anColumn	: チャンネルごとの target の中の番号。空ならチャンネル番号のまま
+//			anColumn	: チャンネルごとの aRows の中の番号。空なら target の番号(チャンネル番号)
+//			anView		: チャンネルごとの aRows の番号
+//			aRows		: グループの行のデータ
 //			nMaxCh		: 命令列が読めるチャンネル数
 //			nStart		: 開始のステップ
 //			nCount		: 計算するステップ数(m_dwStep ごとに数える)
@@ -966,8 +1036,9 @@ EHsCalcResult CHsFormulaAnal::Calc(CHsDataMF& work, int64_t nStart, int64_t nEnd
 // [戻値]	Ok、NoMemory、Canceled
 // [備考]	どの行も1回だけ書き、書き込むチャンネルは、そのステップの中で書く前の値を使わないことを確かめてから分ける
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-EHsCalcResult CHsFormulaAnal::CalcParallel(const CHsDataMF& target, const CHsIntArray& anColumn, int nMaxCh,
-	int64_t nStart, int64_t nCount, int64_t nTotal, IHsProgress* pProgress, int64_t& nDone)
+EHsCalcResult CHsFormulaAnal::CalcParallel(const CHsDataMF& target, const CHsIntArray& anColumn,
+	const CHsIntArray& anView, const CHsDataMF* aRows, int nMaxCh, int64_t nStart, int64_t nCount, int64_t nTotal,
+	IHsProgress* pProgress, int64_t& nDone)
 {
 	// 条件チェック=================================================================================
 	nDone = 0;
@@ -986,10 +1057,15 @@ EHsCalcResult CHsFormulaAnal::CalcParallel(const CHsDataMF& target, const CHsInt
 	for (int64_t i = 0; i < anWrite.GetSize(); ++i)
 	{
 		// 接点は同じ語を読んで書く。遅れが負のチャンネルは、先頭の方の書き込みが同じ行になる
-		const int		nCh		= (anColumn.IsEmpty() || anWrite[i] < 0 || anWrite[i] >= anColumn.GetSize())
-			? anWrite[i] : anColumn[anWrite[i]];
-		const int64_t	nDelay	= target.GetDelaySteps(nCh);
-		if (nCh < 0 || nCh >= target.GetChannels() || target.GetChannel(nCh).IsBitData() || (nDelay < 0 && nStart < -nDelay))
+		const CHsDataMF*	pDst	= &target;
+		int					nCh		= anWrite[i];
+		if (!anColumn.IsEmpty() && nCh >= 0 && nCh < anColumn.GetSize())
+		{
+			pDst	= anView[nCh] >= 0 ? &aRows[anView[nCh]] : &target;
+			nCh		= anColumn[nCh];
+		}
+		const int64_t	nDelay	= pDst->GetDelaySteps(nCh);
+		if (nCh < 0 || nCh >= pDst->GetChannels() || pDst->GetChannel(nCh).IsBitData() || (nDelay < 0 && nStart < -nDelay))
 		{
 			return EHsCalcResult::Ok;
 		}

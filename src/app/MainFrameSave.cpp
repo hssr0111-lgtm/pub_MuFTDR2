@@ -16,15 +16,14 @@
 #include "Progress.h"
 #include "UiHost.h"
 #include "WxText.h"
+#include "lib/HsMeas/HsGroupEdit.h"
 #include "lib/HsMeas/HsSaveText.h"
 #include "lib/HsMeas/HsTmdText.h"
 
 namespace
 {
-	constexpr char	TMD_FILTER[]	= "非圧縮ファイル(*.tmd)|*.tmd|圧縮ファイル(*.tmd)|*.tmd|"	// 保存の形式の選択のフィルター。TMD_FORMATS の順
-									  "非圧縮ファイル UTF-8(*.tmd)|*.tmd|圧縮ファイル UTF-8(*.tmd)|*.tmd|"
-									  "高速圧縮ファイル BLOSC2、旧版では開けません(*.tmd)|*.tmd|"
-									  "高速圧縮ファイル BLOSC2 UTF-8、旧版では開けません(*.tmd)|*.tmd";
+	constexpr char	TMD_FILTER[]	= "BLOSC2圧縮ファイル、旧版では開けません(*.tmd)|*.tmd|"	// 保存の形式の選択のフィルター。TMD_FORMATS の順
+									  "無圧縮ファイル(*.tmd)|*.tmd|圧縮ファイル NIFSQ(*.tmd)|*.tmd";
 	constexpr char	TEXT_FILTER[]	= "Text Files(*.txt)|*.txt|All Files(*.*)|*.*";	// テキスト保存の選択のフィルター
 	constexpr int	LIST_MAX		= 10;		// 確認の画面に並べる項目の数
 
@@ -38,28 +37,24 @@ namespace
 	};
 	constexpr TmdFormat	TMD_FORMATS[]	=
 	{
+		{ EHsTmdMagic::Mk3,	HS_TMD_COMPRESS_BLOSC2 },
 		{ EHsTmdMagic::Mk1,	HS_TMD_COMPRESS_NONE },
 		{ EHsTmdMagic::Mk1,	HS_TMD_COMPRESS_NIFSQ8 },
-		{ EHsTmdMagic::Mk2,	HS_TMD_COMPRESS_NONE },
-		{ EHsTmdMagic::Mk2,	HS_TMD_COMPRESS_NIFSQ8 },
-		{ EHsTmdMagic::Mk1,	HS_TMD_COMPRESS_BLOSC2 },
-		{ EHsTmdMagic::Mk2,	HS_TMD_COMPRESS_BLOSC2 },
 	};
 	constexpr int		TMD_FILTERS		= static_cast<int>(std::size(TMD_FORMATS));		// TMD_FILTER の形式の数
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	// [関数]	FindTmdFormat
-	// [機能]	文字コードと圧縮の方式から、TMD_FILTER の形式の番号を求める
-	// [引数]	eMagic		: 文字列の文字コード
-	//			nCompress	: 圧縮の方式(HS_TMD_COMPRESS_*)
+	// [機能]	圧縮の方式から、TMD_FILTER の形式の番号を求める
+	// [引数]	nCompress	: 圧縮の方式(HS_TMD_COMPRESS_*)
 	// [戻値]	形式の番号(0から)。なければ 0
 	// [備考]	なし
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-	int FindTmdFormat(EHsTmdMagic eMagic, int32_t nCompress)
+	int FindTmdFormat(int32_t nCompress)
 	{
 		for (int i = 0; i < TMD_FILTERS; ++i)
 		{
-			if (TMD_FORMATS[i].eMagic == eMagic && TMD_FORMATS[i].nCompress == nCompress)
+			if (TMD_FORMATS[i].nCompress == nCompress)
 			{
 				return i;
 			}
@@ -78,9 +73,9 @@ namespace
 	{
 		switch (nCompress)
 		{
-		case HS_TMD_COMPRESS_NONE:		return "非圧縮";
+		case HS_TMD_COMPRESS_NONE:		return "無圧縮";
 		case HS_TMD_COMPRESS_BLOSC2:	return "BLOSC2圧縮";
-		default:						return "NIFSQ8圧縮";
+		default:						return "NIFSQ圧縮";
 		}
 	}
 
@@ -188,11 +183,13 @@ bool CMainFrame::Save()
 	const wxString	strPath	= ToWx(m_doc.GetPath());
 	if (strPath.empty() || !wxFileName(strPath).GetExt().IsSameAs("tmd", false))
 	{
-		m_settings.m_nSaveFilter = 2;		// 旧版は、圧縮を選んだ状態にする
+		m_settings.m_nSaveFilter = FindTmdFormat(HS_TMD_COMPRESS_BLOSC2) + 1;	// 既定の形式を選んだ状態にする
 		return SaveAs();
 	}
 	const CHsDataMF&	data	= m_doc.GetData();
-	return SaveTmd(strPath, data.GetMagicType(), data.GetCompressType());
+	// BLOSC2 はいつも Mk3(UTF-8)で書く。前の版が書いたファイルも Mk3 にする
+	const int32_t		nCompress	= data.GetCompressType();
+	return SaveTmd(strPath, nCompress == HS_TMD_COMPRESS_BLOSC2 ? EHsTmdMagic::Mk3 : data.GetMagicType(), nCompress);
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -404,21 +401,23 @@ bool CMainFrame::ConfirmSaveExpand(const HsTmdSaveOption& option)
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-// [関数]	CMainFrame::ConfirmEditExpand
-// [機能]	周波数ごとの表を引き伸ばす編集の前に、続けるか聞く
-// [引数]	pAdd	: 加えるデータ。なければ nullptr
+// [関数]	CMainFrame::ConfirmAppendExpand
+// [機能]	周波数ごとの表を引き伸ばすか、疎な表を密にする連結の前に、続けるか聞く
+// [引数]	add	: 加えるデータ
 // [戻値]	true:続ける(引き伸ばすものがないときも)、false:やめる
 // [備考]	なし
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-bool CMainFrame::ConfirmEditExpand(const CHsDataMF* pAdd)
+bool CMainFrame::ConfirmAppendExpand(const CHsDataMF& add)
 {
 	const CHsDataMF&	data	= m_doc.GetData();
-	if (!data.IsGrouped() && !(pAdd && pAdd->IsGrouped()))
+	if (!CHsDataEdit::WillExpandAppend(data, add))
 	{
 		return true;
 	}
-	const int64_t	nNow		= data.GetRawSize() + (pAdd ? pAdd->GetRawSize() : 0);
-	const int64_t	nExpanded	= data.GetExpandedSize() + (pAdd ? pAdd->GetExpandedSize() : 0);
+	const int64_t	nNow		= data.GetRawSize() + add.GetRawSize();
+	// 周波数ごとの表のまま連結できるときは、疎な表を密にするだけ
+	const int64_t	nExpanded	= CHsGroupEdit::CanAppend(data, add) ? data.GetDenseSize() + add.GetDenseSize()
+		: data.GetExpandedSize() + add.GetExpandedSize();
 	return HsConfirmExpand(this, nNow, nExpanded, false);
 }
 
@@ -459,7 +458,7 @@ bool CMainFrame::SaveTmd(const wxString& strPath, EHsTmdMagic eMagic, int32_t nC
 	SetTitle(name.GetFullName() + " - MuFTDR2");
 	SetStatusText(strFull, STATUS_MESSAGE);
 	m_settings.m_strLastSave	= name.GetPath();
-	m_settings.m_nSaveFilter	= FindTmdFormat(eMagic, nCompress) + 1;
+	m_settings.m_nSaveFilter	= FindTmdFormat(nCompress) + 1;
 	AddHistory(HISTORY_DATA, strFull);		// 設定も書き込む
 	m_pInfo->Renew();
 	return true;
@@ -500,8 +499,6 @@ void CMainFrame::SaveDisplayRange()
 	{
 		return;
 	}
-	// 旧版は、この保存の圧縮の有無を文書に残す(次の「保存」に使う)
-	m_doc.SetCompressType(option.nCompress);
 
 	// 保存-----------------------------------------------------------------------------------------
 	if (!WriteTmd(strFull, option))

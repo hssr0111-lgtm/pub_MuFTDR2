@@ -132,6 +132,13 @@ namespace
 		in.GetSN("t", "k", 1, str);
 		HS_CHECK(b && dwCol == 0x0A80FF && d == 1.0e6 && n == 5 && str == "v");
 		HS_CHECK(!in.WriteString("s", "a=b", "1") && !in.WriteString("s", "a", "1\r\n2"));
+		// 両端の引用符と空白も、読み直して同じ値になる。ほかの値は囲まない
+		for (const char* psz : { "", "A", "'A'", "\"A\"", "\"'A'\"", " A", "A ", "'A", "A'", "'", "\"", "''", " ' ", "a=b;c", "'A' 'B'" })
+		{
+			HS_CHECK(in.WriteString("s", "q", CHsProfile::Quote(psz)) && in.Save() && in.Load(strPath.c_str()));
+			HS_CHECK(in.GetString("s", "q") == psz);
+		}
+		HS_CHECK(CHsProfile::Quote("A") == "A" && CHsProfile::Quote("'A") == "'A" && CHsProfile::Quote("'A'") == "\"'A'\"");
 	}
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++

@@ -8,6 +8,7 @@
 
 #include <cstring>
 
+#include "lib/HsMeas/HsDataGroup.h"
 #include "lib/base/HsConv.h"
 #include "lib/base/HsCrc32.h"
 
@@ -141,23 +142,26 @@ uint8_t* CHsTmdImage::AddData(int64_t nBytes)
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 // [関数]	CHsTmdImage::AddGroups
 // [機能]	グループのイメージのデータ部を足す
-// [引数]	aGroup		: グループ。2つ以上
+// [引数]	aGroup		: グループ。密なら2つ以上
 //			abWidth		: 列の幅 [byte]。全グループの列をグループの順に並べる
 //			adwChannel	: 列の最初のチャンネルの番号。abWidth と同じ並び
 // [戻値]	行の領域の先頭。指定の数が合わない、大きすぎる、確保の失敗は nullptr
-// [備考]	欄の決まりは BLOSC2 のグループと同じ(索引は 0 個)。行の内容は、返した先に呼び出し側で書く
+// [備考]	欄の決まりは BLOSC2 のグループと同じ(索引は 0 個)。行の内容は、返した先に呼び出し側で書く。
+//			疎なグループがなければ版1、あれば版2(列の表の次に疎の表)
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 uint8_t* CHsTmdImage::AddGroups(const CHsArray<HsTmdImageGroup>& aGroup, const CHsByteArray& abWidth,
 	const CHsDWordArray& adwChannel)
 {
 	const int64_t	nGroups		= aGroup.GetSize();
 	const int64_t	nColumns	= abWidth.GetSize();
-	if (nGroups < 2 || nGroups > UINT16_MAX || nColumns < nGroups || nColumns > INT32_MAX || adwChannel.GetSize() != nColumns)
+	const bool		bSingle		= nGroups == 1 && !aGroup[0].abHeld.IsEmpty();
+	if ((nGroups < 2 && !bSingle) || nGroups > UINT16_MAX || nColumns < nGroups || nColumns > INT32_MAX || adwChannel.GetSize() != nColumns)
 	{
 		return nullptr;
 	}
-	const int64_t	nLead	= sizeof(HSS_TMD_BLOCK_HEADER) + nGroups * static_cast<int64_t>(sizeof(HSS_TMD_BLOCK_GROUP))
+	const int64_t	nTables	= sizeof(HSS_TMD_BLOCK_HEADER) + nGroups * static_cast<int64_t>(sizeof(HSS_TMD_BLOCK_GROUP))
 		+ nColumns * static_cast<int64_t>(sizeof(HSS_TMD_BLOCK_COLUMN));
+	int64_t			nSparse		= 0;		// 疎の表の大きさ
 	int64_t			nRowsSize	= 0;
 	int64_t			nSum		= 0;
 	for (int64_t g = 0; g < nGroups; ++g)
@@ -167,14 +171,42 @@ uint8_t* CHsTmdImage::AddGroups(const CHsArray<HsTmdImageGroup>& aGroup, const C
 		{
 			return nullptr;
 		}
-		nRowsSize	+= group.nRows * group.dwStepSize;
+		int64_t	nStored	= group.nRows;
+		if (!group.abHeld.IsEmpty())
+		{
+			const int64_t	nChunks	= CHsDataGroup::ChunkCount(group.nRows);
+			if (group.abHeld.GetSize() != nChunks || group.abBlank.GetSize() != group.dwStepSize)
+			{
+				return nullptr;
+			}
+			nStored = 0;
+			for (int64_t i = 0; i < nChunks; ++i)
+			{
+				nStored += group.abHeld[i] ? std::min(HS_SPARSE_ROWS, group.nRows - i * HS_SPARSE_ROWS) : 0;
+			}
+			if (nStored == 0)
+			{
+				return nullptr;
+			}
+			nSparse += (nChunks + 7) / 8 + group.dwStepSize;
+		}
+		nRowsSize	+= nStored * group.dwStepSize;
 		nSum		+= group.dwColumns;
 	}
 	if (nSum != nColumns)
 	{
 		return nullptr;
 	}
-	uint8_t*	pTop	= AddData(nLead + nRowsSize);
+	// 1つのグループの列はチャンネルの順。データ部にチャンネルの番号は書かない
+	for (int64_t i = 1; bSingle && i < nColumns; ++i)
+	{
+		if (adwChannel[i] <= adwChannel[i - 1])
+		{
+			return nullptr;
+		}
+	}
+	const int64_t	nLead	= nTables + nSparse;
+	uint8_t*		pTop	= AddData(nLead + nRowsSize);
 	if (!pTop)
 	{
 		return nullptr;
@@ -183,6 +215,7 @@ uint8_t* CHsTmdImage::AddGroups(const CHsArray<HsTmdImageGroup>& aGroup, const C
 	uint8_t*	pGroup	= pTop + sizeof(HSS_TMD_BLOCK_HEADER);
 	uint8_t*	pColumn	= pGroup + nGroups * static_cast<int64_t>(sizeof(HSS_TMD_BLOCK_GROUP));
 	int64_t		nColumn	= 0;
+	uint8_t*	pSparse	= pTop + nTables;
 	for (int64_t g = 0; g < nGroups; ++g)
 	{
 		const HsTmdImageGroup&	from	= aGroup[g];
@@ -194,21 +227,44 @@ uint8_t* CHsTmdImage::AddGroups(const CHsArray<HsTmdImageGroup>& aGroup, const C
 		group.dwColumns		= from.dwColumns;
 		group.dwStepSize	= from.dwStepSize;
 		group.dwBlockRows	= HS_TMD_BLOCK_ROWS;		// 圧縮していないので使わない。範囲内の値にする
+		if (!from.abHeld.IsEmpty())
+		{
+			group.ucSparse = 1;
+			for (int64_t i = 0; i < from.abHeld.GetSize(); ++i)
+			{
+				if (from.abHeld[i])
+				{
+					pSparse[i / 8] |= static_cast<uint8_t>(1u << (i % 8));
+					++group.dwChunks;
+				}
+			}
+			pSparse += (from.abHeld.GetSize() + 7) / 8;
+			std::memcpy(pSparse, from.abBlank.GetData(), static_cast<size_t>(from.dwStepSize));
+			pSparse += from.dwStepSize;
+		}
 		std::memcpy(pGroup + g * sizeof(group), &group, sizeof(group));
 		for (uint32_t c = 0; c < from.dwColumns; ++c, ++nColumn)
 		{
 			HSS_TMD_BLOCK_COLUMN	column	= {};
 			column.ucWidth		= abWidth[nColumn];
 			column.wGroup		= static_cast<uint16_t>(g);
-			column.dwReserved	= adwChannel[nColumn];
+			column.dwReserved	= bSingle ? 0 : adwChannel[nColumn];
 			std::memcpy(pColumn + nColumn * sizeof(column), &column, sizeof(column));
 		}
 	}
 	// 先頭の構造体。CRC はこの欄を 0 として、列の表の終わりまで-------------------------------------
 	HSS_TMD_BLOCK_HEADER	header	= {};
 	std::memcpy(header.szMagic, HS_TMD_BLOCK_MAGIC, sizeof(header.szMagic));
-	header.wVersion		= HS_TMD_BLOCK_VERSION;
+	header.wVersion		= nSparse > 0 ? HS_TMD_BLOCK_VERSION2 : HS_TMD_BLOCK_VERSION1;
 	header.wHeaderSize	= sizeof(header);
+	if (nSparse > 0)
+	{
+		header.wGroupSize	= sizeof(HSS_TMD_BLOCK_GROUP);
+		header.wColumnSize	= sizeof(HSS_TMD_BLOCK_COLUMN);
+		header.wIndexSize	= sizeof(HSS_TMD_BLOCK_INDEX);
+		header.dwSparseRows	= HS_TMD_SPARSE_ROWS;
+		header.qwSparseSize	= static_cast<uint64_t>(nSparse);
+	}
 	header.dwGroups		= static_cast<uint32_t>(nGroups);
 	header.dwColumns	= static_cast<uint32_t>(nColumns);
 	std::memcpy(pTop, &header, sizeof(header));

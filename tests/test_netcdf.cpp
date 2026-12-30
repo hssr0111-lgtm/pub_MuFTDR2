@@ -319,6 +319,65 @@ namespace
 	}
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	TestMissing
+	// [機能]	missing_value に多くの値があっても、全部を欠測にすることを確かめる
+	// [引数]	なし
+	// [戻値]	なし
+	// [備考]	ファイルの型のままのチャンネル、途中の値が欠測で展開するチャンネル、実数のチャンネルを見る
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	void TestMissing()
+	{
+		for (const int n : { 1, 30, 31, 32, 33, 63, 64, 65, 1000 })
+		{
+			for (const bool bFill : { false, true })
+			{
+				std::vector<short>	anCode;
+				std::vector<float>	afCode;
+				for (int i = n; i >= 1; --i)		// 並びが逆でも、重複があっても同じ
+				{
+					anCode.push_back(static_cast<short>(i));
+					afCode.push_back(static_cast<float>(i));
+				}
+				anCode.push_back(static_cast<short>(n));
+				afCode.insert(afCode.begin() + afCode.size() / 2, NAN);
+				const std::vector<double>	adValue	= { 1, 1.0 * n, std::floor((n + 1) / 2.0), n + 1.0, 2000, -5 };
+				{
+					CHsTestNc	nc(Path("missing.nc"), 0);
+					const int	nTime	= nc.Dim("time", adValue.size());
+					const int	anVar[]	= { nc.Var("low", NC_SHORT, { nTime }), nc.Var("mid", NC_SHORT, { nTime }),
+						nc.Var("real", NC_FLOAT, { nTime }) };
+					for (const int nVar : { anVar[0], anVar[1] })
+					{
+						nc.Att<short>(nVar, "missing_value", NC_SHORT, anCode);
+						if (bFill)
+						{
+							nc.Att<short>(nVar, "_FillValue", NC_SHORT, { -9 });
+						}
+					}
+					nc.Att<float>(anVar[2], "missing_value", NC_FLOAT, afCode);
+					std::vector<double>	adLow	= adValue;
+					adLow.back() = n + 2.0;			// 有効な値は、全部が欠測の値より上
+					nc.Put(anVar[0], { adLow.size() }, adLow);
+					nc.Put(anVar[1], { adValue.size() }, adValue);
+					nc.Put(anVar[2], { adValue.size() }, adValue);
+				}
+				const Loaded	data	= Load(Path("missing.nc"));
+				HS_CHECK(data.eResult == EHsImportResult::Ok && data.mf.GetChannels() == 3);
+				HS_CHECK(data.Type("low") == HS_TMD_TYPE_S16);
+				for (const char* pszName : { "low", "mid", "real" })
+				{
+					for (int i = 0; i < 3; ++i)
+					{
+						HS_CHECK(data.Value(pszName, i) == NONE);
+					}
+					HS_CHECK(data.Value(pszName, 3) == n + 1.0 && data.Value(pszName, 4) == 2000.0);
+					HS_CHECK(data.Value(pszName, 5) == (pszName[0] == 'l' ? n + 2.0 : -5.0));
+				}
+			}
+		}
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	// [関数]	TimeFile
 	// [機能]	指定の時刻と単位のファイルを作って読む
 	// [引数]	pszUnits	: 時間の単位。nullptr は属性なし
@@ -668,6 +727,7 @@ int main(int argc, char** argv)
 	// 作るファイルのパスは ASCII にする
 	TestFormats();
 	TestTypes();
+	TestMissing();
 	TestTime();
 	TestZone();
 	TestGridAndCfg();

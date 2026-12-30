@@ -20,9 +20,11 @@ struct HsTmdImageGroup
 	double		dSmpRate		= 0.0;				// サンプリングの値(単位は nRateType)
 	int			nRateType		= HS_TMD_TIME_SEC;	// 時間の単位 HS_TMD_TIME_xxx
 	int64_t		nStartOffset	= 0;				// 開始日時からのずれ [ns]
-	int64_t		nRows			= 0;				// 行数
+	int64_t		nRows			= 0;				// 行数(疎なグループでは欠測も含む)
 	uint32_t	dwColumns		= 0;				// 列の数
 	uint32_t	dwStepSize		= 0;				// 列の幅の合計 [byte]
+	CHsByteArray	abHeld;							// 疎なグループ: 塊(4096行)ごとに持つなら 1。密なら空
+	CHsByteArray	abBlank;						// 疎なグループ: 欠測の1行
 };
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -47,7 +49,8 @@ public:
 
 	//	グループのイメージのデータ部(表と、0で埋めた行の領域)を足し、行の領域の先頭を返す。失敗は nullptr。
 	//	ヘッダーの nType は呼び出し側で HS_TMD_COMPRESS_GROUPS にする。abWidth と adwChannel は、全グループの
-	//	列をグループの順に並べた、列の幅と、列の最初のチャンネルの番号。行はグループの順に隙間なく並ぶ
+	//	列をグループの順に並べた、列の幅と、列の最初のチャンネルの番号。行はグループの順に隙間なく並ぶ。
+	//	疎なグループは持っている塊の行だけを並べる(疎なグループがあればデータ部は版2で、グループは1つでもよい)
 	uint8_t*			AddGroups(const CHsArray<HsTmdImageGroup>& aGroup, const CHsByteArray& abWidth,
 							const CHsDWordArray& adwChannel);
 

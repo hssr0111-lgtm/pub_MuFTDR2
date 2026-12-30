@@ -6,6 +6,8 @@
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 #include "core/HsBatch.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <new>
 
@@ -17,6 +19,7 @@
 
 namespace
 {
+	constexpr int64_t	PROGRESS_ROWS	= 65536;			// 周波数ごとの表の抽出で、進み具合を知らせる行の間隔
 	constexpr int64_t	PROGRESS_COUNT	= 200;				// 抽出で進み具合を知らせる回数の目安
 	constexpr int64_t	MAX_DPC_SIZE	= 4 * 1024 * 1024;	// 読み込む .dpc の大きさの上限 [byte]
 
@@ -221,6 +224,247 @@ namespace
 		return a.GetDataType() == b.GetDataType() && a.GetSlope() == b.GetSlope() && a.GetOffset() == b.GetOffset()
 			&& a.GetMin() == b.GetMin() && a.GetMax() == b.GetMax() && a.GetZero() == b.GetZero() && a.GetFull() == b.GetFull();
 	}
+
+	//-----------------------------------------------------------------------------------------------------------------
+	//	目的:	周波数ごとの表のまま抽出するときの、表の作り方
+	//-----------------------------------------------------------------------------------------------------------------
+	struct SGroupPlan
+	{
+		CHsArray<int>	anSource;		// 抽出するチャンネルごとの、抽出元のチャンネル。なければ -1
+		CHsIntArray		anGroup;		// 抽出するチャンネルごとの、作る表の番号
+		CHsArray<int>	anFrom;			// 作る表ごとの、抽出元のグループ
+		CHsInt64Array	anRows;			// 作る表ごとの行数
+		int64_t			nSteps	= 0;	// 抽出した後の、共通の時間軸のステップ数
+	};
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	SetPlanAxis
+	// [機能]	作る表の行数と、共通の時間軸のステップ数を決める
+	// [引数]	src		: 抽出元のデータ
+	//			plan	: anFrom の決まった作り方。anRows と nSteps を入れる
+	// [戻値]	true:成功、false:時間軸を作れない
+	// [備考]	共通の時間軸は、抽出する中で一番高い周波数になる。長さは元のデータと同じ(半点以内)
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	bool SetPlanAxis(const CHsDataMF& src, SGroupPlan& plan)
+	{
+		// 作る表の時間軸---------------------------------------------------------------------------
+		CHsArray<CHsDataGroup>	aAxis;
+		double					dRatio	= 0.0;		// 新しい1ステップが、元の何ステップにあたるか
+		for (int64_t g = 0; g < plan.anFrom.GetSize(); ++g)
+		{
+			const CHsDataGroup&	from	= src.GetGroup(plan.anFrom[g]);
+			CHsDataGroup		axis;
+			axis.m_dSmpRate		= from.m_dSmpRate;
+			axis.m_nRateType	= from.m_nRateType;
+			axis.m_nStartOffset	= from.m_nStartOffset;
+			axis.m_nRows		= from.m_nRows;
+			if (aAxis.Add(axis) < 0)
+			{
+				return false;
+			}
+			const double	d	= from.GetRatioNum() / from.GetRatioDen();
+			dRatio = g == 0 ? d : std::min(dRatio, d);
+		}
+		double	dTopRate	= 0.0;
+		int		nTopType	= src.GetRateType();
+		if (!HsSetGroupAxes(aAxis, src.GetRateType(), dTopRate, nTopType))
+		{
+			return false;
+		}
+		// 全部の表の行が覆うステップ数。丸めで1つ余ることがあるので、足りなければ減らす------------
+		plan.nSteps = static_cast<int64_t>(std::floor(static_cast<double>(src.GetAbsSteps() - 1) / dRatio + 1.0e-6)) + 1;
+		for (int i = 0; i < 3 && plan.nSteps > 1 && !HsGroupsCover(aAxis, plan.nSteps); ++i)
+		{
+			--plan.nSteps;
+		}
+		if (!HsGroupsCover(aAxis, plan.nSteps) || !plan.anRows.SetSize(aAxis.GetSize()))
+		{
+			return false;
+		}
+		for (int64_t g = 0; g < aAxis.GetSize(); ++g)
+		{
+			plan.anRows[g] = aAxis[g].RowAt(plan.nSteps - 1) + 1;		// 終わりより後に始まる行は除く
+		}
+		return true;
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	MakePlan
+	// [機能]	周波数ごとの表のまま抽出するときの、表の作り方を決める
+	// [引数]	src		: 抽出元のデータ。グループがあること
+	//			aCh		: 抽出するチャンネルの設定
+	//			plan	: 決めた作り方
+	// [戻値]	true:周波数ごとの表のまま抽出できる、false:できない
+	// [備考]	接点の組は1つの語を共有するので、同じ表に入れる。抽出元にない TAG は、行の一番少ない表に入れる
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	bool MakePlan(const CHsDataMF& src, const CHsScaleDataArray& aCh, SGroupPlan& plan)
+	{
+		const int64_t	nCh	= aCh.GetSize();
+		if (!plan.anSource.SetSize(nCh) || !plan.anGroup.SetSize(nCh))
+		{
+			return false;
+		}
+		for (int64_t i = 0; i < nCh; )
+		{
+			// 接点の組の全部か、1つのチャンネル-----------------------------------------------------
+			const int64_t	nEnd	= std::min(nCh, i + std::max(1, aCh[i].GetBitCount()));
+			int				nFrom	= -1;		// 抽出元のグループ
+			for (int64_t k = i; k < nEnd; ++k)
+			{
+				plan.anSource[k] = src.Tag2Index(aCh[k].GetTagName());
+				if (plan.anSource[k] < 0)
+				{
+					continue;
+				}
+				const int	g	= src.GetChannelGroup(plan.anSource[k]);
+				if (nFrom >= 0 && nFrom != g)
+				{
+					return false;
+				}
+				nFrom = g;
+			}
+			// 作る表の番号--------------------------------------------------------------------------
+			int	nTo	= -1;
+			if (nFrom >= 0)
+			{
+				nTo = 0;
+				while (nTo < plan.anFrom.GetSize() && plan.anFrom[nTo] != nFrom)
+				{
+					++nTo;
+				}
+				if (nTo == plan.anFrom.GetSize() && plan.anFrom.Add(nFrom) < 0)
+				{
+					return false;
+				}
+			}
+			for (; i < nEnd; ++i)
+			{
+				plan.anGroup[i] = nTo;
+			}
+		}
+		if (plan.anFrom.IsEmpty() || !SetPlanAxis(src, plan))
+		{
+			return false;
+		}
+		// 抽出元にない TAG の入れ先----------------------------------------------------------------
+		int	nSmall	= 0;
+		for (int g = 1; g < plan.anRows.GetSize(); ++g)
+		{
+			nSmall = plan.anRows[g] < plan.anRows[nSmall] ? g : nSmall;
+		}
+		for (int64_t i = 0; i < nCh; ++i)
+		{
+			plan.anGroup[i] = plan.anGroup[i] < 0 ? nSmall : plan.anGroup[i];
+		}
+		return true;
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	PickupGroups
+	// [機能]	周波数ごとの表のまま抽出する
+	// [引数]	src			: 抽出元のデータ
+	//			aCh			: 抽出するチャンネルの設定
+	//			plan		: MakePlan で決めた作り方
+	//			dst			: 抽出結果
+	//			aMissing	: src にない TAG を返す
+	//			pProgress	: 進み具合の通知先、nullptr なら通知しない
+	// [戻値]	Ok 以外は dst を変えない
+	// [備考]	値は元の点のまま。周波数が1つだけになれば、普通の表になる
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	EHsPickupResult PickupGroups(const CHsDataMF& src, const CHsScaleDataArray& aCh, const SGroupPlan& plan, CHsDataMF& dst,
+		CHsStringArray& aMissing, IHsProgress* pProgress)
+	{
+		// 表の作成=================================================================================
+		const int64_t				nGroups	= plan.anFrom.GetSize();
+		CHsScaleDataArray			aScale	= aCh;
+		CHsDWordArray				adwStepSize;
+		CHsArray<HsDataGroupInput>	aInput;
+		if (!CHsDataMF::MakeGroupOffsets(aScale, plan.anGroup, static_cast<int>(nGroups), adwStepSize))
+		{
+			return EHsPickupResult::BadConfig;
+		}
+		if (!aInput.SetSize(nGroups))
+		{
+			return EHsPickupResult::NoMemory;
+		}
+		int64_t	nTotal	= 0;		// 写す点の数
+		for (int64_t g = 0; g < nGroups; ++g)
+		{
+			const CHsDataGroup&	from	= src.GetGroup(plan.anFrom[g]);
+			HsDataGroupInput&	to		= aInput[g];
+			to.dSmpRate		= from.m_dSmpRate;
+			to.nRateType	= from.m_nRateType;
+			to.nStartOffset	= from.m_nStartOffset;
+			to.nRows		= plan.anRows[g];
+			if (to.nRows > INT64_MAX / std::max<int64_t>(1, adwStepSize[g]) || !to.abData.SetSize(to.nRows * adwStepSize[g]))
+			{
+				return EHsPickupResult::NoMemory;
+			}
+		}
+		for (int64_t i = 0; i < aCh.GetSize(); ++i)
+		{
+			nTotal += plan.anSource[i] >= 0 ? plan.anRows[plan.anGroup[i]] : 0;
+		}
+		// チャンネルごとの写し=====================================================================
+		int64_t	nDone	= 0;
+		for (int64_t i = 0; i < aCh.GetSize(); ++i)
+		{
+			const CHsScaleData&	scale	= aScale[i];
+			if (plan.anSource[i] < 0)
+			{
+				if (aMissing.Add(scale.GetTagName()) < 0)
+				{
+					return EHsPickupResult::NoMemory;
+				}
+				continue;
+			}
+			const int			nGroup	= plan.anGroup[i];
+			const CHsScaleData&	from	= src.GetChannel(plan.anSource[i]);
+			const CHsDataGroup&	group	= src.GetGroup(plan.anFrom[nGroup]);
+			const bool			bConv	= !SameScale(scale, from);
+			const size_t		nSize	= static_cast<size_t>(scale.GetDataSize());
+			const uint8_t*		pSrc	= group.m_abData.GetData();
+			uint8_t*			pDst	= aInput[nGroup].abData.GetData();
+			for (int64_t r = 0; r < plan.anRows[nGroup]; ++r, pSrc += group.m_dwStepSize, pDst += adwStepSize[nGroup])
+			{
+				if (pProgress && r % PROGRESS_ROWS == 0 && !pProgress->OnProgress(nDone + r, nTotal))
+				{
+					return EHsPickupResult::Canceled;
+				}
+				if (bConv)
+				{
+					scale.SetValue(pDst, from.GetValue(pSrc));
+				}
+				else if (scale.IsBitData())
+				{
+					scale.SetBit(pDst, from.GetBit(pSrc));
+				}
+				else
+				{
+					std::memcpy(pDst + scale.GetOffsetInStep(), pSrc + from.GetOffsetInStep(), nSize);
+				}
+			}
+			nDone += plan.anRows[nGroup];
+		}
+		// データの組み立て=========================================================================
+		CHsDataMF			work;
+		const EHsLoadResult	eResult	= work.AssignGroups(src.GetFileHeader(), aCh, plan.anGroup, aInput, plan.nSteps);
+		if (eResult != EHsLoadResult::Ok)
+		{
+			return eResult == EHsLoadResult::NoMemory ? EHsPickupResult::NoMemory : EHsPickupResult::BadConfig;
+		}
+		// 画面で変えた文字列は、ヘッダーに入っていない
+		work.SetMagicType(src.GetMagicType());
+		work.SetCompressType(src.GetCompressType());
+		work.SetStartTimeText(src.GetStartTimeText());
+		work.SetMeasDeviceName(src.GetDeviceName());
+		for (int i = 0; i < 4; ++i)
+		{
+			work.SetComment(i, src.GetComment(i));
+		}
+		dst = std::move(work);
+		return EHsPickupResult::Ok;
+	}
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -388,9 +632,25 @@ EHsPickupResult HsPickupData(const CHsDataMF& src, const CHsScaleDataArray& aCh,
 		{
 			return EHsPickupResult::NoData;
 		}
-		// グループがあれば、引き伸ばしてから抽出する
+		// 疎な表は、聞いてから密にした写しから抽出する
+		if (src.IsSparse())
+		{
+			CHsDataMF			dense	= src;
+			const EHsLoadResult	eDense	= dense.AskMakeDense(pProgress);
+			if (eDense != EHsLoadResult::Ok)
+			{
+				return eDense == EHsLoadResult::Canceled ? EHsPickupResult::Canceled : EHsPickupResult::NoMemory;
+			}
+			return HsPickupData(dense, aCh, dst, aMissing, pProgress);
+		}
+		// グループがあれば、周波数ごとの表のまま抽出する。できない設定なら、引き伸ばしてから抽出する
 		if (src.IsGrouped())
 		{
+			SGroupPlan	plan;
+			if (MakePlan(src, aCh, plan))
+			{
+				return PickupGroups(src, aCh, plan, dst, aMissing, pProgress);
+			}
 			CHsDataMF			flat;
 			const EHsLoadResult	eExpand	= flat.AssignExpanded(src, pProgress);
 			if (eExpand != EHsLoadResult::Ok)
@@ -471,4 +731,18 @@ EHsPickupResult HsPickupData(const CHsDataMF& src, const CHsScaleDataArray& aCh,
 	{
 		return EHsPickupResult::NoMemory;
 	}
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	HsPickupWillExpand
+// [機能]	抽出で引き伸ばす必要があるかを調べる
+// [引数]	src	: 抽出元のデータ
+//			aCh	: 抽出するチャンネルの設定
+// [戻値]	true:引き伸ばすか密にする(疎な表がある)、false:周波数ごとの表のまま抽出できるか、グループがない
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+bool HsPickupWillExpand(const CHsDataMF& src, const CHsScaleDataArray& aCh)
+{
+	SGroupPlan	plan;
+	return src.IsSparse() || (src.IsGrouped() && !MakePlan(src, aCh, plan));
 }

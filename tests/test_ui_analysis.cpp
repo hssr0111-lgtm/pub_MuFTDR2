@@ -6,6 +6,8 @@
 //					hs_ui_analysis --png <出力フォルダー> で画面の画像を保存する
 //	作成		:	2026/12/23	渡辺　裕朗
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+#include <algorithm>
+#include <cfloat>
 #include <cstring>
 #include <deque>
 #include <filesystem>
@@ -31,6 +33,7 @@
 #endif
 
 #include "AnalysisDlgs.h"
+#include "FilterListDlg.h"
 #include "DlgGrid.h"
 #include "Dialogs.h"
 #include "lib/HsMeas/HsSaveTmd.h"
@@ -491,12 +494,12 @@ namespace
 	{
 		// 使えないコマンドと、使えるコマンド-------------------------------------------------------
 		for (const int nId : { ID_STAT, ID_STAT_BETWEEN, ID_STAT_ALTERNATE, ID_STAT_RANGE, ID_FILTER, ID_HIST2D,
-			ID_COPY_STAT, ID_FORMULA_RUN, ID_FORMULA_IN_RANGE, ID_MULTI_RUN, ID_INTEG_CLOSE, ID_INTEG_RUN })
+			ID_COPY_STAT, ID_FORMULA_RUN, ID_FORMULA_IN_RANGE, ID_FILTER_RUN, ID_MULTI_RUN, ID_INTEG_CLOSE, ID_INTEG_RUN })
 		{
 			HS_CHECK(!Enabled(frame, nId));
 		}
 		for (const int nId : { ID_FORMULA_OPEN, ID_FORMULA_SETUP, ID_FORMULA_RECALC, ID_MULTI_OPEN, ID_MULTI_EDIT,
-			ID_INTEG_OPEN, ID_VIEW_SHOW_SELECTED })
+			ID_INTEG_OPEN, ID_VIEW_SHOW_SELECTED, ID_FILTER_OPEN, ID_FILTER_SETUP, ID_FILTER_ON_LOAD })
 		{
 			HS_CHECK(Enabled(frame, nId));
 		}
@@ -640,7 +643,7 @@ namespace
 		s_ui.astrMessage.clear();
 		s_ui.nProgress = 0;
 		Menu(frame, ID_FORMULA_RUN);
-		HS_CHECK(s_ui.nProgress > 0 && bBusy && data.GetData(4, 7) == dBefore && s_ui.astrMessage.size() == 1);
+		HS_CHECK(s_ui.nProgress > 0 && bBusy && data.GetData(4, 7) == dBefore && s_ui.astrMessage.empty());
 		s_ui.bCancel = false;
 		s_ui.fnProgress = nullptr;
 		HS_CHECK(Enabled(frame, wxID_OPEN));
@@ -864,13 +867,22 @@ namespace
 		anal.nAvgRange	= 100;
 		anal.nAvgStep	= 1;
 
-		// フィルターの周波数などの初期値は、旧版と同じく下限(%g の表示)============================
+		// フィルターの周波数などの初期値は、周波数に合うきりのよい値。種類ごとに持つ===============
 		s_ui.astrMessage.clear();
-		s_ui.adlg.push_back([](wxDialog& dlg)
+		s_ui.adlg.push_back([dRateHz = HsChannelRateHz(frame.GetDoc().GetData(), 0)](wxDialog& dlg)
 		{
 			Choose(dlg, CFilterDlg::ID_TYPE, 2);
 			wxTextCtrl*	pValue	= Child<wxTextCtrl>(dlg, CFilterDlg::ID_VALUE1);
-			HS_CHECK(pValue->GetValue() == "2.22045e-16");
+			const double	dLow	= HsDefaultFilterValue(EHsFilterType::LowPass, 0, dRateHz);
+			HS_CHECK(pValue->GetValue() == wxString::Format("%g", dLow));
+			Choose(dlg, CFilterDlg::ID_TYPE, 5);
+			HS_CHECK(pValue->GetValue() == "1");
+			pValue->SetValue("3");
+			Choose(dlg, CFilterDlg::ID_TYPE, 2);
+			HS_CHECK(pValue->GetValue() == wxString::Format("%g", dLow));
+			Choose(dlg, CFilterDlg::ID_TYPE, 5);
+			HS_CHECK(pValue->GetValue() == "3");
+			Choose(dlg, CFilterDlg::ID_TYPE, 2);
 			Key(*pValue, wxEVT_CHAR, '-');
 			HS_CHECK(s_ui.astrMessage.size() == 1);
 			Choose(dlg, CFilterDlg::ID_TYPE, 0);
@@ -1106,7 +1118,7 @@ namespace
 		});
 		s_ui.astrMessage.clear();
 		Menu(frame, ID_FILTER);
-		HS_CHECK(s_ui.astrMessage.empty() && data.GetChannels() == nChannels + 1 && anal.filter.adValue[0] == 2.0);
+		HS_CHECK(s_ui.astrMessage.empty() && data.GetChannels() == nChannels + 1 && anal.filter.aadValue[4][0] == 2.0);
 		nChannels = data.GetChannels();
 
 		// 移動平均。「すべて」を指定---------------------------------------------------------------
@@ -1160,6 +1172,14 @@ namespace
 			HS_CHECK(Child<wxTextCtrl>(dlg, H::ID_BINS)->GetValue() == "4");
 			Child<wxTextCtrl>(dlg, H::ID_BINS)->SetValue("5");
 			HS_CHECK(Child<wxTextCtrl>(dlg, H::ID_TICK)->GetValue() == "200");
+			// 表示の桁で丸められる幅(1/3 など)でも、別の軸を変えたときにビン数が変わらない
+			for (int n = 1; n <= 60; ++n)
+			{
+				Child<wxTextCtrl>(dlg, H::ID_BINS)->SetValue(wxString::Format("%d", n));
+				Child<wxTextCtrl>(dlg, H::ID_TO + Y)->SetValue(n % 2 != 0 ? "90" : "80");
+				HS_CHECK(Child<wxTextCtrl>(dlg, H::ID_BINS)->GetValue() == wxString::Format("%d", n));
+			}
+			Child<wxTextCtrl>(dlg, H::ID_BINS)->SetValue("5");
 			Child<wxTextCtrl>(dlg, H::ID_FROM + Y)->SetValue("0");
 			Child<wxTextCtrl>(dlg, H::ID_TO + Y)->SetValue("100");
 			Child<wxTextCtrl>(dlg, H::ID_TICK + Y)->SetValue("25");
@@ -1183,6 +1203,36 @@ namespace
 		HS_CHECK(SameTable(Table(frame, RESULT_HIST2D), CHsHist2DTable(result)));
 		HS_CHECK(Table(frame, RESULT_HIST2D).GetCols() == 6 && frame.GetResult().GetPage() == RESULT_HIST2D);
 		frame.GetDoc().ShowAll();
+		// 範囲検索は、集計と同じく無効な点を除く---------------------------------------------------
+		{
+			CHsDataMF			limited;
+			HSS_TMD_DATAINFO	info	= HsTestInfo("A");
+			info.fMinLimit	= 1.0f;
+			info.fMaxLimit	= 8.0f;
+			HS_CHECK(HsTestLoadU16(limited, s_dir, { info, HsTestInfo("B") },
+				{ 0, 500, 1, 500, 2, 500, 3, 500, 4, 500, 5, 500, 6, 500, 7, 500, 8, 500, 9, 500 }));
+			const HsHist2DAxis	x{ 0, 0, 10, 5, 2 };
+			const HsHist2DAxis	y{ 1, 0, 1000, 500, 2 };
+			double				dMin	= DBL_MAX;
+			double				dMax	= -DBL_MAX;
+			for (int i = 0; i < 10; ++i)
+			{
+				double	d	= 0.0;
+				if (limited.GetData(0, i, d, true))
+				{
+					dMin	= std::min(dMin, d);
+					dMax	= std::max(dMax, d);
+				}
+			}
+			HS_CHECK(dMin > 0.0 && dMax < 9.0);
+			CHist2DDlg	dlg(&frame, limited, x, y, 0, 10, wxString());
+			dlg.CheckRange();
+			HS_CHECK(dlg.GetMinText(0) == wxString::Format("%g", dMin) && dlg.GetMaxText(0) == wxString::Format("%g", dMax));
+			HS_CHECK(dlg.GetMinText(1) == "500" && dlg.GetMaxText(1) == "500");
+			CHist2DDlg	none(&frame, limited, x, y, 0, 1, wxString());		// 有効な点がない
+			none.CheckRange();
+			HS_CHECK(none.GetMinText(0).empty() && none.GetMaxText(0).empty() && none.GetMinText(1) == "500");
+		}
 	}
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -1206,6 +1256,178 @@ namespace
 		HS_CHECK(Table(frame, RESULT_INTEG).GetRows() == 5 && Table(frame, RESULT_HIST2D).GetCols() == 6);
 		HS_CHECK(anal.formula.IsValid() && anal.multi.IsMulti() && anal.idc.IsValid());
 		anal.bRecalcLoad = false;
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	TestFilterList
+	// [機能]	フィルター設定の画面、保存と読込、実行、読み込み時の自動実行、履歴を確かめる
+	// [引数]	frame	: メインウィンドウ
+	// [戻値]	なし
+	// [備考]	なし
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	void TestFilterList(CMainFrame& frame)
+	{
+		const CHsDataMF&	data		= frame.GetDoc().GetData();
+		CAnalysisState&		anal		= frame.GetDoc().Anal();
+		const int			nChannels	= data.GetChannels();
+		const wxString		strFlc		= ToWx(s_dir / "a.flc");
+		using D = CFilterListDlg;
+
+		// 設定の画面。追加、編集、移動、削除、保存=================================================
+		s_ui.astrMessage.clear();
+		s_ui.adlg.push_back([&](wxDialog& dlg)
+		{
+			wxListBox*	pList	= Child<wxListBox>(dlg, D::ID_LIST);
+			// 条件がないときの編集、削除、保存は知らせる-------------------------------------------
+			Push(dlg, D::ID_EDIT);
+			Push(dlg, D::ID_DEL);
+			Push(dlg, D::ID_SAVE);
+			HS_CHECK(s_ui.astrMessage.size() == 3 && pList->GetCount() == 0);
+			// 追加---------------------------------------------------------------------------------
+			s_ui.adlg.push_back([](wxDialog& sub)
+			{
+				HS_CHECK(!sub.FindWindow(CFilterDlg::ID_ALL)->IsShown());
+				Choose(sub, CFilterDlg::ID_TYPE, 1);
+				Choose(sub, CFilterDlg::ID_ITEM, 0);
+				Child<wxTextCtrl>(sub, CFilterDlg::ID_VALUE1)->SetValue("5");
+				Child<wxTextCtrl>(sub, CFilterDlg::ID_TAG)->SetValue("A_M");
+				return Ok(sub);
+			});
+			Push(dlg, D::ID_ADD);
+			HS_CHECK(pList->GetCount() == 1 && pList->GetString(0) == U("A → A_M : 中央値平均 5点"));
+			// 前の条件の結果を対象にする
+			s_ui.adlg.push_back([&](wxDialog& sub)
+			{
+				Choose(sub, CFilterDlg::ID_TYPE, 2);
+				Choose(sub, CFilterDlg::ID_ITEM, nChannels);
+				HS_CHECK(Child<wxTextCtrl>(sub, CFilterDlg::ID_TAG)->GetValue() == "A_M_FLT");
+				Child<wxTextCtrl>(sub, CFilterDlg::ID_VALUE1)->SetValue("0.5");
+				CaptureOffscreen(sub, "dlg_filterlist_add");
+				return Ok(sub);
+			});
+			Push(dlg, D::ID_ADD);
+			HS_CHECK(pList->GetCount() == 2 && pList->GetString(1) == U("A_M → A_M_FLT : FFT(ローパス) 0.5Hz"));
+			// 編集---------------------------------------------------------------------------------
+			s_ui.adlg.push_back([&](wxDialog& sub)
+			{
+				HS_CHECK(Child<wxChoice>(sub, CFilterDlg::ID_ITEM)->GetSelection() == nChannels);
+				HS_CHECK(Child<wxTextCtrl>(sub, CFilterDlg::ID_VALUE1)->GetValue() == "0.5");
+				Child<wxTextCtrl>(sub, CFilterDlg::ID_TAG)->SetValue("A_L");
+				return Ok(sub);
+			});
+			Push(dlg, D::ID_EDIT);
+			HS_CHECK(pList->GetString(1) == U("A_M → A_L : FFT(ローパス) 0.5Hz"));
+			// 長すぎるタグは加えない
+			s_ui.astrMessage.clear();
+			s_ui.adlg.push_back([](wxDialog& sub)
+			{
+				Child<wxTextCtrl>(sub, CFilterDlg::ID_TAG)->SetValue("0123456789012345678901234567890X");
+				return Ok(sub);
+			});
+			Push(dlg, D::ID_ADD);
+			HS_CHECK(s_ui.astrMessage.size() == 1 && pList->GetCount() == 2);
+			// 移動と削除---------------------------------------------------------------------------
+			s_ui.adlg.push_back([](wxDialog& sub)
+			{
+				Choose(sub, CFilterDlg::ID_ITEM, 1);
+				Child<wxTextCtrl>(sub, CFilterDlg::ID_TAG)->SetValue("B_X");
+				return Ok(sub);
+			});
+			Push(dlg, D::ID_ADD);
+			Push(dlg, D::ID_DOWN);			// 端なので動かない
+			HS_CHECK(pList->GetSelection() == 2);
+			Push(dlg, D::ID_UP);
+			HS_CHECK(pList->GetSelection() == 1 && pList->GetString(1).Contains("B_X") && pList->GetString(2).Contains("A_L"));
+			Push(dlg, D::ID_DEL);
+			HS_CHECK(pList->GetCount() == 2 && pList->GetString(1).Contains("A_L"));
+			s_ui.astrFile.push_back(strFlc);
+			Push(dlg, D::ID_SAVE);
+			CaptureOffscreen(dlg, "dlg_filterlist");
+			return Ok(dlg);
+		});
+		Menu(frame, ID_FILTER_SETUP);
+		HS_CHECK(anal.filterList.GetSize() == 2 && data.GetChannels() == nChannels && fs::exists(s_dir / "a.flc"));
+		HS_CHECK(Checked(frame, ID_FILTER_OPEN) && frame.GetSettings().GetHistory(HISTORY_FLC).size() == 1);
+
+		// 実行と、読み込み時の自動実行=============================================================
+		s_ui.astrMessage.clear();
+		Menu(frame, ID_FILTER_RUN);
+		HS_CHECK(s_ui.astrMessage.empty() && data.GetChannels() == nChannels + 2 && data.Tag2Index("A_L") == nChannels + 1);
+		const double	dWant	= data.GetData(nChannels + 1, 300);
+		Menu(frame, ID_FILE_REOPEN);
+		HS_CHECK(data.Tag2Index("A_L") < 0);
+		Menu(frame, ID_FILTER_ON_LOAD);
+		HS_CHECK(Checked(frame, ID_FILTER_ON_LOAD));
+		Menu(frame, ID_FILE_REOPEN);
+		HS_CHECK(data.Tag2Index("A_L") >= 0 && data.GetData(data.Tag2Index("A_L"), 300) == dWant);
+		Menu(frame, ID_FILTER_ON_LOAD);
+		// 対象のないデータでは、まとめて1回だけ知らせる
+		anal.filterList[0].strSource = "NONE1";
+		anal.filterList[1].strSource = "NONE2";
+		Menu(frame, ID_FILTER_RUN);
+		HS_CHECK(s_ui.astrMessage.size() == 1 && s_ui.astrMessage[0].Contains("NONE1") && s_ui.astrMessage[0].Contains("NONE2"));
+
+		// ファイルを開く。読めないファイルでは、今の条件が残る=====================================
+		Menu(frame, ID_HISTORY_FIRST + HISTORY_FLC * HISTORY_MAX);
+		HS_CHECK(anal.filterList.GetSize() == 2 && anal.filterList[0].strSource == "A");
+		s_ui.astrMessage.clear();
+		s_ui.astrFile.push_back(WriteFile("bad.flc", "[Main]\nVersion=1\n"));
+		Menu(frame, ID_FILTER_OPEN);
+		HS_CHECK(s_ui.astrMessage.size() == 1 && anal.filterList.GetSize() == 2);
+		s_ui.astrFile.push_back(strFlc);
+		Menu(frame, ID_FILTER_OPEN);
+		HS_CHECK(s_ui.astrMessage.size() == 1 && anal.filterList.GetSize() == 2);
+
+		// 条件の数が上限のときは、追加の画面を出さずに知らせる=====================================
+		{
+			const CHsFilterCondArray	aKeep	= anal.filterList;
+			while (anal.filterList.GetSize() < HS_FILTER_CONDS_MAX)
+			{
+				anal.filterList.Add(HsFilterCond(aKeep[0]));
+			}
+			s_ui.astrMessage.clear();
+			s_ui.adlg.push_back([&](wxDialog& dlg)
+			{
+				Push(dlg, D::ID_ADD);
+				HS_CHECK(Child<wxListBox>(dlg, D::ID_LIST)->GetCount() == static_cast<unsigned>(HS_FILTER_CONDS_MAX));
+				return wxID_CANCEL;
+			});
+			Menu(frame, ID_FILTER_SETUP);
+			HS_CHECK(s_ui.astrMessage.size() == 1 && s_ui.astrMessage[0].Contains("1000") && s_ui.adlg.empty());
+			anal.filterList = aKeep;
+		}
+
+		// 次の起動でも、条件と実行の指定が残る。.flc に保存していない変更も残る====================
+		s_ui.adlg.push_back([&](wxDialog& dlg)
+		{
+			Child<wxListBox>(dlg, D::ID_LIST)->SetSelection(0);
+			Push(dlg, D::ID_DEL);
+			return Ok(dlg);
+		});
+		Menu(frame, ID_FILTER_SETUP);
+		Menu(frame, ID_FILTER_ON_LOAD);
+		HS_CHECK(anal.filterList.GetSize() == 1 && anal.bFilterLoad);
+		{
+			CMainFrame*				pNext	= new CMainFrame(ToWx(s_dir / "ui.ini"));
+			const CAnalysisState&	next	= pNext->GetDoc().Anal();
+			HS_CHECK(next.filterList.GetSize() == 1 && next.bFilterLoad && !next.bFilterAuto);
+			HS_CHECK(next.filterList.GetSize() == 1 && next.filterList[0].strSource == anal.filterList[0].strSource
+				&& next.filterList[0].strTag == anal.filterList[0].strTag
+				&& next.filterList[0].eType == anal.filterList[0].eType);
+			HS_CHECK(next.strFilterPath == anal.strFilterPath);
+			pNext->Destroy();
+		}
+		// 全部消すと、残したファイルも消える
+		s_ui.adlg.push_back([&](wxDialog& dlg)
+		{
+			Child<wxListBox>(dlg, D::ID_LIST)->SetSelection(0);
+			Push(dlg, D::ID_DEL);
+			return Ok(dlg);
+		});
+		HS_CHECK(fs::exists(s_dir / "ui_filter.flc"));
+		Menu(frame, ID_FILTER_ON_LOAD);
+		Menu(frame, ID_FILTER_SETUP);
+		HS_CHECK(anal.filterList.IsEmpty() && !fs::exists(s_dir / "ui_filter.flc"));
 	}
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -1239,7 +1461,7 @@ namespace
 		// 情報-------------------------------------------------------------------------------------
 		frame.SwitchView(VIEW_INFO);
 		Right(frame.GetInfo().GetGrid(0).GetGrid());
-		HS_CHECK(Has("演算処理/演算処理") && Has("特殊積算/積算条件を開く(O)..."));
+		HS_CHECK(Has("演算処理/演算処理") && Has("特殊積算/積算条件を開く(O)...") && Has("フィルター設定/フィルター設定を実行"));
 	}
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -1451,6 +1673,8 @@ namespace
 			const bool		bFreq		= nType >= 2 && nType <= 4;
 			const bool		bSmooth		= nType <= 1;
 			HS_CHECK(HsApplyFilter(core, param, "CORE") == EHsAnalResult::Ok);
+			// 旧版は、微分の先頭と積分の末尾の1点が 0 のまま。その点は core の結果とだけ比べる
+			const int64_t	nZero		= nType == 5 ? param.nStart : nType == 6 ? (bAll ? data.GetAbsSteps() : param.nEnd) - 1 : -1;
 			// 正解データと比べる点の数-------------------------------------------------------------
 			// 移動平均と中央値は末尾の「点数 - 1」点を除く。先頭も、窓がデータの先頭より前にかかる点
 			// (番号が「点数 / 2」より前)は旧版と違う
@@ -1495,11 +1719,11 @@ namespace
 			for (int64_t i = 0; bSame && i < data.GetAbsSteps(); ++i)
 			{
 				const uint8_t*	p	= data.GetRawData() + i * data.GetStepSize() + channel.GetOffsetInStep();
-				if (i < nGolden && !(i >= param.nStart && i < nHeadEnd))
+				if (i != nZero && i < nGolden && !(i >= param.nStart && i < nHeadEnd))
 				{
 					bSame = std::memcmp(p, raw.data() + static_cast<size_t>(i) * nSize, nSize) == 0;
 				}
-				if (bSame && (bFreq || bSmooth))
+				if (bSame && (bFreq || bSmooth || i == nZero))
 				{
 					bSame = std::memcmp(p, core.GetRawData() + i * core.GetStepSize()
 						+ core.GetChannel(nChannels).GetOffsetInStep(), nSize) == 0;
@@ -1769,6 +1993,8 @@ namespace
 		CaptureAll(*pFrame);
 		std::printf("-- Reload\n");
 		TestReload(*pFrame, strFile);
+		std::printf("-- FilterList\n");
+		TestFilterList(*pFrame);
 		pFrame->Destroy();
 		Pump();
 		// 実データの試験と後始末-------------------------------------------------------------------

@@ -924,7 +924,8 @@ namespace
 			pView	= new CExtGraphView(pFrame, nViewMode, doc, nUnit, nStart, strIni, strExeDir);
 			Resize(1188, 840);
 		}
-		~SView()	{ pFrame->Destroy();	}
+		// 窓は文書とこの構造体を参照するので、Destroy() で後に延ばさず、ここで消す
+		~SView()	{ delete pFrame;	}
 		// 大きさは画素
 		void Resize(int x, int y)
 		{
@@ -1159,7 +1160,9 @@ namespace
 			TestInvalid(*pFrame, data);
 			TestLoadSave(*pFrame, data);
 			pFrame->Destroy();
+			Pump();
 			TestView(doc);
+			HS_CHECK(wxTopLevelWindows.IsEmpty());		// 文書より長く残る窓がない
 		}
 		Pump();
 		std::error_code	ec;

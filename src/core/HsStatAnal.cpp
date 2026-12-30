@@ -79,6 +79,13 @@ namespace
 				int64_t				nCount	= pCount[x];
 				for (int64_t nRead = 0; r < rEnd; r += nRead)		// rEnd を超えない(端の位置であふれない)
 				{
+					// 疎な表の欠測の塊は、欠測の値が有効範囲の外なら読まずに飛ばす
+					const int64_t	nBlank	= src.GetBlankRun(nColumn, r, rEnd - r, bDelay);
+					if (nBlank > 0 && !channel.IsValidValue(src.GetData(nColumn, r, bDelay)))
+					{
+						nRead = nBlank;
+						continue;
+					}
 					nRead	= std::min(nBlock, rEnd - r);
 					src.ReadValues(nColumn, r, nRead, pBuffer, bDelay);
 					for (int64_t i = 0; i < nRead; ++i)

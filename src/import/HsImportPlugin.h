@@ -14,9 +14,10 @@
 #define HS_IMPORT_PLUGIN_EXPORT	__attribute__((visibility("default")))
 #endif
 
-#define HS_IMPORT_PLUGIN_ABI		2					// 境界の版。下の構造体や意味を変えたら増やす
+#define HS_IMPORT_PLUGIN_ABI		3					// 境界の版。下の構造体や意味を変えたら増やす
 #define HS_IMPORT_PLUGIN_ABI_MIN	1					// 本体が受け入れる一番古い版
 #define HS_IMPORT_PLUGIN_ABI_GROUPS	2					// イメージがグループを持てる(HS_TMD_COMPRESS_GROUPS)版
+#define HS_IMPORT_PLUGIN_ABI_SPARSE	3					// グループのイメージが疎な表(データ部の版2)を持てる版
 #define HS_IMPORT_PLUGIN_ENTRY	"HsImportGetPlugin"		// 公開する関数の名前
 
 #ifdef __cplusplus

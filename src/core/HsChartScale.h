@@ -10,7 +10,7 @@
 #include "lib/HsMeas/HsDataMF.h"
 #include "lib/HsMeas/HsLineChartCfg.h"
 
-//	系列の下限と上限を、位置 nStart 以上 nEnd 未満のデータに合わせる(旧版の式)。戻値は変更の有無。
+//	系列の下限、上限、目盛りの間隔を、位置 nStart 以上 nEnd 未満のデータに合うきりのよい値にする。戻値は変更の有無。
 //	pSelect は系列ごとの HS_CHART_SERIES 個の選択。nullptr なら表示中の系列
 bool	HsAutoScale(CHsLineChartCfgArray& aCfg, const CHsDataMF& data, int64_t nStart, int64_t nEnd,
 			const bool* pSelect = nullptr, bool bCorrect = true);

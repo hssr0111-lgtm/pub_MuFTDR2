@@ -37,7 +37,7 @@ namespace
 	constexpr size_t	ATT_MAX			= 1 << 16;				// 読む属性の要素数の上限
 	constexpr int		GROUPS_MAX		= 4096;					// たどるグループの数の上限
 	constexpr int64_t	VARS_MAX		= 100000;				// 調べる変数の数の上限
-	constexpr int		MISSING_MAX		= 32;					// 欠測の値の数の上限(ビットで数える)
+	constexpr int		MISSING_FIRST	= 31;					// 1つに1ビットを割り当てる欠測の値の数。残りは最後のビットを共有する
 	constexpr int		LABEL_MAX		= 256;					// 観測点名などの byte 数の上限
 	constexpr int64_t	VALUES_PER_THREAD	= 1 << 18;			// スレッドを増やす目安の点数
 	constexpr int64_t	DAY_SEC			= 86400;				// 1日の秒数
@@ -742,7 +742,7 @@ namespace
 	//-----------------------------------------------------------------------------------------------------------------
 	struct Mask
 	{
-		CHsArray<uint64_t>	anMissing;				// _FillValue、missing_value、既定の fill
+		CHsArray<uint64_t>	anMissing;				// _FillValue、missing_value、既定の fill。MISSING_FIRST 番目からは値の順
 		uint64_t			nLow		= 0;		// 有効範囲の下限(含む)
 		uint64_t			nHigh		= 0;		// 有効範囲の上限(含む)
 	};
@@ -794,9 +794,12 @@ namespace
 		mask.nHigh	= ToBits(vHigh);
 		const auto	Add	= [&mask](const CHsArray<TYPE>& aValue)
 		{
-			for (int64_t i = 0; i < aValue.GetSize() && mask.anMissing.GetSize() < MISSING_MAX; ++i)
+			for (int64_t i = 0; i < aValue.GetSize(); ++i)
 			{
-				mask.anMissing.Add(ToBits(aValue[i]));
+				if (aValue[i] == aValue[i])		// NaN はいつも欠測で、並べ替えもできない
+				{
+					mask.anMissing.Add(ToBits(aValue[i]));
+				}
 			}
 		};
 		if (NumberAtt(var.nGroup, var.nId, "_FillValue", var.nType, a, 0))
@@ -824,25 +827,40 @@ namespace
 		{
 			Add(a);
 		}
+		if (mask.anMissing.GetSize() > MISSING_FIRST)
+		{
+			uint64_t* const	p	= mask.anMissing.GetData();
+			std::sort(p + MISSING_FIRST, p + mask.anMissing.GetSize(),
+				[](uint64_t a, uint64_t b) { return FromBits<TYPE>(a) < FromBits<TYPE>(b); });
+		}
 	}
 
 	//-----------------------------------------------------------------------------------------------------------------
-	//	目的:	Mask を型の値にしたもの
+	//	目的:	Mask を型の値にしたもの。元の Mask を指すので、それより長く使わない
 	//-----------------------------------------------------------------------------------------------------------------
 	template <class TYPE>
 	struct TypedMask
 	{
-		TYPE	aValue[MISSING_MAX]	= {};
-		int		nCount				= 0;
-		TYPE	vLow				= {};
-		TYPE	vHigh				= {};
+		TYPE			aValue[MISSING_FIRST]	= {};
+		int				nCount					= 0;
+		const uint64_t*	pRest					= nullptr;		// 残りの欠測の値。値の順
+		const uint64_t*	pRestEnd				= nullptr;
+		TYPE			vLow					= {};
+		TYPE			vHigh					= {};
 
 		explicit TypedMask(const Mask& mask)
 			: vLow(FromBits<TYPE>(mask.nLow)), vHigh(FromBits<TYPE>(mask.nHigh))
 		{
-			for (int64_t i = 0; i < mask.anMissing.GetSize(); ++i)
+			const int64_t	nSize	= mask.anMissing.GetSize();
+			while (nCount < std::min<int64_t>(nSize, MISSING_FIRST))
 			{
-				aValue[nCount++] = FromBits<TYPE>(mask.anMissing[i]);
+				aValue[nCount] = FromBits<TYPE>(mask.anMissing[nCount]);
+				++nCount;
+			}
+			if (nSize > MISSING_FIRST)
+			{
+				pRest		= mask.anMissing.GetData() + MISSING_FIRST;
+				pRestEnd	= mask.anMissing.GetData() + nSize;
 			}
 		}
 
@@ -862,6 +880,16 @@ namespace
 				if (v == aValue[i])
 				{
 					nBit = 1u << i;
+					return true;
+				}
+			}
+			if (pRest)
+			{
+				const uint64_t*	p	= std::lower_bound(pRest, pRestEnd, v,
+					[](uint64_t nBits, TYPE x) { return FromBits<TYPE>(nBits) < x; });
+				if (p != pRestEnd && FromBits<TYPE>(*p) == v)
+				{
+					nBit = 1u << MISSING_FIRST;
 					return true;
 				}
 			}
@@ -2721,9 +2749,10 @@ namespace
 		{
 			dAbove = static_cast<double>(mask.vHigh) + 1;
 		}
-		for (int i = 0; i < mask.nCount; ++i)
+		// 最後のビットを共有する値は、どれが現れたか分からないので、どれも現れたとみなす
+		for (int64_t i = 0; i < plan.mask.anMissing.GetSize(); ++i)
 		{
-			const double	m	= static_cast<double>(mask.aValue[i]);
+			const double	m	= static_cast<double>(FromBits<TYPE>(plan.mask.anMissing[i]));
 			if (m < ch.dMin)
 			{
 				dBelow = std::max(dBelow, m);
@@ -2732,7 +2761,7 @@ namespace
 			{
 				dAbove = std::min(dAbove, m);
 			}
-			else if ((ch.nPresent & (1u << i)) != 0)
+			else if ((ch.nPresent & (1u << std::min<int64_t>(i, MISSING_FIRST))) != 0)
 			{
 				ch.bExpand = true;
 			}

@@ -352,6 +352,11 @@ bool CMainFrame::LoadDataFile(const wxString& strPath, bool bReload)
 	ShowDataSize();
 	m_settings.m_strLastLoad = name.GetPath();
 	AddHistory(HISTORY_DATA, strFull);
+	// 計算式でフィルターの結果を使えるように、フィルターを先にかける
+	if (m_doc.Anal().bFilterLoad)
+	{
+		RunFilterList();
+	}
 	// 旧版は、読込の直後に再計算する
 	// 再計算と詳細グラフ---------------------------------------------------------------------------
 	if (m_doc.Anal().bRecalcLoad)
@@ -365,7 +370,10 @@ bool CMainFrame::LoadDataFile(const wxString& strPath, bool bReload)
 	// 途中で切れているデータの通知-----------------------------------------------------------------
 	if (data.IsTruncated())
 	{
-		HsUi().Message(this, wxString::Format(U("途中で切れているため、読めた %lld ステップだけを表示します。"),
+		// TMD のほかは、途中の空行で読むのをやめた区切りテキスト
+		HsUi().Message(this, wxString::Format(strFormat.IsEmpty()
+			? U("途中で切れているため、読めた %lld ステップだけを表示します。")
+			: U("途中に空の行があり、その後ろのデータは読んでいません。読めた %lld ステップだけを表示します。"),
 			static_cast<long long>(data.GetAbsSteps())), wxICON_INFORMATION);
 	}
 	return true;
@@ -459,6 +467,9 @@ void CMainFrame::OpenHistory(EHsHistory eKind, size_t nIndex)
 		break;
 	case HISTORY_FCF:
 		LoadFormula(strPath);		// 旧版は、読めなくても何も表示しない
+		break;
+	case HISTORY_FLC:
+		LoadFilterList(strPath);
 		break;
 	case HISTORY_CFG:
 		bOk = ApplyCfgFile(strPath);

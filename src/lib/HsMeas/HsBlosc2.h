@@ -45,6 +45,7 @@ struct HsBlosc2Option
 	int				nThreads	= 0;						// スレッド数。0 は論理コア数
 	EHsBlosc2Delta	eDelta		= EHsBlosc2Delta::Auto;		// 差分の選び方。圧縮だけで使う
 	double*			pdCodecSec	= nullptr;					// 圧縮か展開にかかった時間 [秒] の出力先。ファイルの読み書きは含まない
+	bool			bVersion1	= false;					// 試験用。true:データ部を版1で書く。圧縮だけで使う
 };
 
 //---------------------------------------------------------------------------------------------------------------------
@@ -54,7 +55,10 @@ struct HsBlosc2Source
 {
 	const uint8_t*	pTop			= nullptr;	// 最初に保存するステップの先頭
 	int64_t			nStride			= 0;		// 次に保存するステップまでの大きさ [byte]
-	int64_t			nRows			= 0;		// 保存するステップ数
+	int64_t			nRows			= 0;		// 保存するステップ数(疎なグループでは、持っている行数)
+	const uint8_t*	pucHeld			= nullptr;	// 疎なグループ: 塊ごとに持つなら 1。密なら nullptr
+	int64_t			nLogicalRows	= 0;		// 疎なグループ: 欠測も含む行数
+	const uint8_t*	pBlank			= nullptr;	// 疎なグループ: 欠測の1行。列の位置は pdwOffset
 	const uint32_t*	pdwOffset		= nullptr;	// 列ごとの、ステップ内の位置 [byte]
 	const uint32_t*	pdwWidth		= nullptr;	// 列ごとの幅 [byte]
 	const uint8_t*	pucValidBits	= nullptr;	// 列ごとの有効ビット数。nullptr は全部 0(不明)
@@ -74,6 +78,7 @@ struct HsBlosc2FileHeader
 	int64_t		nSteps			= 0;		// ステップ数
 	float		fSmpRate		= 0.0f;		// サンプリングの値
 	int8_t		cSmpRateType	= 0;		// 時間の単位
+	uint16_t	wVersion		= HS_TMD_BLOCK_VERSION2;	// データ部の版。違う版は Corrupt
 };
 
 //---------------------------------------------------------------------------------------------------------------------
@@ -88,7 +93,21 @@ struct HsBlosc2Group
 	int64_t			nReadRows		= 0;		// 読めた行数。ファイルが途中で切れていれば少ない
 	uint32_t		dwStepSize		= 0;		// 1行の大きさ [byte]
 	int64_t			nColumns		= 0;		// 列の数
-	CHsByteArray	abData;						// nReadRows × dwStepSize byte
+	bool			bSparse			= false;	// true:疎なグループ
+	CHsByteArray	abHeld;						// 疎: nReadRows の塊ごとに持つなら 1
+	CHsByteArray	abBlank;					// 疎: 欠測の1行
+	CHsByteArray	abData;						// nReadRows × dwStepSize byte。疎なら持っている行だけ
+};
+
+//---------------------------------------------------------------------------------------------------------------------
+//	目的:	グループ1つの疎の表
+//---------------------------------------------------------------------------------------------------------------------
+struct HsBlockSparse
+{
+	bool			bSparse			= false;	// true:疎なグループ
+	int64_t			nStored			= 0;		// 持っている行数(密なら全部の行数)
+	CHsByteArray	abHeld;						// 塊ごとに持つなら 1
+	CHsByteArray	abBlank;					// 欠測の1行
 };
 
 //---------------------------------------------------------------------------------------------------------------------
@@ -100,7 +119,7 @@ struct HsBlosc2Data
 	int64_t			nSteps	= 0;	// 読めたステップ数。ファイルが途中で切れていれば、ヘッダーの値より少ない(同上)
 	CHsByteArray	abWidth;		// 列ごとの幅 [byte]。全グループの列をグループの順に並べる
 	CHsByteArray	abValidBits;	// 列ごとの有効ビット数
-	CHsArray<HsBlosc2Group>	aGroup;	// グループが2つ以上のとき。1つなら空
+	CHsArray<HsBlosc2Group>	aGroup;	// グループが2つ以上か疎なとき。密な1つなら空
 	CHsDWordArray	adwChannel;		// グループが2つ以上のときの、列ごとの最初のチャンネルの番号
 };
 
@@ -109,10 +128,12 @@ EHsBlosc2Result	HsBlockCheckHeader(const HSS_TMD_BLOCK_HEADER& header);
 
 //	グループ表と列の表(pTables から続けて dwGroups 個と dwColumns 個)を調べて、aGroup と adwWidth、data の
 //	abWidth、abValidBits、adwChannel(グループが2つ以上のとき)に入れる。expect はファイルヘッダーの値
-EHsBlosc2Result	HsBlockReadTables(const HSS_TMD_BLOCK_HEADER& header, const uint8_t* pTables, const HsBlosc2FileHeader& expect,
-					CHsArray<HSS_TMD_BLOCK_GROUP>& aGroup, CHsDWordArray& adwWidth, HsBlosc2Data& data);
+//	pSparse は疎の表(header.qwSparseSize byte。版1は 0)で、aSparse にグループごとの内容を入れる
+EHsBlosc2Result	HsBlockReadTables(const HSS_TMD_BLOCK_HEADER& header, const uint8_t* pTables, const uint8_t* pSparse,
+					const HsBlosc2FileHeader& expect, CHsArray<HSS_TMD_BLOCK_GROUP>& aGroup, CHsDWordArray& adwWidth,
+					CHsArray<HsBlockSparse>& aSparse, HsBlosc2Data& data);
 
-//	file の現在位置にデータ部を書く。pSource は nGroups 個のグループ。出力はスレッド数によらず同じ
+//	file の現在位置にデータ部(版2)を書く。pSource は nGroups 個のグループ。出力はスレッド数によらず同じ
 EHsBlosc2Result	HsBlosc2Write(CHsFile& file, const HsBlosc2Source* pSource, int nGroups, const HsBlosc2Option& option,
 					IHsProgress* pProgress);
 

@@ -39,6 +39,8 @@ public:
 	virtual void		SetPrintFontSize(int)			{}
 	virtual int			GetClipFontSize() const			{ return 200;	}
 	virtual void		SetClipFontSize(int)			{}
+	//	true:グラフは遅れ時間を補正して描く
+	virtual bool		IsGraphDelayCorrected() const	{ return true;	}
 };
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -66,6 +68,7 @@ public:
 		ID_SELECT_TAG,					// 項目の選択
 		ID_LOAD,						// 設定読込
 		ID_SAVE,						// 設定保存
+		ID_AUTOSCALE,					// オートスケール
 		ID_COLOUR,						// 背景、テキスト、グリッド、読み取り線の4個が続く
 	};
 	static constexpr int	COLOURS	= 4;	// 色のボタンの数
@@ -103,6 +106,7 @@ private:
 	// 操作のイベント
 	void		OnRangeText();
 	void		OnAllRange();
+	void		OnAutoScale();
 	void		OnCellClick(wxGridEvent& event);
 	void		OnCellChanged(wxGridEvent& event);
 	void		OnSelectButton(wxCommandEvent& event);

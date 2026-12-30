@@ -223,6 +223,100 @@ namespace
 	}
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	TestSparse
+	// [機能]	欠測の塊を省いたデータと、同じ内容の密なデータが、同じ画像になることを確かめる
+	// [引数]	dir	: 作業用のフォルダー
+	// [戻値]	なし
+	// [備考]	周波数が1つのデータと、100Hz と 1Hz の2つのデータ。表示範囲と画像の幅を変えて、
+	//			全点を描く場合と間引く場合を調べる
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	void TestSparse(const std::filesystem::path& dir)
+	{
+		constexpr int64_t	N	= 100 * HS_SPARSE_ROWS;
+		// 行 nRow が欠測か。塊の境と合わない区間と、ちょうど合う区間
+		const auto	IsBlank	= [](int64_t nRow, int64_t nRows)
+		{
+			return (nRow >= nRows / 10 + 3 && nRow < nRows / 2 - 5) || (nRow >= 60 * HS_SPARSE_ROWS && nRow < 90 * HS_SPARSE_ROWS);
+		};
+		const HSS_TMD_DATAINFO	info	= HsTestInfo("A");
+		std::vector<uint16_t>	data(static_cast<size_t>(N));
+		for (int64_t i = 0; i < N; ++i)
+		{
+			data[static_cast<size_t>(i)]	= IsBlank(i, N) ? 0 : static_cast<uint16_t>(200 + (i * 7 + i / 977) % 600);
+		}
+		CHsDataMF		dense;
+		HS_CHECK(HsTestLoadU16(dense, dir, { info }, data));
+		CHsDataMF		sparse	= dense;
+		const uint8_t	abBlank[2]	= {};
+		HS_CHECK(sparse.MakeSparse(0, abBlank) && sparse.IsSparse());
+
+		// 周波数が2つ。低い周波数の表は 1/100 の行数で、途中の塊が欠測
+		CHsDataMF	multi;
+		CHsDataMF	multiSparse;
+		{
+			CHsScaleDataArray	aCh;
+			CHsIntArray			anGroup;
+			for (int i = 0; i < 2; ++i)
+			{
+				HS_CHECK(aCh.Add(dense.GetChannel(0)) >= 0 && anGroup.Add(i) >= 0);
+			}
+			CHsDWordArray	adwStep;
+			CHsArray<HsDataGroupInput>	aInput;
+			HS_CHECK(CHsDataMF::MakeGroupOffsets(aCh, anGroup, 2, adwStep) && aInput.SetSize(2));
+			constexpr int64_t	LOW	= 300 * HS_SPARSE_ROWS;
+			for (int g = 0; g < 2; ++g)
+			{
+				HsDataGroupInput&	input	= aInput[g];
+				input.dSmpRate		= g == 0 ? 100.0 : 1.0;
+				input.nRateType		= HS_TMD_TIME_SEC;
+				input.nRows			= g == 0 ? LOW * 100 : LOW;
+				HS_CHECK(input.abData.SetSize(input.nRows * 2));
+				uint16_t*	pRow	= reinterpret_cast<uint16_t*>(input.abData.GetData());
+				for (int64_t r = 0; r < input.nRows; ++r)
+				{
+					const bool	bBlank	= r >= input.nRows / 3 + 11 && r < input.nRows / 3 * 2;
+					pRow[r]	= bBlank ? 0 : static_cast<uint16_t>(300 + (r * 3 + g * 100) % 500);
+				}
+			}
+			HSS_TMD_HEADER	header	= dense.GetFileHeader();
+			header.cSmpRateType		= HS_TMD_TIME_SEC;
+			HS_CHECK(multi.AssignGroups(header, aCh, anGroup, aInput, LOW * 100) == EHsLoadResult::Ok);
+			multiSparse = multi;
+			HS_CHECK(multiSparse.MakeSparse(0, abBlank) && multiSparse.MakeSparse(1, abBlank));
+			HS_CHECK(multiSparse.GetGroup(0).IsSparse() && multiSparse.GetGroup(1).IsSparse());
+		}
+
+		const CHsDataMF*	apDense[]	= { &dense, &multi };
+		const CHsDataMF*	apSparse[]	= { &sparse, &multiSparse };
+		for (int i = 0; i < 2; ++i)
+		{
+			const int64_t	nSteps	= apDense[i]->GetSteps();
+			const CHsLineChartCfgArray	cfg	= [&]
+			{
+				CHsLineChartCfgArray	a;
+				a.AssignChannels(*apDense[i]);
+				return a;
+			}();
+			// 全体、欠測の端の前後(全点)、欠測の中、欠測をまたぐ範囲
+			const int64_t	anRange[][2]	=
+			{
+				{ 0, nSteps - 1 }, { nSteps / 10 - 100, nSteps / 10 + 100 }, { nSteps / 5, nSteps / 5 + 200 },
+				{ nSteps / 20, nSteps / 20 * 13 }, { nSteps / 2 - 30000, nSteps / 2 + 30000 },
+			};
+			for (const auto& range : anRange)
+			{
+				for (const int nWidth : { 401, 1600 })
+				{
+					const wxImage	a	= Draw(*apDense[i], cfg, nWidth, 320, range[0], range[1]);
+					const wxImage	b	= Draw(*apSparse[i], cfg, nWidth, 320, range[0], range[1]);
+					HS_CHECK(a.IsOk() && b.IsOk() && a.GetSize() == b.GetSize()
+						&& std::memcmp(a.GetData(), b.GetData(), static_cast<size_t>(a.GetWidth() * a.GetHeight() * 3)) == 0);
+				}
+			}
+		}
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	// [関数]	TestExtreme
 	// [機能]	極端な指定(データなし、小さな画像、非数の目盛など)でも、落ちたり終わらなかったりしないことを確かめる
 	// [引数]	dir	: 作業用のフォルダー
@@ -351,6 +445,7 @@ int main(int argc, char** argv)
 	TestSpike(dir);
 	TestGap(dir);
 	TestGrid(dir);
+	TestSparse(dir);
 	TestExtreme(dir);
 	std::filesystem::remove_all(dir);
 	std::printf("%d checks, %d failed\n", g_nHsTestCount, g_nHsTestFail);

@@ -5,8 +5,10 @@
 //	作成		:	2026/12/29	渡辺　裕朗
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -712,11 +714,12 @@ namespace
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	// [関数]	TestCorrupt
 	// [機能]	1byteの変更、切り詰め、欄の改ざんを調べる
-	// [引数]	dir	: 作業用のフォルダー
+	// [引数]	dir		: 作業用のフォルダー
+	//			nPart	: 組の番号(0～3)。1byteの変更は、4byteのうちの1つだけを行う。負なら全部
 	// [戻値]	なし
 	// [備考]	なし
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-	void TestCorrupt(const fs::path& dir)
+	void TestCorrupt(const fs::path& dir, int nPart)
 	{
 		const fs::path	a	= dir / "a.tmd";
 		const fs::path	b	= dir / "b.tmd";
@@ -725,18 +728,18 @@ namespace
 		HS_CHECK(Build(s, dir, c));
 		HS_CHECK(HsSaveTmd(s.data, Path(a).c_str(), Option(HS_TMD_COMPRESS_BLOSC2)) == EHsSaveResult::Ok);
 		const std::vector<uint8_t>	image	= ReadAll(a);
-		const size_t	nTop	= sizeof(HSS_TMD_HEADER) + s.data.GetChannels() * sizeof(HSS_TMD_DATAINFO);
+		const size_t	nTop	= sizeof(HSS_TMD3_HEADER) + s.data.GetChannels() * sizeof(HSS_TMD3_CHANNEL);
 		HSS_TMD_BLOCK_HEADER	header;
 		HS_CHECK(image.size() > nTop + sizeof(header));
 		std::memcpy(&header, image.data() + nTop, sizeof(header));
-		HS_CHECK(header.dwGroups == 2 && header.wVersion == 1);
+		HS_CHECK(header.dwGroups == 2 && header.wVersion == 2);
 		const size_t	nGroupTop	= nTop + sizeof(header);
 		const size_t	nColumnTop	= nGroupTop + 2 * sizeof(HSS_TMD_BLOCK_GROUP);
 		const size_t	nDataTop	= nColumnTop + header.dwColumns * sizeof(HSS_TMD_BLOCK_COLUMN)
 			+ header.dwIndexCount * sizeof(HSS_TMD_BLOCK_INDEX);
 		CHsDataMF		got;
 		// 1byte の変更。先頭部は CRC で必ず分かる
-		for (size_t i = nTop; i < image.size(); ++i)
+		for (size_t i = nTop + static_cast<size_t>(std::max(nPart, 0)); i < image.size(); i += nPart < 0 ? 1 : 4)
 		{
 			std::vector<uint8_t>	bad	= image;
 			bad[i] ^= 0x41;
@@ -747,6 +750,10 @@ namespace
 			{
 				Touch(got);
 			}
+		}
+		if (nPart > 0)
+		{
+			return;		// 残りは最初の組だけが行う
 		}
 		// 切り詰め
 		for (size_t n = 0; n < image.size(); n += 1 + n / 97)
@@ -794,10 +801,12 @@ namespace
 				HS_CHECK(Patch32(n + nField, 0xffffffffu) != EHsLoadResult::Ok);
 			}
 		}
-		// 版が新しいものは Unsupported のまま
-		const uint16_t	wVersion	= 2;
-		HS_CHECK(LoadPatched(b, image, nTop, nTop + offsetof(HSS_TMD_BLOCK_HEADER, wVersion), &wVersion, 2, got)
-			== EHsLoadResult::Unsupported);
+		// 版が新しいものは Unsupported のまま。MK3 の版1は壊れている
+		const auto	Version	= [&](uint16_t wVersion)
+		{
+			return LoadPatched(b, image, nTop, nTop + offsetof(HSS_TMD_BLOCK_HEADER, wVersion), &wVersion, 2, got);
+		};
+		HS_CHECK(Version(3) == EHsLoadResult::Unsupported && Version(1) == EHsLoadResult::Corrupt);
 		// 先頭部の乱数の書換え
 		uint32_t	dwSeed	= 7;
 		for (int i = 0; i < 3000; ++i)
@@ -877,6 +886,31 @@ namespace
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	void TestEdit(const fs::path& dir)
 	{
+		// 情報の画面の、周波数の内訳と、チャンネルごとの周波数とデータ数---------------------------
+		{
+			const Case	c	= { { { 100, HS_TMD_TIME_SEC, 0 }, { 40, HS_TMD_TIME_SEC, 3'000'000 } }, 500, true };
+			Sample		s;
+			HS_CHECK(Build(s, dir, c));
+			int			anCount[2]	= {};
+			const CHsChannelInfoTable	table(s.data);
+			const CHsChannelInfoTable	flat(s.ref);
+			for (int ch = 0; ch < s.data.GetChannels(); ++ch)
+			{
+				const int	nGroup	= s.data.GetChannelGroup(ch);
+				++anCount[nGroup];
+				HS_CHECK(table.GetText(ch + 1, static_cast<int>(EHsChannelItem::Rate)) == (nGroup == 0 ? "100" : "40"));
+				HS_CHECK(table.GetText(ch + 1, static_cast<int>(EHsChannelItem::Steps)).Int()
+					== s.data.GetGroup(nGroup).m_nRows);
+				HS_CHECK(flat.GetText(ch + 1, static_cast<int>(EHsChannelItem::Rate)) == "100");
+				HS_CHECK(flat.GetText(ch + 1, static_cast<int>(EHsChannelItem::Steps)) == "500");
+			}
+			CHsString	strWant;
+			strWant.Format("100Hz：%dch、40Hz：%dch", anCount[0], anCount[1]);
+			HS_CHECK(HsRateSummary(s.data) == strWant && HsRateSummary(s.ref).IsEmpty());
+			const int	nRate	= static_cast<int>(EHsFileItem::Rate);
+			HS_CHECK(CHsFileInfoTable(s.data).GetText(nRate, 1) == "100 / sec.（" + strWant + "）");
+			HS_CHECK(CHsFileInfoTable(s.ref).GetText(nRate, 1) == "100 / sec.");
+		}
 		const Case	c	= { { { 100, HS_TMD_TIME_SEC, 0 }, { 40, HS_TMD_TIME_SEC, 3'000'000 } }, 500, true };
 		Sample		s;
 		Sample		add;
@@ -887,23 +921,28 @@ namespace
 			add.data.SetChannelText(i, EHsChannelText::TagName, tag.c_str());
 			add.ref.SetChannelText(i, EHsChannelText::TagName, tag.c_str());
 		}
-		const auto	Check	= [&](auto func)
+		const auto	Check	= [&](auto func, bool bGrouped = true)
 		{
 			CHsDataMF	x	= s.data;
 			CHsDataMF	y	= s.ref;
 			const auto	ex	= func(x);
 			const auto	ey	= func(y);
-			return ex == ey && Same(x, y);
+			return ex == ey && x.IsGrouped() == bGrouped && Same(x, y);
 		};
-		HS_CHECK(Check([](CHsDataMF& d) { return CHsDataEdit::ChangeFreq(d, 30.0f); }));
-		HS_CHECK(Check([&](CHsDataMF& d) { return CHsDataEdit::Marge(d, add.data, 3, 5).eResult; }));
+		HS_CHECK(Check([](CHsDataMF& d) { return CHsDataEdit::ChangeFreq(d, 30.0f); }, false));
+		HS_CHECK(Check([&](CHsDataMF& d) { return CHsDataEdit::Marge(d, add.data, 0, 0).eResult; }));
+		HS_CHECK(Check([&](CHsDataMF& d) { return CHsDataEdit::Marge(d, add.data, 7, 2).eResult; }));
 		HS_CHECK(Check([&](CHsDataMF& d) { return CHsDataEdit::Marge(d, add.ref, 3, 5).eResult; }));
-		HS_CHECK(Check([&](CHsDataMF& d) { return CHsDataEdit::Append(d, s.data, 4); }));
-		HS_CHECK(Check([&](CHsDataMF& d) { return CHsDataEdit::Append(d, s.ref, 4); }));
+		// 低い周波数の点の間隔(2.5)の倍数なら、低い周波数も参照と同じ
+		HS_CHECK(Check([&](CHsDataMF& d) { return CHsDataEdit::Append(d, d.IsGrouped() ? s.data : s.ref, 0); }));
+		HS_CHECK(Check([&](CHsDataMF& d) { return CHsDataEdit::Append(d, d.IsGrouped() ? s.data : s.ref, 5); }));
+		// 片方だけにグループがあれば、引き伸ばす
+		HS_CHECK(Check([&](CHsDataMF& d) { return CHsDataEdit::Append(d, s.ref, 4); }, false));
+		HS_CHECK(CHsDataEdit::WillExpandAppend(s.data, s.ref) && CHsDataEdit::WillExpandAppend(s.ref, s.data)
+			&& !CHsDataEdit::WillExpandAppend(s.data, s.data) && !CHsDataEdit::WillExpandAppend(s.ref, s.ref));
 		HS_CHECK(Check([](CHsDataMF& d) { return CHsDataEdit::AppendBlank(d, 10); }));
 		HS_CHECK(Check([](CHsDataMF& d) { return CHsDataEdit::InsertChannels(d, 2, HS_TMD_TYPE_R32, 2); }));
-		HS_CHECK(Check([](CHsDataMF& d) { return CHsDataEdit::DeleteRange(d, 10, 50); }));
-		HS_CHECK(Check([](CHsDataMF& d) { return CHsDataEdit::RemoveNoData(d, 0, 0.0); }));
+		HS_CHECK(Check([](CHsDataMF& d) { return CHsDataEdit::DeleteRange(d, 10, 59, nullptr, false); }));
 		// 失敗と中止では、グループのまま
 		CHsDataMF	x	= s.data;
 		CancelAll	cancel;
@@ -957,6 +996,176 @@ namespace
 	}
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	Near
+	// [機能]	編集した結果を、引き伸ばした参照を編集した結果と比べる
+	// [引数]	x		: グループのままの結果
+	//			y		: 参照の結果
+	//			org		: 編集の前の参照。境目の行は、除く範囲の端の値になることがある
+	//			nCut	: 除いた数
+	// [戻値]	true:共通の時間軸のチャンネルは同じ、低い周波数のチャンネルは1点の間隔以内のずれ
+	// [備考]	行がデータの始めと終わりを覆うことも調べる
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	bool Near(const CHsDataMF& x, const CHsDataMF& y, const CHsDataMF& org, int64_t nCut = 0)
+	{
+		const int64_t	nSteps	= y.GetAbsSteps();
+		if (!x.IsGrouped() || x.GetAbsSteps() != nSteps || x.GetChannels() != y.GetChannels())
+		{
+			return false;
+		}
+		for (int g = 0; g < x.GetGroupCount(); ++g)
+		{
+			const CHsDataGroup&	group	= x.GetGroup(g);
+			if (group.RowStart(0) > 0 || group.RowStart(group.m_nRows) < nSteps
+				|| group.m_abData.GetSize() != group.m_nRows * group.m_dwStepSize)
+			{
+				return false;
+			}
+		}
+		for (int ch = 0; ch < x.GetChannels(); ++ch)
+		{
+			const CHsDataGroup&	group	= x.GetGroup(x.GetChannelGroup(ch));
+			const double		dRatio	= group.GetRatioNum() / group.GetRatioDen();
+			const int64_t		nLimit	= x.IsCommonAxisChannel(ch) ? 0 : static_cast<int64_t>(std::ceil(dRatio)) + 1;
+			for (int64_t k = 0; k < nSteps; ++k)
+			{
+				const double	d		= x.GetData(ch, k, false);
+				bool			bFound	= false;
+				for (int64_t n = 0; n <= nLimit && !bFound; ++n)
+				{
+					bFound = (k + n < nSteps && SameBits(d, y.GetData(ch, k + n, false)))
+						|| (k >= n && SameBits(d, y.GetData(ch, k - n, false)))
+						|| (nCut > 0 && nLimit > 0 && k + nCut >= n && SameBits(d, org.GetData(ch, k + nCut - n, false)));
+				}
+				if (!bFound)
+				{
+					std::printf("Near: ch=%d k=%lld\n", ch, static_cast<long long>(k));
+					return false;
+				}
+			}
+		}
+		return true;
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	TestEditNear
+	// [機能]	半端な長さの編集で、一番高い周波数は指定どおり、低い周波数のずれは1点以内になることを調べる
+	// [引数]	dir	: 作業用のフォルダー
+	// [戻値]	なし
+	// [備考]	結果を保存して読み直せることも調べる
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	void TestEditNear(const fs::path& dir)
+	{
+		int	nCase	= 0;
+		for (const Case& c : Cases())
+		{
+			Sample	s;
+			Sample	add;
+			if (c.nSteps > 5'000 || c.nSteps < 40)
+			{
+				continue;
+			}
+			++nCase;
+			HS_CHECK(Build(s, dir, c) && Build(add, dir, c, 1));
+			if (!s.data.IsGrouped())
+			{
+				continue;
+			}
+			for (int i = 0; i < add.data.GetChannels(); ++i)
+			{
+				const std::string	tag	= "N" + std::to_string(i);
+				add.data.SetChannelText(i, EHsChannelText::TagName, tag.c_str());
+				add.ref.SetChannelText(i, EHsChannelText::TagName, tag.c_str());
+			}
+			const auto	Check	= [&](auto func, int64_t nCut = 0)
+			{
+				CHsDataMF	x	= s.data;
+				CHsDataMF	y	= s.ref;
+				const auto	ex	= func(x);
+				const auto	ey	= func(y);
+				CHsDataMF	got;
+				if (ex != EHsEditResult::Ok || ey != ex || !Near(x, y, s.ref, nCut)
+					|| !SaveLoad(x, dir / "e.tmd", Option(HS_TMD_COMPRESS_BLOSC2), got))
+				{
+					return false;
+				}
+				return got.IsGrouped() && Same(got, x);
+			};
+			const int64_t	n	= c.nSteps;
+			for (const auto& [nStart, nEnd] : { std::pair<int64_t, int64_t>{ 0, 0 }, { 0, n / 2 }, { 3, 9 }, { 7, n / 3 },
+				{ n / 2, n - 2 }, { n / 2, n - 1 }, { n - 1, n - 1 } })
+			{
+				if (CHsDataEdit::CheckDeleteRange(s.ref, nStart, nEnd) != EHsEditResult::Ok)
+				{
+					continue;
+				}
+				for (const bool bDelay : { false, true })
+				{
+					HS_CHECK(Check([&](CHsDataMF& d) { return CHsDataEdit::DeleteRange(d, nStart, nEnd, nullptr, bDelay); },
+						nEnd - nStart + 1));
+				}
+			}
+			for (const int64_t nGap : { 0, 1, 3, 17 })
+			{
+				HS_CHECK(Check([&](CHsDataMF& d) { return CHsDataEdit::Append(d, d.IsGrouped() ? s.data : s.ref, nGap); }));
+				HS_CHECK(Check([&](CHsDataMF& d) { return CHsDataEdit::AppendBlank(d, nGap + 1); }));
+			}
+			for (const auto& [nOrg, nAdd] : { std::pair<int64_t, int64_t>{ 0, 0 }, { 3, 5 }, { 11, 0 }, { 0, n - 1 }, { n - 1, 0 } })
+			{
+				HS_CHECK(Check([&](CHsDataMF& d) { return CHsDataEdit::Marge(d, add.data, nOrg, nAdd).eResult; }));
+				// 現在側にグループがない
+				CHsDataMF	x	= s.ref;
+				CHsDataMF	y	= s.ref;
+				HS_CHECK(CHsDataEdit::Marge(x, add.data, nOrg, nAdd).eResult == EHsEditResult::Ok
+					&& CHsDataEdit::Marge(y, add.ref, nOrg, nAdd).eResult == EHsEditResult::Ok && Near(x, y, s.ref));
+			}
+			for (const int nAfter : { -1, 1, 1000 })
+			{
+				HS_CHECK(Check([&](CHsDataMF& d) { return CHsDataEdit::InsertChannels(d, nAfter, HS_TMD_TYPE_S16, 3); }));
+			}
+			// 欠測の除去。低い周波数の行の始まりには、参照と同じ値がある---------------------------
+			CHsDataMF		x	= s.data;
+			CHsDataMF		y	= s.ref;
+			CHsInt64Array	anX;
+			CHsInt64Array	anY;
+			for (const int64_t nLine : { n - 1, int64_t{ 5 }, int64_t{ 6 }, int64_t{ 20 } })
+			{
+				anX.Add(nLine);
+				anY.Add(nLine);
+			}
+			int64_t	nX	= 0;
+			int64_t	nY	= 0;
+			HS_CHECK(CHsDataEdit::RemoveNoData(x, 1, 0.0, &nX, nullptr, &anX) == EHsEditResult::Ok
+				&& CHsDataEdit::RemoveNoData(y, 1, 0.0, &nY, nullptr, &anY) == EHsEditResult::Ok);
+			HS_CHECK(nX == nY && nX > 0 && x.IsGrouped() && x.GetAbsSteps() == y.GetAbsSteps() && anX.GetSize() == anY.GetSize());
+			for (int64_t i = 0; i < anX.GetSize() && i < anY.GetSize(); ++i)
+			{
+				HS_CHECK(anX[i] == anY[i]);
+			}
+			bool	bSame	= true;
+			for (int ch = 0; ch < x.GetChannels(); ++ch)
+			{
+				const CHsDataGroup&	group	= x.GetGroup(x.GetChannelGroup(ch));
+				for (int64_t r = 0; r < group.m_nRows; ++r)
+				{
+					const int64_t	k	= std::max<int64_t>(0, group.RowStart(r));
+					bSame = bSame && SameBits(x.GetData(ch, k, false), y.GetData(ch, k, false));
+				}
+			}
+			HS_CHECK(bSame);
+			// 中止と失敗では変わらない-------------------------------------------------------------
+			CancelAll	cancel;
+			x = s.data;
+			HS_CHECK(CHsDataEdit::Append(x, s.data, 1, &cancel) == EHsEditResult::Canceled);
+			HS_CHECK(CHsDataEdit::AppendBlank(x, 5, &cancel) == EHsEditResult::Canceled);
+			HS_CHECK(CHsDataEdit::Marge(x, add.data, 0, 0, &cancel).eResult == EHsEditResult::Canceled);
+			HS_CHECK(CHsDataEdit::InsertChannels(x, 0, HS_TMD_TYPE_S16, 1, &cancel) == EHsEditResult::Canceled);
+			HS_CHECK(CHsDataEdit::RemoveNoData(x, 1, 0.0, nullptr, &cancel) == EHsEditResult::Canceled);
+			HS_CHECK(x.IsGrouped() && Same(x, s.ref));
+		}
+		HS_CHECK(nCase >= 3);
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	// [関数]	Extract
 	// [機能]	グループ g の行だけを取り出した、1つの周波数の普通のデータを作る(正しさの基準)
 	// [引数]	data	: グループのあるデータ
@@ -1007,6 +1216,66 @@ namespace
 			++nRow;
 		}
 		return nRow;
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	TestPickupEach
+	// [機能]	グループごとに、そのチャンネルだけを抽出して、元の点のままかを調べる
+	// [引数]	data	: グループのあるデータ
+	// [戻値]	なし
+	// [備考]	換算の違う設定と、抽出元にない TAG を含める
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	void TestPickupEach(const CHsDataMF& data)
+	{
+		for (int g = 0; g < data.GetGroupCount(); ++g)
+		{
+			// 設定。最後に、抽出元にない TAG を加える----------------------------------------------
+			const CHsDataGroup&	group	= data.GetGroup(g);
+			CHsScaleDataArray	aCh;
+			std::vector<int>	anSrc;
+			for (int i = 0; i < data.GetChannels(); ++i)
+			{
+				if (data.GetChannelGroup(i) == g)
+				{
+					aCh.Add(data.GetChannel(i));
+					anSrc.push_back(i);
+				}
+			}
+			aCh.Add(CHsScaleData(HsTestInfo("NO_SUCH"), false));
+			CHsDataMF		one;
+			CHsStringArray	aMissing;
+			HS_CHECK(HsPickupData(data, aCh, one, aMissing) == EHsPickupResult::Ok);
+			HS_CHECK(aMissing.GetSize() == 1 && aMissing[0] == "NO_SUCH");
+			// 1つの周波数の普通の表。値は元の行のまま----------------------------------------------
+			// 始まりが先頭より半点以上前の行は、入らない(位置は一番近い点に合わせる)
+			const double	dShift	= group.GetOffsetSteps() * group.GetRatioDen() / group.GetRatioNum();
+			const int64_t	nSkip	= std::max<int64_t>(0, -static_cast<int64_t>(std::floor(dShift + 0.5 + 1.0e-6)));
+			HS_CHECK(nSkip <= 1);
+			HS_CHECK(!one.IsGrouped() && one.GetRate() == static_cast<float>(group.m_dSmpRate)
+				&& one.GetRateType() == group.m_nRateType);
+			HS_CHECK(std::llabs(one.GetAbsSteps() - group.m_nRows) <= 1);
+			for (size_t k = 0; k < anSrc.size(); ++k)
+			{
+				bool	bOk	= true;
+				for (int64_t r = 0; r < std::min(one.GetAbsSteps(), group.m_nRows - nSkip); ++r)
+				{
+					bOk = bOk && SameBits(one.GetData(static_cast<int>(k), r, false), data.GetRowValue(anSrc[k], r + nSkip));
+				}
+				HS_CHECK(bOk);
+			}
+			// 記録の型が違う設定。換算した値で写す------------------------------------------------
+			if (!data.GetChannel(anSrc[0]).IsBitData())
+			{
+				HSS_TMD_DATAINFO	info	= HsTestInfo(data.GetChannel(anSrc[0]).GetTagName().GetData());
+				info.fFull	= 2.0f;
+				CHsScaleDataArray	aConv;
+				aConv.Add(CHsScaleData(info, false));
+				CHsDataMF	conv;
+				HS_CHECK(HsPickupData(data, aConv, conv, aMissing) == EHsPickupResult::Ok && !conv.IsGrouped());
+				CHsDataMF	ref;
+				HS_CHECK(HsPickupData(one, aConv, ref, aMissing) == EHsPickupResult::Ok && Same(conv, ref));
+			}
+		}
 	}
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -1418,15 +1687,21 @@ namespace
 			CHsStringArray	aMissing;
 			HS_CHECK(HsPickupData(s.data, aCh, p, aMissing) == EHsPickupResult::Ok);
 			HS_CHECK(HsPickupData(s.ref, aCh, q, aMissing) == EHsPickupResult::Ok);
-			HS_CHECK(Same(p, q) && s.data.IsGrouped());
+			HS_CHECK(Same(p, q) && s.data.IsGrouped() && p.IsGrouped() && p.GetGroupCount() == s.data.GetGroupCount());
+			HS_CHECK(!HsPickupWillExpand(s.data, aCh));
+			TestPickupEach(s.data);
 			// ファイル情報の「データサイズ」は、実際に持っている大きさ
 			const CHsFileInfoTable	ta(s.data);
 			const CHsFileInfoTable	tb(s.ref);
 			HS_CHECK(ta.GetRows() == tb.GetRows());
-			// 違う行は「データサイズ」だけ(小さいデータは表示の丸めで同じになる)
+			// 違う行は「データサイズ」と、内訳の付く「計測周波数」だけ(小さいデータは表示の丸めで同じになる)
 			int	nDiff	= 0;
 			for (int64_t r = 0; r < ta.GetRows(); ++r)
 			{
+				if (r == static_cast<int>(EHsFileItem::Rate))
+				{
+					continue;
+				}
 				nDiff += std::strcmp(ta.GetText(r, 1).GetData(), tb.GetText(r, 1).GetData()) != 0 ? 1 : 0;
 			}
 			HS_CHECK(nDiff <= 1);
@@ -1534,27 +1809,39 @@ namespace
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 // [関数]	main
 // [機能]	全部の試験を行う
-// [引数]	なし
+// [引数]	argc, argv	: 組の番号(0～3)。なければ全部
 // [戻値]	失敗があれば 1
 // [備考]	なし
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-int main()
+int main(int argc, char** argv)
 {
 	const fs::path	dir	= fs::temp_directory_path() / HsTestTempName(u8"hs_groups_test_");
 	std::error_code	ec;
 	fs::create_directories(dir, ec);
-	TestRead(dir);
-	TestLongAxis();
-	TestLongData(dir);
-	TestAssign(dir);
-	TestSave(dir);
-	TestRange(dir);
-	TestDropChannels(dir);
-	TestCorrupt(dir);
-	TestTruncated(dir);
-	TestEdit(dir);
-	TestAnal(dir);
-	TestExpandAsk(dir);
+	// 引数があれば、その組だけを行う
+	const int	nPart	= argc > 1 ? std::atoi(argv[1]) : -1;
+	const auto	Run		= [nPart](int n, auto func)
+	{
+		if (nPart < 0 || nPart == n)
+		{
+			const auto	start	= std::chrono::steady_clock::now();
+			func();
+			std::printf("part %d: %.1f s\n", n, std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count());
+		}
+	};
+	Run(0, [&] { TestRead(dir); });
+	Run(0, [&] { TestLongAxis(); });
+	Run(0, [&] { TestLongData(dir); });
+	Run(0, [&] { TestAssign(dir); });
+	Run(1, [&] { TestSave(dir); });
+	Run(1, [&] { TestRange(dir); });
+	Run(1, [&] { TestDropChannels(dir); });
+	Run(1, [&] { TestTruncated(dir); });
+	Run(2, [&] { TestEdit(dir); });
+	Run(2, [&] { TestEditNear(dir); });
+	Run(3, [&] { TestAnal(dir); });
+	Run(3, [&] { TestExpandAsk(dir); });
+	Run(nPart, [&] { TestCorrupt(dir, nPart); });		// どの組も一部を受け持つ
 	fs::remove_all(dir, ec);
 	std::printf("%d checks, %d failed\n", g_nHsTestCount, g_nHsTestFail);
 	return g_nHsTestFail == 0 ? 0 : 1;

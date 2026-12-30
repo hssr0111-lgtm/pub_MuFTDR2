@@ -5,6 +5,7 @@
 //	目的		:	計測データ(TMD)の読込みと参照
 //	作成		:	2026/12/22	渡辺　裕朗
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+#include <algorithm>
 #include <cstdint>
 
 #include "lib/HsMeas/HsDataGroup.h"
@@ -37,7 +38,13 @@ enum class EHsTmdMagic
 {
 	Mk1,		// 文字列は Shift_JIS
 	Mk2,		// 文字列は UTF-8
+	Mk3,		// 文字列は UTF-8。欄の広いヘッダー(BLOSC2 だけ)
 };
+
+// 文字列を UTF-8 で記録する版か
+inline bool	HsIsUtf8Tmd(EHsTmdMagic eMagic)	{ return eMagic != EHsTmdMagic::Mk1;	}
+//	ヘッダーのマジック(HS_TMD_MAGIC_LEN 文字)から版を求める。TMD でなければ false で、eMagic は変えない
+bool		HsTmdMagicFromName(const char* pMagic, EHsTmdMagic& eMagic);
 
 //---------------------------------------------------------------------------------------------------------------------
 //	目的:	時間の単位。0以上は HS_TMD_TIME_xxx
@@ -98,10 +105,11 @@ public:
 	//	src のヘッダー(ステップ数は src と同じ)と aCh のチャンネルを持つ、値が 0 のデータにする。
 	//	aCh が空や接点の本数の不足は Corrupt。失敗や中止のときは、前の内容を保つ
 	EHsLoadResult		AssignBlank(const CHsDataMF& src, const CHsScaleDataArray& aCh);
-	//	1ステップの先頭。nStep が範囲外か、グループがあれば nullptr
+	//	1ステップの先頭。nStep が範囲外か、グループがあるか、疎な表を見ていれば nullptr
 	uint8_t*			GetStepData(int64_t nStep)
 	{
-		return (m_aGroup.IsEmpty() && nStep >= 0 && nStep < m_nAbsSteps) ? TableTop() + nStep * m_dwStepSize : nullptr;
+		return (m_aGroup.IsEmpty() && !m_pViewGroup && nStep >= 0 && nStep < m_nAbsSteps)
+			? TableTop() + nStep * m_dwStepSize : nullptr;
 	}
 
 	// グループ=====================================================================================
@@ -132,6 +140,24 @@ public:
 		return ExpandGroups(pProgress);
 	}
 
+	// 疎な表=======================================================================================
+	//	疎な表を持つか。持つデータは、周波数が1つでも IsGrouped()
+	bool				IsSparse() const;
+	int64_t				GetDenseSize() const;			// 全部の表を密にした大きさ [byte]。あふれるときは INT64_MAX
+	//	疎な表を密にする。nGroup が負なら全部。全部が密な共通の時間軸のグループになれば普通の表にする。
+	//	値は変わらない。失敗や中止(NoMemory, Canceled)のときは、値は変わらない
+	EHsLoadResult		MakeDense(int nGroup = -1, IHsProgress* pProgress = nullptr);
+	//	全部を密にする前に pProgress の OnExpand で聞く。false なら Canceled
+	EHsLoadResult		AskMakeDense(IHsProgress* pProgress);
+	//	anChannel のチャンネルのある疎なグループだけを、聞いてから密にする
+	EHsLoadResult		AskMakeDense(const CHsIntArray& anChannel, IHsProgress* pProgress);
+	//	グループ nGroup の、全部の行が pBlankRow(そのグループの1行)の塊を省く。グループがなければ 0 を指定する。
+	//	省く塊がなければ何も変えない。失敗は false
+	bool				MakeSparse(int nGroup, const uint8_t* pBlankRow);
+	//	GetData(nCh, p, bCorrect) が欠測の行の値になる p が、nPos から何個続くか(nMax まで)。分からなければ 0。
+	//	間引きと統計で、行を読まずに飛ばすのに使う
+	int64_t				GetBlankRun(int nCh, int64_t nPos, int64_t nMax, bool bCorrect) const;
+
 	bool				IsGrouped() const				{ return !m_aGroup.IsEmpty();						}
 	int					GetGroupCount() const			{ return static_cast<int>(m_aGroup.GetSize());		}	// グループがなければ 0
 	const CHsDataGroup&	GetGroup(int nGroup) const		{ return m_aGroup[nGroup];							}
@@ -157,9 +183,7 @@ public:
 	//	nCh のグループの行 nRow の換算した値。範囲は呼び出し側で調べる(グループがなければステップ nRow)
 	double				GetRowValue(int nCh, int64_t nRow) const
 	{
-		const CHsDataGroup*	pGroup	= IsGrouped() ? &m_aGroup[m_anGroup[nCh]] : nullptr;
-		return m_aScale[nCh].GetValue(pGroup ? pGroup->m_abData.GetData() + nRow * pGroup->m_dwStepSize
-			: TableTop() + nRow * m_dwStepSize);
+		return m_aScale[nCh].GetValue(IsGrouped() ? m_aGroup[m_anGroup[nCh]].RowTop(nRow) : StepTop(nRow));
 	}
 
 	//	読み込んだヘッダー。保存で、画面にない項目や文字列の欄の残りを保つのに使う
@@ -172,14 +196,15 @@ public:
 	int64_t				GetMaxBackOffset() const	{ return m_aScale.GetMaxBackOffset();	}
 
 	//	ヘッダーの編集。欄の上限を超える分は、文字の途中で切らずに捨てる。
-	//	上限(byte)は、現在の文字コードで日時19、装置名64、コメント128
+	//	上限(byte)は、現在の文字コードで日時19、装置名64、コメント128。Mk3 は 31、255、511
 	void				SetStartTimeText(const char* psz);
 	void				SetMeasDeviceName(const char* psz);
 	void				SetComment(int nIndex, const char* psz);
 	//	nType は HS_TMD_TIME_NSEC～DAY、fRate は正。遅れのステップ数も計算し直す
 	bool				ChangeSamplingRate(int nType, float fRate);
 
-	//	チャンネルの編集。文字列は上限(装置名とTAG 31、名称 63、単位 15 byte)を超えると旧版と同じく無視して false
+	//	チャンネルの編集。文字列は上限(装置名とTAG 31、名称 63、単位 15 byte。Mk3 は 126、254、62)を超えると
+	//	旧版と同じく無視して false
 	bool				SetChannelText(int nCh, EHsChannelText eItem, const char* psz);
 	bool				SetChannelValue(int nCh, EHsChannelValue eItem, double dValue);		// float に丸めて設定する
 	bool				SetChannelDigit(int nCh, int nDigit);
@@ -224,8 +249,12 @@ public:
 	//	タグの一致する最初のチャンネル。大文字と小文字は区別しない。指定の前後の空白は除く。なければ -1
 	int					Tag2Index(const char* pszTag) const;
 
-	//	展開後のデータ。GetAbsSteps() × GetStepSize() byte。グループがあれば nullptr
-	const uint8_t*		GetRawData() const			{ return IsGrouped() ? nullptr : TableTop();			}
+	//	展開後のデータ。GetAbsSteps() × GetStepSize() byte。グループがあるか、疎な表を見ていれば nullptr
+	const uint8_t*		GetRawData() const			{ return (IsGrouped() || m_pViewGroup) ? nullptr : TableTop();	}
+	//	AssignGroupView の結果が疎なグループを見ているときの、そのグループ。ほかは nullptr
+	const CHsDataGroup*	GetViewGroup() const		{ return m_pViewGroup;				}
+	//	GetSteps() と同じ値を 0 で止めずに返す(遅れの幅がデータより長いと負)
+	int64_t				GetStepsUnclamped() const	{ return m_nAbsSteps - MaxDelay();	}
 	int64_t				GetRawSize() const;			// 実際に持っているデータの大きさ [byte]
 
 	//	nCh が範囲外なら最後のチャンネル。bCorrect は遅れの補正。データがなければ 0
@@ -248,11 +277,15 @@ public:
 
 private:
 	friend class CHsDataEdit;
+	friend class CHsGroupEdit;
 
 	// 読込みの本体。LoadFrom は成功時だけ内容を入れ替え、ReadRaw は非圧縮、ReadNifsq8 と ReadBlosc2 は圧縮、
 	// ReadGroupImage はメモリ上のグループのイメージのデータを読む
 	EHsLoadResult		LoadFrom(CHsDataSource& source, const char* pszUtf8Path, IHsProgress* pProgress);
 	EHsLoadResult		Read(CHsDataSource& source, IHsProgress* pProgress);
+	//	TMD_MK3 を読む。pHead は読み込み済みの先頭の nHead byte
+	EHsLoadResult		ReadMk3(CHsDataSource& source, const void* pHead, int64_t nHead, IHsProgress* pProgress);
+	bool				MakeChannelTable();									// ステップ内の位置と遅れのステップ数
 	EHsLoadResult		ReadRaw(CHsDataSource& source, int64_t nRest, IHsProgress* pProgress);
 	EHsLoadResult		ReadNifsq8(CHsFile& file, int64_t nRest, IHsProgress* pProgress);
 	EHsLoadResult		ReadBlosc2(CHsFile& file, int64_t nRest, IHsProgress* pProgress);
@@ -265,6 +298,15 @@ private:
 	//	普通の表の先頭。AssignGroupView の結果は、元のデータのグループの表
 	const uint8_t*		TableTop() const		{ return m_pView ? m_pView : m_abData.GetData();	}
 	uint8_t*			TableTop()				{ return m_pView ? m_pView : m_abData.GetData();	}
+	//	グループのないデータと、グループを見ている結果の、行の先頭
+	const uint8_t*		StepTop(int64_t nStep) const
+	{
+		return m_pViewGroup ? m_pViewGroup->RowTop(nStep) : TableTop() + nStep * m_dwStepSize;
+	}
+	//	遅れの補正で使う、一番大きい遅れのステップ数
+	int64_t				MaxDelay() const		{ return std::max<int64_t>(m_aScale.GetMaxOffset(), m_nViewDelay);	}
+	//	グループ nGroup が密な表を持ち、全部のグループが密な共通の時間軸なら、普通の表にする
+	EHsLoadResult		CollapseGroups(IHsProgress* pProgress);
 
 	EHsTmdMagic			m_eMagic			= EHsTmdMagic::Mk1;		// TMD の版
 	int32_t				m_nCompress			= HS_TMD_COMPRESS_NONE;	// 圧縮の種類 HS_TMD_COMPRESS_xxx
@@ -281,6 +323,8 @@ private:
 	CHsScaleDataArray	m_aScale;									// チャンネルの設定
 	CHsByteArray		m_abData;									// 展開後のデータ。グループがあれば空
 	uint8_t*			m_pView				= nullptr;				// AssignGroupView で指す、ほかのデータの表
+	const CHsDataGroup*	m_pViewGroup		= nullptr;				// AssignGroupView で指す、疎なグループ
+	int32_t				m_nViewDelay		= 0;					// グループを見ているときの、同じ時間軸の最大の遅れ
 	CHsArray<CHsDataGroup>	m_aGroup;								// グループ。普通の表なら空
 	CHsIntArray			m_anGroup;									// チャンネルごとのグループの番号
 	double				m_dTopRate			= 0.0;					// 共通の時間軸の値(グループがあるときだけ)

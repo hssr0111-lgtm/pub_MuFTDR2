@@ -34,9 +34,11 @@
 #include "Dialogs.h"
 #include "EditDlgs.h"
 #include "HsTest.h"
+#include "HsTestAutoLine.h"
 #include "HsTestTmd.h"
 #include "HsTestUi.h"
 #include "MainFrame.h"
+#include "MargeDlg.h"
 #include "SelectTagDlg.h"
 #include "UiHost.h"
 #include "core/HsBatch.h"
@@ -476,13 +478,13 @@ namespace
 		const wxString	strA	= MakeTmd(3, 300);
 		const wxString	strBad	= MakeBad(dir, "bad.tmd");
 		const wxString	strB	= MakeTmd(4, 200);
-		int				nFormat		= 0;
+		int				nFormat		= 1;		// 無圧縮
 		// 圧縮して変換-----------------------------------------------------------------------------
 		s_ui.Clear();
 		s_ui.modal = [&](wxDialog& dlg)
 		{
 			auto*	p	= dynamic_cast<CConvertDlg*>(&dlg);
-			HS_CHECK(p && p->GetCompressType() == HS_TMD_COMPRESS_NIFSQ8);		// 初期値は圧縮
+			HS_CHECK(p && p->GetCompressType() == HS_TMD_COMPRESS_BLOSC2);		// 初期値は BLOSC2
 			p->GetFilePanel().AddFiles(Files({ strA, strBad, strB }));
 			Shot(dlg, "batch_convert");
 			Find<wxChoice>(dlg, CConvertDlg::ID_FORMAT)->SetSelection(nFormat);
@@ -501,7 +503,7 @@ namespace
 
 		// 置き換えを断ると、何も書かない===========================================================
 		const std::string	old	= Bytes(strA + ".tmd");
-		nFormat = 1;
+		nFormat = 2;
 		s_ui.astrMessage.clear();
 		Menu(frame, ID_BATCH_CONVERT);
 		HS_CHECK(s_ui.astrConfirm.size() == 1 && s_ui.astrConfirm[0].Contains(J("(2 件)")));
@@ -511,13 +513,12 @@ namespace
 		HsTmdSaveOption	option;
 		option.nCompress = HS_TMD_COMPRESS_NIFSQ8;
 		HS_CHECK(Bytes(strA + ".tmd") == Expect(strA, option));
-		// 高速圧縮
-		nFormat = 2;
+		// BLOSC2
+		nFormat = 0;
 		s_ui.answers = { true };
 		Menu(frame, ID_BATCH_CONVERT);
 		option.nCompress = HS_TMD_COMPRESS_BLOSC2;
 		HS_CHECK(Bytes(strA + ".tmd") == Expect(strA, option));
-		nFormat = 1;
 
 		// 中止したら残りを処理しない===============================================================
 		fs::remove(ToPath(strA + ".tmd"));
@@ -580,7 +581,7 @@ namespace
 		const wxString	strMix	= CopyIn("mix.tmd", dir);
 		const wxString	strOut	= ToWx(out / "mix.cut.tmd");
 		int64_t			nFrom = 10, nTo = 20;
-		int				nFormat	= 0;
+		int				nFormat	= 1;		// 無圧縮
 		// 範囲と保存先を指定して実行---------------------------------------------------------------
 		s_ui.Clear();
 		s_ui.strFolder = ToWx(out);
@@ -601,7 +602,7 @@ namespace
 		HS_CHECK(Bytes(strOut) == ReadAll(Golden() / "cut" / "mix_10_20_0" / "mix.cut.tmd"));
 		HS_CHECK(frame.GetSettings().m_strPickupSave == ToWx(out));
 		// 形式を変えて、もう1度
-		nFormat = 1;
+		nFormat = 2;
 		s_ui.answers = { true };
 		Menu(frame, ID_BATCH_CUT);
 		HS_CHECK(Bytes(strOut) == ReadAll(Golden() / "cut" / "mix_10_20_1" / "mix.cut.tmd"));
@@ -639,7 +640,7 @@ namespace
 		const wxString	strMix2	= CopyIn("mix.tmd", dir2);
 		const wxString	strDpc	= CopyIn("p_conv.dpc", dir);
 		const wxString	strOut	= ToWx(out / "mix.pu.tmd");
-		int				nFormat	= 0;		// このデータは1ステップが奇数byteで、圧縮は保存できない
+		int				nFormat	= 1;		// 無圧縮。このデータは1ステップが奇数byteで、NIFSQ は保存できない
 		HS_CHECK(frame.OpenFile(strMix));
 		const std::string	before	= Snapshot(doc.GetData());
 
@@ -783,6 +784,7 @@ namespace
 			Click(dlg, CPickupDlg::ID_ADD);
 			HS_CHECK(pick.GetChannels().GetSize() == 1);
 			Click(dlg, CPickupDlg::ID_FOLDER);
+			Find<wxChoice>(dlg, CPickupDlg::ID_FORMAT)->SetSelection(1);		// 無圧縮は Shift_JIS
 			pick.GetFilePanel().AddFiles(Files({ strIn1, strIn2 }));
 			return static_cast<int>(wxID_OK);
 		};
@@ -1331,6 +1333,23 @@ namespace
 				++nCompared;
 			}
 		};
+		// 検索の結果が今の仕様どおりかを確かめて、線を旧版の結果にする。nNum は本数の列で、次が追加の列
+		const auto	CheckCross	= [&](const std::vector<std::vector<std::string>>& aRow, size_t nNum, int64_t nFrom, const CHsReadLine& before)
+		{
+			CHsAutoLineCondArray	aCond;
+			for (const auto& row : aRow)
+			{
+				HsAutoLineCond	x;
+				x.nItem			= std::stoi(row[1]);
+				x.nCond			= std::stoi(row[2]);
+				x.dThreshold	= std::strtod(row[3].c_str(), nullptr);
+				x.nContinue		= static_cast<uint32_t>(std::stoul(row[4]));
+				x.nSearchNum	= std::stoi(row[nNum]);
+				x.bAdd			= row[nNum + 1] == "1";
+				aCond.Add(x);
+			}
+			HS_CHECK(HsTestCross(doc.GetData(), aCond, nFrom, doc.IsDelayEnabled(), before, doc.GetLines()));
+		};
 		// 手順に従った照合。case の行で区切り、名前が auto/ で始まるものだけ実行する===============
 		bool	bUse	= false;
 		for (const auto& c : rows)
@@ -1399,6 +1418,7 @@ namespace
 				const bool		bValue	= c[0] == "auto4";
 				const int		nItem	= std::stoi(c[1]);
 				const int64_t	nFrom	= std::stoll(c[5]);
+				const CHsReadLine	before	= doc.GetLines();
 				// 画面で指定できない条件と、時間を抑えるために間引く分は、コアで実行して読み取り線の状態だけ合わせる
 				if (++nAuto % 16 != 1 || nFrom < 0 || nFrom > doc.GetLast() || (!bValue && std::stoll(c[4]) < 1) || std::stoi(c[6]) < 0)
 				{
@@ -1412,6 +1432,10 @@ namespace
 					x.bAdd			= c[7] == "1";
 					if (bValue)		HsAutoLineSearchValue(doc.GetData(), x, nFrom, doc.IsDelayEnabled(), doc.GetLines());
 					else			HsAutoLineSearch(doc.GetData(), x, nFrom, doc.IsDelayEnabled(), doc.GetLines());
+					if (!bValue)
+					{
+						CheckCross({ c }, 6, nFrom, before);
+					}
 					CheckLines();
 					++nCore;
 					continue;
@@ -1433,6 +1457,10 @@ namespace
 				};
 				Menu(frame, bValue ? ID_AUTOLINE_VALUE : ID_AUTOLINE);
 				HS_CHECK(s_ui.nModal == 1 && s_ui.nMouse == (nFrom > 0 ? 1 : 0));
+				if (!bValue)
+				{
+					CheckCross({ c }, 6, nFrom, before);
+				}
 				CheckLines();
 			}
 			// 複数の条件は、multi_add で集めて multi_run で実行------------------------------------
@@ -1442,7 +1470,8 @@ namespace
 			}
 			else if (c[0] == "multi_run")
 			{
-				const int64_t	nFrom	= std::stoll(c[1]);
+				const int64_t		nFrom	= std::stoll(c[1]);
+				const CHsReadLine	before	= doc.GetLines();
 				s_ui.Clear();
 				s_ui.ptMouse	= PointOf(frame, nFrom);
 				s_ui.modal = [&](wxDialog& dlg)
@@ -1476,6 +1505,7 @@ namespace
 				};
 				Menu(frame, ID_AUTOLINE_MULTI);
 				HS_CHECK(s_ui.nModal == 1);
+				CheckCross(multi, 5, nFrom, before);
 				CheckLines();
 				multi.clear();
 			}
@@ -1803,6 +1833,228 @@ namespace
 	}
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	MakeSparseTmd
+	// [機能]	途中の5塊が欠測の、欠測の塊を省いたデータ(U16、3チャンネル、10Hz)を新しいフォルダーに作る
+	// [引数]	nFirst	: 最初のタグ名の番号(T1 なら 1)
+	// [戻値]	作ったファイル(s.tmd)のパス
+	// [備考]	値は 1～1000。欠測の行は全部 0
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	wxString MakeSparseTmd(int nFirst)
+	{
+		std::vector<std::string>		astrTag;
+		for (int i = 0; i < 3; ++i)
+		{
+			astrTag.push_back("T" + std::to_string(nFirst + i));
+		}
+		std::vector<HSS_TMD_DATAINFO>	info;
+		for (const std::string& str : astrTag)
+		{
+			info.push_back(HsTestInfo(str.c_str(), 0.0f, 1000.0f));
+		}
+		std::vector<uint16_t>	data;
+		for (int i = 0; i < 8 * HS_SPARSE_ROWS; ++i)
+		{
+			const bool	bBlank	= i >= HS_SPARSE_ROWS && i < 6 * HS_SPARSE_ROWS;
+			for (int c = 0; c < 3; ++c)
+			{
+				data.push_back(static_cast<uint16_t>(bBlank ? 0 : (i + c * 7) % 1000 + 1));
+			}
+		}
+		const fs::path	dir		= NewDir();
+		const wxString	strFile	= ToWx(dir / "s.tmd");
+		CHsDataMF		mf;
+		const uint8_t	abBlank[6]	= {};
+		HS_CHECK(HsTestLoadU16(mf, dir, info, data) && mf.MakeSparse(0, abBlank) && mf.IsSparse());
+		HsTmdSaveOption	option;
+		option.nCompress	= HS_TMD_COMPRESS_BLOSC2;
+		HS_CHECK(HsSaveTmd(mf, strFile.utf8_str(), option) == EHsSaveResult::Ok);
+		return strFile;
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	ExpandAsked
+	// [機能]	引き伸ばしの確認を出した回数を数える
+	// [引数]	なし
+	// [戻値]	回数
+	// [備考]	なし
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	int ExpandAsked()
+	{
+		int	n	= 0;
+		for (const wxString& str : s_ui.astrConfirm)
+		{
+			n += str.Contains(J("引き伸ばします")) ? 1 : 0;
+		}
+		return n;
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	TestSparse
+	// [機能]	欠測の塊を省いたデータで、引き伸ばしの確認が1回だけ出て、断ると何も変わらないことを確かめる。
+	//			連結、一括の追加、マージ、一括処理、ブランクの追加、欠測データ除去、演算とフィルターの上書き
+	// [引数]	frame	: メインフレーム
+	// [戻値]	なし
+	// [備考]	なし
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	void TestSparse(CMainFrame& frame)
+	{
+		CMuFTDRDoc&			doc			= frame.GetDoc();
+		const CHsDataMF&	data		= doc.GetData();
+		const wxString		strFile		= MakeSparseTmd(1);
+		const wxString		strSame		= MakeSparseTmd(1);
+		const wxString		strOther	= MakeSparseTmd(4);
+		std::string			before;
+		int64_t				nRaw		= 0;
+		const auto	Open	= [&]
+		{
+			doc.Clear();		// 同じファイルは読み直さないので、閉じてから開く
+			HS_CHECK(frame.OpenFile(strFile) && data.IsSparse());
+			before	= Snapshot(data);
+			nRaw	= data.GetRawSize();
+			s_ui.Clear();
+		};
+		const auto	Unchanged	= [&]
+		{
+			return data.IsSparse() && data.GetRawSize() == nRaw && Snapshot(data) == before && !doc.IsModified();
+		};
+
+		// ファイルの追加===========================================================================
+		for (const bool bYes : { false, true })
+		{
+			Open();
+			s_ui.strFile	= strSame;
+			s_ui.answers	= { false, true, bYes };		// 空きの質問があるときは、埋めない
+			CHsDataMF	add;
+			HS_CHECK(Load(add, strSame));
+			if (CHsDataEdit::CalcAppendGap(data, add) <= 0)
+			{
+				s_ui.answers.pop_front();
+			}
+			Menu(frame, ID_APPEND_FILE);
+			HS_CHECK(ExpandAsked() == 1);
+			HS_CHECK(bYes ? data.GetAbsSteps() > 8 * HS_SPARSE_ROWS && doc.IsModified() : Unchanged());
+		}
+		// 一括の追加。2つ足しても、聞くのは1回----------------------------------------------------
+		for (const bool bYes : { false, true })
+		{
+			Open();
+			s_ui.answers	= { bYes };
+			s_ui.modal		= [&](wxDialog& dlg)
+			{
+				dynamic_cast<CAppendFilesDlg&>(dlg).GetFilePanel().AddFiles(Files({ strSame, strSame }));
+				Find<wxCheckBox>(dlg, CAppendFilesDlg::ID_GAP)->SetValue(false);
+				return wxID_OK;
+			};
+			Menu(frame, ID_APPEND_FILES);
+			HS_CHECK(ExpandAsked() == 1 && s_ui.astrConfirm.size() == 1);
+			HS_CHECK(bYes ? data.GetAbsSteps() == 24 * HS_SPARSE_ROWS && doc.IsModified() : Unchanged());
+		}
+		// マージ===================================================================================
+		for (const bool bYes : { false, true })
+		{
+			Open();
+			s_ui.answers	= { bYes };
+			s_ui.modal		= [&](wxDialog& dlg)
+			{
+				auto*	p	= dynamic_cast<CMargeDlg*>(&dlg);
+				if (!p)
+				{
+					return static_cast<int>(wxID_CANCEL);
+				}
+				HsTestShow(*p);
+				s_ui.strFile = strOther;
+				Click(*p, CMargeDlg::ID_FILE);
+				return static_cast<int>(wxID_OK);
+			};
+			Menu(frame, ID_MARGE_FILE);
+			HS_CHECK(ExpandAsked() == 1 && s_ui.astrConfirm.size() == 1);
+			HS_CHECK(bYes ? data.GetChannels() == 6 && doc.IsModified() : Unchanged());
+		}
+		// ブランクの追加===========================================================================
+		for (const bool bYes : { false, true })
+		{
+			Open();
+			s_ui.answers	= { true, bYes };
+			s_ui.modal		= [&](wxDialog& dlg)
+			{
+				static_cast<CNumberDlg&>(dlg).SetValue(0, 25);
+				return wxID_OK;
+			};
+			Menu(frame, ID_ADD_BLANK);
+			HS_CHECK(ExpandAsked() == 1 && s_ui.astrConfirm.size() == 2);
+			HS_CHECK(bYes ? data.GetAbsSteps() == 8 * HS_SPARSE_ROWS + 25 && doc.IsModified() : Unchanged());
+		}
+		// 欠測データ除去===========================================================================
+		for (const bool bYes : { false, true })
+		{
+			Open();
+			s_ui.answers	= { bYes };
+			s_ui.modal		= [&](wxDialog& dlg)
+			{
+				Find<wxChoice>(dlg, CNoDataDlg::ID_BASE)->SetSelection(0);
+				Find<CHsNumberText>(dlg, CNoDataDlg::ID_THRESHOLD)->SetNumber(0.5);
+				return wxID_OK;
+			};
+			Menu(frame, ID_REMOVE_NODATA);
+			HS_CHECK(ExpandAsked() == 1 && s_ui.astrConfirm.size() == 1);
+			HS_CHECK(bYes ? data.GetAbsSteps() == 3 * HS_SPARSE_ROWS && doc.IsModified() : Unchanged());
+		}
+		// 演算式とフィルターで、今のチャンネルに上書き=============================================
+		for (const bool bFilter : { false, true })
+		{
+			for (const bool bYes : { false, true })
+			{
+				Open();
+				s_ui.answers	= { bYes };
+				if (bFilter)
+				{
+					HsFilterCond	cond;
+					cond.strSource	= "T2";
+					cond.strTag		= "T1";
+					doc.Anal().filterList.RemoveAll();
+					HS_CHECK(doc.Anal().filterList.Add(cond) >= 0);
+					Menu(frame, ID_FILTER_RUN);
+					doc.Anal().filterList.RemoveAll();
+				}
+				else
+				{
+					doc.Anal().formula.SetFormaula("T1=T2+1");
+					Menu(frame, ID_FORMULA_RUN);
+					doc.Anal().formula.SetFormaula("");
+				}
+				HS_CHECK(ExpandAsked() == 1 && s_ui.astrConfirm.size() == 1);
+				// 演算とフィルターは、変更の印を付けない
+				HS_CHECK(bYes ? !data.IsSparse() && Snapshot(data) != before : Unchanged());
+			}
+		}
+		// 一括処理。圧縮しない形式は引き伸ばすので、2ファイルでも1回だけ聞く========================
+		int	nFormat	= 0;		// BLOSC2
+		s_ui.Clear();
+		s_ui.modal = [&](wxDialog& dlg)
+		{
+			dynamic_cast<CConvertDlg&>(dlg).GetFilePanel().AddFiles(Files({ strFile, strSame }));
+			Find<wxChoice>(dlg, CConvertDlg::ID_FORMAT)->SetSelection(nFormat);
+			return wxID_OK;
+		};
+		const auto	Exists	= [&](const wxString& str) { return wxFileExists(str + ".tmd"); };
+		Menu(frame, ID_BATCH_CONVERT);
+		HS_CHECK(s_ui.astrConfirm.empty() && Exists(strFile) && Exists(strSame));
+		nFormat = 1;		// 無圧縮
+		for (const bool bYes : { false, true })
+		{
+			fs::remove(ToPath(strFile + ".tmd"));
+			fs::remove(ToPath(strSame + ".tmd"));
+			s_ui.astrConfirm.clear();
+			s_ui.answers	= { bYes };
+			Menu(frame, ID_BATCH_CONVERT);
+			HS_CHECK(ExpandAsked() == 1 && s_ui.astrConfirm.size() == 1);
+			HS_CHECK(Exists(strFile) == bYes && Exists(strSame) == bYes);
+		}
+		doc.Clear();
+		s_ui.Clear();
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	// [関数]	RunTests
 	// [機能]	一時フォルダーを作り、全部の試験を順に実行して、後で消す
 	// [引数]	なし
@@ -1823,6 +2075,7 @@ namespace
 			std::printf("-- append\n");		TestAppend(*pFrame);
 			std::printf("-- edit\n");		TestEdit(*pFrame);
 			std::printf("-- shift\n");		TestShiftChannels(*pFrame);
+			std::printf("-- sparse\n");		TestSparse(*pFrame);
 			std::printf("-- autoline\n");	TestAutoLine(*pFrame);
 #ifdef _WIN32
 			std::printf("-- accel\n");		TestAccel(*pFrame);

@@ -99,12 +99,14 @@ TMD以外の形式はプラグインで読む。本体には入っていない�
 | | `HsConv`、`HsNumText` | 新規。文字コードの変換と、VC6と同じ数値の文字列化 |
 | `HsMisc/` | `HsProfile`、`BalloonTip` | `Lib/HsMisc` の `HsProfile`、`HsBalloonHelp` |
 | | `HsProgress` | 新規。進捗の通知と中止の窓口 |
-| `HsMath/` | `HsFftSg` | `include/HsMath` の `HSMFFT4`、`HSMCoreFFT` |
-| | `HsMathVC6` | 新規。VC6と同じ結果になる数学関数 |
+| `HsMath/` | `HsMathVC6` | 新規。VC6と同じ結果になる数学関数 |
 | `HsFuncParser/` | `HsFuncParser`、`HsFuncParserFunc`、`HsFuncParserTables` | `Lib/HsFuncParser` |
 | `HsMeas/` | `HsDataMF`、`HsScaleData`、`HsTmdFormat`、`HsTmdText`、`HsValueText`、`HsNifsq8`、`HsDateTime`（日時と経過時間の文字列、時間帯。新版で追加） | `Lib/HsMeas` の `HsDataMF`、`HsScaleData`、`TMD.h`、`HsNifsq8Ex`、`include` の `Nifsq8` |
 | | `HsDataEdit`、`HsFilter`、`HsSaveTmd`、`HsSaveText`、`HsAnalResult` | `HsDataMF` の結合、フィルター、保存を分けたもの |
+| | `HsFftBand` | 新規。PocketFFT で周波数の範囲を残す。`include/HsMath` の `HSMFFT4` の代わり |
+| | `HsGroupEdit` | 新規。周波数の違うチャンネルを持つデータの編集 |
 | | `HsFormulaAnal`、`HsFuncParserEx`、`HsIntegralData`、`HsLineChartCfg`、`HsReadLine` | `Lib/HsMeas` の同じ名前のもの（`HsReadLine` は `HsDataReadLine`） |
+| `pocketfft/` | `pocketfft_hdronly.h` | 外部。PocketFFT（BSD-3-Clause）の `cpp` ブランチのヘッダーをそのまま取り込んだもの |
 | `HsGraph/` | `HsExtGraph`、`grp/`（内蔵する既定の設定） | `Lib/HsGraph` |
 | `HsControl/` | `TabBook` | `Lib/HsControl` の `HsTabCtrl` |
 | `HsGrid/` | `TableLook` | `Lib/HsGrid` の `GridCtrl` の見た目 |

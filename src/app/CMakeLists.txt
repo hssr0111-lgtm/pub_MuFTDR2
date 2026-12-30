@@ -32,6 +32,8 @@ target_include_directories(hs_graph PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 add_library(hs_gui STATIC
 	AnalysisDlgs.cpp
 	AnalysisDlgs.h
+	FilterListDlg.cpp
+	FilterListDlg.h
 	AppSettings.cpp
 	AppSettings.h
 	AutoLineDlgs.cpp

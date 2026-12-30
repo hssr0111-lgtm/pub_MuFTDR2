@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cstddef>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -417,12 +418,15 @@ namespace
 	// [関数]	DataTop
 	// [機能]	ファイルの中の、データ部の先頭の位置を返す
 	// [引数]	data	: 保存したデータ
+	//			bOld	: true:前の版の形(MK1、MK2)、false:MK3
 	// [戻値]	位置 [byte]
 	// [備考]	なし
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-	size_t DataTop(const CHsDataMF& data)
+	size_t DataTop(const CHsDataMF& data, bool bOld = false)
 	{
-		return sizeof(HSS_TMD_HEADER) + sizeof(HSS_TMD_DATAINFO) * static_cast<size_t>(data.GetChannels());
+		const size_t	nChannels	= static_cast<size_t>(data.GetChannels());
+		return bOld ? sizeof(HSS_TMD_HEADER) + sizeof(HSS_TMD_DATAINFO) * nChannels
+			: sizeof(HSS_TMD3_HEADER) + sizeof(HSS_TMD3_CHANNEL) * nChannels;
 	}
 
 	// 差分の5つの方式
@@ -612,20 +616,23 @@ namespace
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	// [関数]	TestBlosc2Damage
 	// [機能]	途中で切れたファイル、壊れたファイル、保存の中止を確かめる
-	// [引数]	dir	: 作業用のフォルダー
+	// [引数]	dir		: 作業用のフォルダー
+	//			bOld	: true:前の版の形(MK1、データ部の版1)、false:MK3
 	// [戻値]	なし
 	// [備考]	なし
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-	void TestBlosc2Damage(const fs::path& dir)
+	void TestBlosc2Damage(const fs::path& dir, bool bOld)
 	{
 		constexpr int64_t	ROWS	= 65536 * 2 + 100;
 		const std::vector<int>	types	= { HS_TMD_TYPE_U16, HS_TMD_TYPE_R32, HS_TMD_TYPE_U8 };
 		const fs::path	target	= dir / "damage.tmd";
 		CHsDataMF		data;
 		HS_CHECK(MakeTyped(data, dir, types, ROWS));
-		HS_CHECK(HsSaveTmd(data, U8(target).c_str(), Option(HS_TMD_COMPRESS_BLOSC2)) == EHsSaveResult::Ok);
+		HsTmdSaveOption	save	= Option(HS_TMD_COMPRESS_BLOSC2);
+		save.bBlosc2V1 = bOld;
+		HS_CHECK(HsSaveTmd(data, U8(target).c_str(), save) == EHsSaveResult::Ok);
 		const std::string	good	= ReadAll(target);
-		const size_t		nTop	= DataTop(data);
+		const size_t		nTop	= DataTop(data, bOld);
 		const size_t		nColumn	= nTop + sizeof(HSS_TMD_BLOCK_HEADER) + sizeof(HSS_TMD_BLOCK_GROUP);
 		const size_t		nIndex	= nColumn + types.size() * sizeof(HSS_TMD_BLOCK_COLUMN);
 		const size_t		nChunk	= nIndex + sizeof(HSS_TMD_BLOCK_INDEX) * 9;	// 最初の圧縮データ
@@ -684,15 +691,22 @@ namespace
 		};
 		// ヘッダー
 		HS_CHECK(Broken(nTop + 0, 'X', 1));
-		HS_CHECK(Broken(nTop + 4, 0, 2) && Broken(nTop + 6, 68, 2));
+		HS_CHECK(Broken(nTop + 4, 0, 2) && Broken(nTop + 6, 60, 2));
 		for (const uint64_t n : { 0u, 0xFFFFFFFFu })
 		{
 			HS_CHECK(Broken(nTop + 8, n, 4) && Broken(nTop + 12, n, 4) && Broken(nTop + 16, n, 4));
 		}
 		HS_CHECK(Broken(nTop + 12, 2, 4) && Broken(nTop + 12, 4, 4) && Broken(nTop + 16, 8, 4) && Broken(nTop + 16, 10, 4));
 		HS_CHECK(Broken(nTop + 24, 1, 4) && Broken(nTop + 60, 1, 4));
-		// 版が新しいものは未対応。グループの数だけを増やしたものは壊れている
-		HS_CHECK(Result(nTop + 4, 2, 2) == EHsLoadResult::Unsupported);
+		// 版2で足した欄: 構造体の大きさ、予約、疎の表の大きさ、塊の行数
+		if (!bOld)
+		{
+			HS_CHECK(Broken(nTop + 24, 63, 2) && Broken(nTop + 26, 7, 2) && Broken(nTop + 28, 23, 2) && Broken(nTop + 30, 1, 2));
+			HS_CHECK(Broken(nTop + 32, 1, 8) && Broken(nTop + 40, 4095, 4) && Broken(nTop + 44, 1, 4));
+		}
+		// ヘッダーの版と合わない版は壊れている。版が新しいものは未対応。グループの数だけを増やしたものは壊れている
+		HS_CHECK(Result(nTop + 4, bOld ? 2 : 1, 2) == EHsLoadResult::Corrupt);
+		HS_CHECK(Result(nTop + 4, 3, 2) == EHsLoadResult::Unsupported);
 		HS_CHECK(Broken(nTop + 8, 2, 4));
 		// 正しい2グループのファイルは開ける
 		{
@@ -804,6 +818,402 @@ namespace
 			Cancel		cancel(nAfter);
 			CHsDataMF	out;
 			HS_CHECK(out.Load(path.c_str(), &cancel) == EHsLoadResult::Canceled && out.GetChannels() == 0);
+		}
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	Repeat
+	// [機能]	文字列を繰り返す
+	// [引数]	psz		: 文字列
+	//			nCount	: 回数
+	// [戻値]	繰り返した文字列
+	// [備考]	なし
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	std::string Repeat(const char* psz, int nCount)
+	{
+		std::string	str;
+		for (int i = 0; i < nCount; ++i)
+		{
+			str += psz;
+		}
+		return str;
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	SameText
+	// [機能]	ヘッダーとチャンネルの文字列が全部同じかを調べる
+	// [引数]	a, b	: 比べるデータ
+	// [戻値]	true:同じ
+	// [備考]	なし
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	bool SameText(const CHsDataMF& a, const CHsDataMF& b)
+	{
+		bool	bSame	= a.GetStartTimeText() == b.GetStartTimeText() && Diff(a, b).empty();
+		for (int i = 0; i < a.GetChannels() && i < b.GetChannels(); ++i)
+		{
+			bSame = bSame && a.GetChannel(i).GetMeasUnit() == b.GetChannel(i).GetMeasUnit();
+		}
+		return bSame;
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	TestMk3Text
+	// [機能]	MK3 の文字の欄の往復と、ほかの形式への保存を確かめる
+	// [引数]	dir	: 作業用のフォルダー
+	// [戻値]	なし
+	// [備考]	なし
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	void TestMk3Text(const fs::path& dir)
+	{
+		const fs::path		target	= dir / "mk3.tmd";
+		const std::string	path	= U8(target);
+		const char*	KANJI	= "\xE6\xB8\xA9";		// 温
+		const char*	KANA	= "\xEF\xBD\xB1";		// 半角の ア。Shift_JIS は 1 byte、UTF-8 は 3 byte
+		CHsDataMF	small;
+		HS_CHECK(MakeSmall(small, dir));
+
+		// Shift_JIS の欄がいっぱいの文字は、MK3 で全部残り、Shift_JIS に戻せる---------------------
+		small.SetStartTimeText("2000/01/02-03:04:05");
+		small.SetMeasDeviceName(Repeat(KANA, 64).c_str());
+		for (int i = 0; i < 4; ++i)
+		{
+			small.SetComment(i, (i % 2 == 0 ? Repeat(KANA, 128) : Repeat(KANJI, 64)).c_str());
+		}
+		HS_CHECK(small.SetChannelText(0, EHsChannelText::DeviceName, Repeat(KANA, 31).c_str()));
+		HS_CHECK(small.SetChannelText(0, EHsChannelText::TagName, Repeat(KANJI, 15).c_str()));
+		HS_CHECK(small.SetChannelText(0, EHsChannelText::DataName, Repeat(KANA, 63).c_str()));
+		HS_CHECK(small.SetChannelText(0, EHsChannelText::Unit, Repeat(KANA, 15).c_str()));
+		HsTmdSaveOption	raw;
+		HS_CHECK(HsSaveTmd(small, path.c_str(), raw) == EHsSaveResult::Ok);
+		CHsDataMF	sjis;
+		HS_CHECK(Load(sjis, target) && SameText(small, sjis));
+		CHsArray<HsTmdTextIssue>	issues;
+		HS_CHECK(HsCheckTmdText(sjis, EHsTmdMagic::Mk3, issues) && issues.IsEmpty());
+		HS_CHECK(HsSaveTmd(sjis, path.c_str(), Option(HS_TMD_COMPRESS_BLOSC2)) == EHsSaveResult::Ok);
+		CHsDataMF	mk3;
+		HS_CHECK(Load(mk3, target) && mk3.GetMagicType() == EHsTmdMagic::Mk3 && SameText(sjis, mk3));
+		HS_CHECK(std::memcmp(mk3.GetFileHeader().szMagic, HS_TMD_MAGIC_MK3, HS_TMD_MAGIC_LEN) == 0);
+		HS_CHECK(HsCheckTmdText(mk3, EHsTmdMagic::Mk1, issues) && issues.IsEmpty());
+		HS_CHECK(HsSaveTmd(mk3, path.c_str(), raw) == EHsSaveResult::Ok);
+		CHsDataMF	back;
+		HS_CHECK(Load(back, target) && back.GetMagicType() == EHsTmdMagic::Mk1 && SameText(small, back));
+		// UTF-8 の無圧縮(MK2)には入らない
+		HS_CHECK(HsCheckTmdText(mk3, EHsTmdMagic::Mk2, issues) && !issues.IsEmpty() && issues[0].nFlags == HS_FIELD_TOO_LONG);
+
+		// MK3 の欄の上限---------------------------------------------------------------------------
+		mk3.SetStartTimeText(std::string(40, 'a').c_str());
+		HS_CHECK(mk3.GetStartTimeText().GetLength() == 31);
+		mk3.SetMeasDeviceName(Repeat(KANJI, 100).c_str());
+		HS_CHECK(mk3.GetDeviceName().GetLength() == 85 * 3);
+		for (int i = 0; i < 4; ++i)
+		{
+			mk3.SetComment(i, ("a" + Repeat(KANJI, 200)).c_str());
+			HS_CHECK(mk3.GetComment(i).GetLength() == 1 + 170 * 3);
+		}
+		HS_CHECK(mk3.SetChannelText(1, EHsChannelText::DeviceName, std::string(126, 'd').c_str()));
+		HS_CHECK(!mk3.SetChannelText(1, EHsChannelText::DeviceName, std::string(127, 'd').c_str()));
+		HS_CHECK(mk3.SetChannelText(1, EHsChannelText::TagName, Repeat(KANJI, 42).c_str()));
+		HS_CHECK(!mk3.SetChannelText(1, EHsChannelText::TagName, std::string(127, 't').c_str()));
+		HS_CHECK(mk3.SetChannelText(1, EHsChannelText::DataName, std::string(254, 'n').c_str()));
+		HS_CHECK(!mk3.SetChannelText(1, EHsChannelText::DataName, std::string(255, 'n').c_str()));
+		HS_CHECK(mk3.SetChannelText(1, EHsChannelText::Unit, std::string(62, 'u').c_str()));
+		HS_CHECK(!mk3.SetChannelText(1, EHsChannelText::Unit, std::string(63, 'u').c_str()));
+
+		// 欄いっぱいの文字の往復。読み直して保存すると byte 単位で同じ-----------------------------
+		HS_CHECK(HsCheckTmdText(mk3, EHsTmdMagic::Mk3, issues) && issues.IsEmpty());
+		HS_CHECK(HsSaveTmd(mk3, path.c_str(), Option(HS_TMD_COMPRESS_BLOSC2)) == EHsSaveResult::Ok);
+		CHsDataMF	full;
+		HS_CHECK(Load(full, target) && SameText(mk3, full));
+		const std::string	first	= ReadAll(target);
+		HS_CHECK(HsSaveTmd(full, path.c_str(), Option(HS_TMD_COMPRESS_BLOSC2)) == EHsSaveResult::Ok && ReadAll(target) == first);
+
+		// 無圧縮と NIFSQ8 に入らない文字は知らせる-------------------------------------------------
+		for (const EHsTmdMagic eMagic : { EHsTmdMagic::Mk1, EHsTmdMagic::Mk2 })
+		{
+			// 日時、装置名、コメント4行、チャンネル 1 の4項目、チャンネル 0 の欄を超えるもの
+			HS_CHECK(HsCheckTmdText(full, eMagic, issues) && issues.GetSize() >= 10);
+			bool	bTooLong	= true;
+			int		nSecond		= 0;
+			for (int64_t i = 0; i < issues.GetSize(); ++i)
+			{
+				bTooLong = bTooLong && issues[i].nFlags == HS_FIELD_TOO_LONG;
+				nSecond += issues[i].eItem >= EHsTmdTextItem::DeviceName && issues[i].nIndex == 1;
+			}
+			HS_CHECK(bTooLong && nSecond == 4);
+		}
+		// MK3 は BLOSC2 だけ
+		HsTmdSaveOption	wrong;
+		wrong.eMagic = EHsTmdMagic::Mk3;
+		for (const int nCompress : { HS_TMD_COMPRESS_NONE, HS_TMD_COMPRESS_NIFSQ8 })
+		{
+			wrong.nCompress = nCompress;
+			HS_CHECK(HsSaveTmd(full, path.c_str(), wrong) == EHsSaveResult::BadArgument && ReadAll(target) == first);
+		}
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	SetCrc3
+	// [機能]	ファイルの内容の、MK3 のヘッダーの CRC を計算し直す
+	// [引数]	image	: ファイルの内容
+	// [戻値]	なし
+	// [備考]	大きさは、ヘッダーの値から求める。ファイルに収まらなければ何もしない
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	void SetCrc3(std::string& image)
+	{
+		HSS_TMD3_HEADER	header;
+		std::memcpy(&header, image.data(), sizeof(header));
+		const uint64_t	nLead	= header.wHeaderSize + uint64_t(header.dwChNum) * header.wChannelSize;
+		if (nLead > image.size() || nLead < sizeof(header))
+		{
+			return;
+		}
+		std::memset(image.data() + offsetof(HSS_TMD3_HEADER, dwCrc32), 0, 4);
+		const uint32_t	dwCrc	= HsCrc32(image.data(), static_cast<int64_t>(nLead));
+		std::memcpy(image.data() + offsetof(HSS_TMD3_HEADER, dwCrc32), &dwCrc, 4);
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	TestMk3Damage
+	// [機能]	MK3 のヘッダーとチャンネルの欄の壊れ方を確かめる
+	// [引数]	dir	: 作業用のフォルダー
+	// [戻値]	なし
+	// [備考]	なし
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	void TestMk3Damage(const fs::path& dir)
+	{
+		const fs::path	target	= dir / "mk3bad.tmd";
+		CHsDataMF		data;
+		HS_CHECK(MakeSmall(data, dir));
+		data.SetComment(0, "comment");
+		HS_CHECK(HsSaveTmd(data, U8(target).c_str(), Option(HS_TMD_COMPRESS_BLOSC2)) == EHsSaveResult::Ok);
+		const std::string	good	= ReadAll(target);
+		const size_t		nLead	= DataTop(data);
+		const auto	LoadImage	= [&](const std::string& image, CHsDataMF& out)
+		{
+			WriteAll(dir / "bad.tmd", image);
+			return out.Load(U8(dir / "bad.tmd").c_str());
+		};
+		// 欄を書き換えて CRC を合わせる
+		const auto	Result	= [&](size_t nPos, uint64_t qwValue, size_t nSize)
+		{
+			std::string	image	= good;
+			std::memcpy(image.data() + nPos, &qwValue, nSize);
+			SetCrc3(image);
+			CHsDataMF	out;
+			return LoadImage(image, out);
+		};
+		const auto	Broken	= [&](size_t nPos, uint64_t qwValue, size_t nSize)
+		{
+			const bool	bOk	= Result(nPos, qwValue, nSize) == EHsLoadResult::Corrupt;
+			if (!bOk)
+			{
+				std::printf("  mk3 not corrupt: pos %zu value %llu\n", nPos, static_cast<unsigned long long>(qwValue));
+			}
+			return bOk;
+		};
+		// マジックと版
+		HS_CHECK(Result(6, '9', 1) == EHsLoadResult::NotTmd);
+		HS_CHECK(Broken(offsetof(HSS_TMD3_HEADER, wVersion), 0, 2));
+		for (const uint64_t n : { 2u, 0xFFFFu })
+		{
+			HS_CHECK(Result(offsetof(HSS_TMD3_HEADER, wVersion), n, 2) == EHsLoadResult::Unsupported);
+		}
+		// 構造体の大きさ
+		for (const uint64_t n : { 0u, 2559u, 0xFFFFu })
+		{
+			HS_CHECK(Broken(offsetof(HSS_TMD3_HEADER, wHeaderSize), n, 2));
+		}
+		for (const uint64_t n : { 0u, 767u, 769u, 0xFFFFu })
+		{
+			HS_CHECK(Broken(offsetof(HSS_TMD3_HEADER, wChannelSize), n, 2));
+		}
+		// 圧縮の方式、チャンネル数、ステップ数、周波数、単位、ステップの大きさ
+		for (const uint64_t n : { 0u, 1u, 3u, 0xFFFFFFFFu })
+		{
+			HS_CHECK(Broken(offsetof(HSS_TMD3_HEADER, nCompress), n, 4));
+		}
+		for (const uint64_t n : { 0u, 1u, 3u, 1000u, 0x7FFFFFFFu, 0xFFFFFFFFu })
+		{
+			HS_CHECK(Broken(offsetof(HSS_TMD3_HEADER, dwChNum), n, 4));
+		}
+		for (const uint64_t n : { uint64_t(0), uint64_t(99), uint64_t(101), uint64_t(1) << 32, uint64_t(INT64_MAX), UINT64_MAX })
+		{
+			HS_CHECK(Broken(offsetof(HSS_TMD3_HEADER, qwSteps), n, 8));
+		}
+		HS_CHECK(Broken(offsetof(HSS_TMD3_HEADER, dSmpRate), 0, 8) && Broken(offsetof(HSS_TMD3_HEADER, dSmpRate), UINT64_MAX, 8));
+		HS_CHECK(Broken(offsetof(HSS_TMD3_HEADER, cSmpRateType), 2, 1));
+		for (const uint64_t n : { uint64_t(0), uint64_t(3), uint64_t(5), (uint64_t(1) << 32) + 4, UINT64_MAX })
+		{
+			HS_CHECK(Broken(offsetof(HSS_TMD3_HEADER, qwStepSize), n, 8));
+		}
+		// チャンネルの型
+		HS_CHECK(Broken(sizeof(HSS_TMD3_HEADER) + offsetof(HSS_TMD3_CHANNEL, cDataType), 99, 1));
+		// 終端のない欄は、欄の全部を文字列にする
+		{
+			std::string	image	= good;
+			std::memset(image.data() + offsetof(HSS_TMD3_HEADER, szDeviceName), 'x', 256);
+			std::memset(image.data() + sizeof(HSS_TMD3_HEADER) + offsetof(HSS_TMD3_CHANNEL, szTagName), 'y', 128);
+			SetCrc3(image);
+			CHsDataMF	out;
+			HS_CHECK(LoadImage(image, out) == EHsLoadResult::Ok && out.GetDeviceName().GetLength() == 256
+				&& out.GetChannel(0).GetTagName().GetLength() == 128);
+		}
+		// CRC。ヘッダーとチャンネルのどの byte を変えても開かない-----------------------------------
+		int	nOpened	= 0;
+		for (size_t i = 0; i < nLead; i += 7)
+		{
+			std::string	image	= good;
+			image[i] = static_cast<char>(image[i] ^ 0x41);
+			CHsDataMF	out;
+			nOpened += LoadImage(image, out) == EHsLoadResult::Ok;
+		}
+		HS_CHECK(nOpened == 0);
+		// 途中で切れたファイル---------------------------------------------------------------------
+		for (size_t n = 0; n <= nLead; n += n + 40 < nLead ? 37 : 1)
+		{
+			CHsDataMF	out;
+			const EHsLoadResult	eResult	= LoadImage(good.substr(0, n), out);
+			HS_CHECK(eResult == (n < HS_TMD_MAGIC_LEN ? EHsLoadResult::NotTmd : EHsLoadResult::Corrupt));
+		}
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	TestMk3Skip
+	// [機能]	知っているより大きい構造体は、余りを読み飛ばすことを確かめる
+	// [引数]	dir	: 作業用のフォルダー
+	// [戻値]	なし
+	// [備考]	ヘッダー、チャンネル、データ部の版2の構造体に、0 でない byte を足したファイルを作る
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	void TestMk3Skip(const fs::path& dir)
+	{
+		const fs::path	target	= dir / "mk3skip.tmd";
+		CHsDataMF		data;
+		HS_CHECK(MakeTyped(data, dir, ALL_TYPES, 70000));
+		data.SetComment(2, "skip");
+		HS_CHECK(HsSaveTmd(data, U8(target).c_str(), Option(HS_TMD_COMPRESS_BLOSC2)) == EHsSaveResult::Ok);
+		const std::string	good	= ReadAll(target);
+		CHsDataMF			org;
+		HS_CHECK(Load(org, target));
+		const size_t	nTop		= DataTop(data);
+		const size_t	nColumns	= ALL_TYPES.size();
+		const size_t	nEntries	= nColumns * 2;
+
+		for (const int nAdd : { 1, 16, 1000 })
+		{
+			// 1つの構造体を足しながら写す
+			std::string	image;
+			size_t		nPos	= 0;
+			const auto	Copy	= [&](size_t nSize)
+			{
+				image.append(good, nPos, nSize);
+				image.append(static_cast<size_t>(nAdd), '\x5A');
+				nPos += nSize;
+			};
+			Copy(sizeof(HSS_TMD3_HEADER));
+			for (int i = 0; i < data.GetChannels(); ++i)
+			{
+				Copy(sizeof(HSS_TMD3_CHANNEL));
+			}
+			const size_t	nNewTop	= image.size();
+			Copy(sizeof(HSS_TMD_BLOCK_HEADER));
+			Copy(sizeof(HSS_TMD_BLOCK_GROUP));
+			for (size_t i = 0; i < nColumns; ++i)
+			{
+				Copy(sizeof(HSS_TMD_BLOCK_COLUMN));
+			}
+			const size_t	nIndexTop	= image.size();
+			for (size_t i = 0; i < nEntries; ++i)
+			{
+				Copy(sizeof(HSS_TMD_BLOCK_INDEX));
+			}
+			const size_t	nLead	= image.size() - nNewTop;
+			image.append(good, nPos, std::string::npos);
+			// 大きさ、圧縮データの位置、CRC
+			const auto	Put	= [&](size_t nAt, uint64_t qwValue, size_t nSize) { std::memcpy(image.data() + nAt, &qwValue, nSize); };
+			Put(offsetof(HSS_TMD3_HEADER, wHeaderSize), sizeof(HSS_TMD3_HEADER) + nAdd, 2);
+			Put(offsetof(HSS_TMD3_HEADER, wChannelSize), sizeof(HSS_TMD3_CHANNEL) + nAdd, 2);
+			SetCrc3(image);
+			Put(nNewTop + offsetof(HSS_TMD_BLOCK_HEADER, wHeaderSize), sizeof(HSS_TMD_BLOCK_HEADER) + nAdd, 2);
+			Put(nNewTop + offsetof(HSS_TMD_BLOCK_HEADER, wGroupSize), sizeof(HSS_TMD_BLOCK_GROUP) + nAdd, 2);
+			Put(nNewTop + offsetof(HSS_TMD_BLOCK_HEADER, wColumnSize), sizeof(HSS_TMD_BLOCK_COLUMN) + nAdd, 2);
+			Put(nNewTop + offsetof(HSS_TMD_BLOCK_HEADER, wIndexSize), sizeof(HSS_TMD_BLOCK_INDEX) + nAdd, 2);
+			const size_t	nGrow	= nLead - (nPos - nTop);
+			for (size_t i = 0; i < nEntries; ++i)
+			{
+				const size_t	nAt	= nIndexTop + i * (sizeof(HSS_TMD_BLOCK_INDEX) + nAdd);
+				uint64_t		qwOffset;
+				std::memcpy(&qwOffset, image.data() + nAt, sizeof(qwOffset));
+				Put(nAt, qwOffset + nGrow, 8);
+			}
+			Put(nNewTop + offsetof(HSS_TMD_BLOCK_HEADER, dwCrc32), 0, 4);
+			Put(nNewTop + offsetof(HSS_TMD_BLOCK_HEADER, dwCrc32), HsCrc32(image.data() + nNewTop, static_cast<int64_t>(nLead)), 4);
+
+			WriteAll(dir / "skip.tmd", image);
+			CHsDataMF	out;
+			HS_CHECK(Load(out, dir / "skip.tmd") && !out.IsTruncated() && SameText(org, out)
+				&& out.GetRawSize() == org.GetRawSize()
+				&& std::memcmp(out.GetRawData(), org.GetRawData(), static_cast<size_t>(org.GetRawSize())) == 0);
+		}
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	TestOldBlosc2
+	// [機能]	前の版の BLOSC2(MK1、MK2 とデータ部の版1)が読めることを確かめる
+	// [引数]	dir	: 作業用のフォルダー
+	// [戻値]	なし
+	// [備考]	なし
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	void TestOldBlosc2(const fs::path& dir)
+	{
+		const fs::path	target	= dir / "old.tmd";
+		CHsDataMF		data;
+		HS_CHECK(MakeTyped(data, dir, ALL_TYPES, 70000));
+		data.SetComment(0, "\xE6\xB8\xA9");
+		// 2つのグループ
+		CHsScaleDataArray			aCh;
+		CHsIntArray					anGroup;
+		CHsArray<HsDataGroupInput>	aGroup;
+		HS_CHECK(aGroup.SetSize(2));
+		for (int g = 0; g < 2; ++g)
+		{
+			aCh.Add(CHsScaleData(HsTestInfo(g == 0 ? "F" : "S"), false));
+			anGroup.Add(g);
+			aGroup[g].dSmpRate	= g == 0 ? 10.0 : 5.0;
+			aGroup[g].nRows		= g == 0 ? 100 : 50;
+			HS_CHECK(aGroup[g].abData.SetSize(aGroup[g].nRows * 2));
+			std::memset(aGroup[g].abData.GetData(), g + 1, static_cast<size_t>(aGroup[g].abData.GetSize()));
+		}
+		CHsDataMF	two;
+		HS_CHECK(two.AssignGroups(data.GetFileHeader(), aCh, anGroup, aGroup, 100) == EHsLoadResult::Ok);
+
+		for (const EHsTmdMagic eMagic : { EHsTmdMagic::Mk1, EHsTmdMagic::Mk2 })
+		{
+			for (CHsDataMF* pSrc : { &data, &two })
+			{
+				HsTmdSaveOption	option	= Option(HS_TMD_COMPRESS_BLOSC2);
+				option.eMagic		= eMagic;
+				option.bBlosc2V1	= true;
+				HS_CHECK(HsSaveTmd(*pSrc, U8(target).c_str(), option) == EHsSaveResult::Ok);
+				const std::string	image	= ReadAll(target);
+				const size_t		nTop	= DataTop(*pSrc, true);
+				uint16_t			wVersion	= 0;
+				std::memcpy(&wVersion, image.data() + nTop + offsetof(HSS_TMD_BLOCK_HEADER, wVersion), 2);
+				HS_CHECK(image.substr(0, HS_TMD_MAGIC_LEN) == (eMagic == EHsTmdMagic::Mk1 ? "TMD_MK1" : "TMD_MK2") && wVersion == 1);
+				CHsDataMF	out;
+				HS_CHECK(Load(out, target) && out.GetMagicType() == eMagic && out.GetComment(0) == pSrc->GetComment(0)
+					&& out.GetGroupCount() == pSrc->GetGroupCount() && out.GetAbsSteps() == pSrc->GetAbsSteps());
+				bool	bSame	= out.GetChannels() == pSrc->GetChannels();
+				for (int c = 0; bSame && c < out.GetChannels(); ++c)
+				{
+					for (int64_t i = 0; i < out.GetAbsSteps(); ++i)
+					{
+						const double	a	= out.GetData(c, i, false);
+						const double	b	= pSrc->GetData(c, i, false);
+						bSame = bSame && std::memcmp(&a, &b, sizeof(a)) == 0;
+					}
+				}
+				HS_CHECK(bSame);
+			}
 		}
 	}
 
@@ -2163,7 +2573,12 @@ int main()
 	TestCrc32();
 	TestBlosc2(dir);
 	TestValidBits(dir);
-	TestBlosc2Damage(dir);
+	TestBlosc2Damage(dir, false);
+	TestBlosc2Damage(dir, true);
+	TestMk3Text(dir);
+	TestMk3Damage(dir);
+	TestMk3Skip(dir);
+	TestOldBlosc2(dir);
 	TestFailures(dir);
 	TestOddStep(dir);
 	TestText(dir);

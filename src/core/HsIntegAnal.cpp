@@ -7,6 +7,7 @@
 #include "core/HsIntegAnal.h"
 
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
 #include "lib/HsFuncParser/HsFuncParser.h"
@@ -15,7 +16,8 @@
 
 namespace
 {
-	constexpr int	MAX_POSITIONS	= 100000;		// 読み取り線の数の上限
+	constexpr int64_t	BLOCK_STEPS		= 512;		// 積算で、一度に読むステップ数
+	constexpr int		MAX_POSITIONS	= 100000;	// 読み取り線の数の上限
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	// [関数]	CalcLineStat
@@ -104,10 +106,54 @@ namespace
 				anRowEnd[j]	= data.RowFrom(anCh[j], nStart + nLength);
 			}
 		}
-		// ステップごとに足し込む-------------------------------------------------------------------
-		for (int64_t y = 0; y < nLength; ++y)
+		// 値を足す。区分があれば、区分の合計にも足す-----------------------------------------------
+		const bool	bStep	= info.IsStepCalc();
+		const auto	Add		= [&](int j, const double* pValue, int64_t nCount, double* pTo)
 		{
-			if (pProgress && y % 4096 == 0)
+			const CHsIntegralData&	item	= info[j];
+			double&					total	= pTo[j];
+			double&					part	= pTo[static_cast<int64_t>(nType) * nItems + j];
+			// 途中の合計はローカル変数に置く。区分 0 は総計と同じ場所なので、2回足す
+			double					dTotal	= total;
+			double					dPart	= part;
+			const bool				bSame	= bStep && nType == 0;
+			for (int64_t i = 0; i < nCount; ++i)
+			{
+				// 有効範囲外の値も足す。VC6の比較では非数は下限より小さい
+				double	dVal	= pValue[i];
+				if (item.m_bUseLowLimit && HsVcLt(dVal, item.m_fLowLimit))
+				{
+					dVal = item.m_fLowLimit;
+				}
+				else if (item.m_bUseHighLimit && dVal > item.m_fHighLimit)
+				{
+					dVal = item.m_fHighLimit;
+				}
+				// 非数の符号は後の式の文字列に出る。足し算の書き方で変わるので、
+				// これまでの版と同じに決めておく。総計は先の非数、区分の合計は後の非数が残る
+				if (std::isnan(dVal))
+				{
+					dTotal	= std::isnan(dTotal) ? dTotal : dVal;
+					dPart	= dVal;
+					continue;
+				}
+				dTotal	+= dVal;
+				dTotal	= bSame ? dTotal + dVal : dTotal;
+				dPart	+= dVal;
+			}
+			if (bStep && !bSame)
+			{
+				part = dPart;
+			}
+			total = dTotal;
+		};
+		// 区分が同じステップをまとめて足し込む-----------------------------------------------------
+		double	adValue[BLOCK_STEPS];
+		int64_t	nNotify	= 0;		// 次に進捗を知らせるステップ
+		int64_t	nEnd	= 0;
+		for (int64_t y = 0; y < nLength; y = nEnd)
+		{
+			if (pProgress && y == nNotify)
 			{
 				pProgress->OnStage(HsProgressStage{ nLine, nLines, HS_PHASE_INTEGRAL, y, nLength });
 				if (!pProgress->OnProgress(y, nLength))
@@ -115,13 +161,21 @@ namespace
 					return false;
 				}
 			}
-			if (info.IsStepCalc() && y >= nPosChange)
+			nNotify	= y / 4096 * 4096 + 4096;
+			nEnd	= std::min({ nLength, y + BLOCK_STEPS, nNotify });
+			if (bStep)
 			{
-				nType = info.m_naType[nPosIndex] + 1;
-				if (nPosIndex < info.m_naPos.GetUpperBound())
+				// 切り替えは1ステップに1回。過ぎた位置が残っていれば、次のステップでまた切り替える
+				if (y >= nPosChange)
 				{
-					nPosChange = info.m_naPos[++nPosIndex];
+					nType = info.m_naType[nPosIndex] + 1;
+					if (nPosIndex < info.m_naPos.GetUpperBound())
+					{
+						nPosChange	= info.m_naPos[++nPosIndex];
+						nEnd		= nPosChange <= y ? y + 1 : nEnd;
+					}
 				}
+				nEnd = nPosChange > y ? std::min(nEnd, nPosChange) : nEnd;
 			}
 			// 項目ごとの加算-----------------------------------------------------------------------
 			for (int j = 0; j < nItems; ++j)
@@ -130,35 +184,21 @@ namespace
 				{
 					continue;
 				}
-				const CHsIntegralData&	item	= info[j];
-				const auto				Add		= [&](double dVal, double* pTo)
-				{
-					// 有効範囲外の値も足す。VC6の比較では非数は下限より小さい
-					if (item.m_bUseLowLimit && HsVcLt(dVal, item.m_fLowLimit))
-					{
-						dVal = item.m_fLowLimit;
-					}
-					else if (item.m_bUseHighLimit && dVal > item.m_fHighLimit)
-					{
-						dVal = item.m_fHighLimit;
-					}
-					pTo[j] += dVal;
-					if (info.IsStepCalc())
-					{
-						pTo[static_cast<int64_t>(nType) * nItems + j] += dVal;
-					}
-				};
 				const CHsDataMF*	pView	= views.Find(anCh[j]);
 				if (!pView)
 				{
-					Add(data.GetData(anCh[j], nStart + y, bDelay), pSum);
+					data.ReadValues(anCh[j], nStart + y, nEnd - y, adValue, bDelay);
+					Add(j, adValue, nEnd - y, pSum);
 					continue;
 				}
-				// この位置までに始まる行
-				const CHsDataGroup&	group	= data.GetGroup(data.GetChannelGroup(anCh[j]));
-				while (anRow[j] < anRowEnd[j] && std::max<int64_t>(group.RowStart(anRow[j]), 0) <= nStart + y)
+				// このまとまりの終わりまでに始まる行
+				const int64_t	nRowEnd	= std::min(anRowEnd[j], data.RowFrom(anCh[j], nStart + nEnd));
+				while (anRow[j] < nRowEnd)
 				{
-					Add(pView->GetData(views.Column(anCh[j]), anRow[j]++, bDelay), adRowSum.GetData());
+					const int64_t	nCount	= std::min(BLOCK_STEPS, nRowEnd - anRow[j]);
+					pView->ReadValues(views.Column(anCh[j]), anRow[j], nCount, adValue, bDelay);
+					Add(j, adValue, nCount, adRowSum.GetData());
+					anRow[j] += nCount;
 				}
 			}
 		}

@@ -218,7 +218,8 @@ namespace
 		// 各方式の保存と読込み---------------------------------------------------------------------
 		const std::string	strOut	= U8(dir / "bench.tmd");
 		HsTmdSaveOption		option;
-		option.eMagic = data.GetMagicType();
+		// Mk3 は BLOSC2 だけで使えるので、ほかの方式は Mk2 で書く
+		option.eMagic = data.GetMagicType() == EHsTmdMagic::Mk3 ? EHsTmdMagic::Mk2 : data.GetMagicType();
 		Result	result;
 		bool	bOk	= Measure(data, strOut, option, nRepeat, result);
 		if (bOk)

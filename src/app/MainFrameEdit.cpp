@@ -57,8 +57,7 @@ void CMainFrame::OnMargeFile()
 	CommitEdits();
 	CBusyFlag	busy(m_bBusy);
 	CMargeDlg	dlg(this, m_doc.GetData(), m_settings);
-	if (HsUi().ShowModal(dlg) != wxID_OK || !dlg.HasAddData()		// 旧版は、追加データがなければ取消と同じ
-		|| !ConfirmEditExpand(&dlg.GetAddData()))
+	if (HsUi().ShowModal(dlg) != wxID_OK || !dlg.HasAddData())		// 旧版は、追加データがなければ取消と同じ
 	{
 		return;
 	}
@@ -133,7 +132,7 @@ void CMainFrame::OnDeleteRange()
 		return;
 	}
 	if (eCheck != EHsEditResult::Ok
-		|| !HsUi().ConfirmNo(this, U("現在の表示範囲を削除します\nよろしいですか？")) || !ConfirmEditExpand())
+		|| !HsUi().ConfirmNo(this, U("現在の表示範囲を削除します\nよろしいですか？")))
 	{
 		return;
 	}
@@ -167,8 +166,7 @@ void CMainFrame::OnAddBlank()
 	}
 	const int	nSteps	= dlg.GetValue(0);
 	if (nSteps < 1
-		|| !HsUi().ConfirmNo(this, wxString::Format(U("%dステップのブランクデータを追加します。よろしいですか？"), nSteps))
-		|| !ConfirmEditExpand())
+		|| !HsUi().ConfirmNo(this, wxString::Format(U("%dステップのブランクデータを追加します。よろしいですか？"), nSteps)))
 	{
 		return;
 	}
@@ -195,7 +193,7 @@ void CMainFrame::OnAddChannel()
 	CommitEdits();
 	CBusyFlag			busy(m_bBusy);
 	CInsertChannelDlg	dlg(this, m_doc.GetData());
-	if (HsUi().ShowModal(dlg) != wxID_OK || !ConfirmEditExpand())
+	if (HsUi().ShowModal(dlg) != wxID_OK)
 	{
 		return;
 	}
@@ -242,7 +240,7 @@ void CMainFrame::OnRemoveNoData()
 	}
 	m_nNoDataCh	= dlg.GetChannel();
 	m_dNoData	= dlg.GetThreshold();
-	if (m_nNoDataCh < 0 || !ConfirmEditExpand())		// 旧版は、未選択なら何もしない
+	if (m_nNoDataCh < 0)		// 旧版は、未選択なら何もしない
 	{
 		return;
 	}

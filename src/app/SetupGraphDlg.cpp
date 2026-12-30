@@ -26,6 +26,7 @@
 #include "GraphRenderer.h"
 #include "SelectTagDlg.h"
 #include "WxText.h"
+#include "core/HsChartScale.h"
 #include "lib/HsMeas/HsTmdFormat.h"
 
 namespace
@@ -190,6 +191,7 @@ CSetupGraphDlg::CSetupGraphDlg(wxWindow* pParent, const CHsDataMF& data, const C
 	pExtra->Add(m_pClip, 0, wxALIGN_CENTRE_VERTICAL);
 	wxButton*	pSelect	= new wxButton(this, ID_SELECT_TAG, U("項目の選択(&I)..."));
 	pExtra->Add(pSelect, 0, wxALIGN_CENTRE_VERTICAL | wxLEFT, FromDIP(12));
+	pExtra->Add(new wxButton(this, ID_AUTOSCALE, U("オートスケール(&S)")), 0, wxALIGN_CENTRE_VERTICAL | wxLEFT, FromDIP(6));
 	pExtra->Add(new wxButton(this, wxID_APPLY, U("適用(&A)")), 0, wxALIGN_CENTRE_VERTICAL | wxLEFT, FromDIP(6));
 	pLower->Add(pExtra, 0, wxALIGN_CENTRE_HORIZONTAL | wxTOP, FromDIP(6));
 
@@ -269,6 +271,7 @@ CSetupGraphDlg::CSetupGraphDlg(wxWindow* pParent, const CHsDataMF& data, const C
 	Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { OnAllRange(); }, ID_ALL_RANGE);
 	Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { if (Apply()) { EndModal(wxID_OK); } }, wxID_OK);
 	Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { Apply(); }, wxID_APPLY);
+	Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { OnAutoScale(); }, ID_AUTOSCALE);
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -609,6 +612,37 @@ void CSetupGraphDlg::OnAllRange()
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CSetupGraphDlg::OnAutoScale
+// [機能]	「オートスケール」のイベント。表示する線の下限値、上限値、刻みをデータに合わせて、適用する
+// [引数]	なし
+// [戻値]	なし
+// [備考]	対象は、画面に入力されている時間軸の範囲
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CSetupGraphDlg::OnAutoScale()
+{
+	CHsLineChartCfgArray	cfg;
+	if (!ReadControls(cfg))
+	{
+		return;
+	}
+	const CHsLineChartCfg&	cfgX	= cfg[HS_CHART_X];
+	if (!HsAutoScale(cfg, m_data, m_data.GetPos(cfgX.m_nChannel, cfgX.m_dFrom), m_data.GetPos(cfgX.m_nChannel, cfgX.m_dTo),
+		nullptr, m_target.IsGraphDelayCorrected()))
+	{
+		Fail(U("時間軸の範囲に、有効なデータがありません。"));
+		return;
+	}
+	m_cfg = cfg;
+	for (int nRow = 0; nRow < HS_CHART_SERIES; ++nRow)
+	{
+		ShowSeries(nRow);
+	}
+	m_pGrid->FitColumns();
+	m_pGrid->ForceRefresh();
+	Apply();
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 // [関数]	CSetupGraphDlg::ShowSeries
 // [機能]	線の設定を表の1行に表示する
 // [引数]	nRow	: 行番号(0から)。m_cfg の nRow + 1 番目に対応する
@@ -880,7 +914,7 @@ bool CSetupGraphDlg::SaveCfgFile(const wxString& strPath)
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 // [関数]	CSetupGraphDlg::SetItem
 // [機能]	行の項目を入れ替える
-//			下限と上限をチャンネルの 0% と 100% にし、刻みを全幅にする。「表示」は変えない
+//			下限、上限、刻みは、チャンネルの 0% と 100% を含むきりのよい値にする。「表示」は変えない
 // [引数]	nRow		: 行番号
 //			nChannel	: チャンネル番号。範囲外なら何もしない
 // [戻値]	なし
@@ -896,10 +930,7 @@ void CSetupGraphDlg::SetItem(int nRow, int nChannel)
 	CHsLineChartCfg&	series	= m_cfg[nRow + 1];
 	series.m_nChannel	= nChannel;
 	series.m_strTag		= channel.GetTagName();
-	series.m_dFrom		= channel.GetZero();
-	series.m_dTo		= channel.GetFull();
-	series.m_dTick		= series.m_dTo - series.m_dFrom;
-	series.m_nDigit		= channel.GetDigit();
+	series.SetChannelRange(channel);
 	// この行の他の欄に入力中の値は残し、項目と範囲だけを入れ替える
 	m_pGrid->SetCellValue(nRow, COL_ITEM, ItemText(nChannel));
 	m_pGrid->SetCellValue(nRow, COL_FROM, ToText(series.m_dFrom, series.m_nDigit));

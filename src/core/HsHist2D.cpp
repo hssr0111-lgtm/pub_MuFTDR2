@@ -12,6 +12,7 @@
 
 #include "lib/HsMath/HsMathVC6.h"
 #include "lib/HsMisc/HsProfile.h"
+#include "lib/base/HsNumText.h"
 
 namespace
 {
@@ -50,7 +51,7 @@ namespace
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	// [関数]	SaveAxis
-	// [機能]	軸の指定を定義のファイルに書き込む
+	// [機能]	軸の指定を、読み直して同じ値になる桁数で定義のファイルに書き込む
 	// [引数]	profile	: 定義のファイル
 	//			pszSec	: 区間名
 	//			data	: TAGを得るデータ
@@ -60,10 +61,10 @@ namespace
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	void SaveAxis(CHsProfile& profile, const char* pszSec, const CHsDataMF& data, const HsHist2DAxis& axis)
 	{
-		profile.Set(pszSec, KEY_ITEM, data.GetChannel(axis.nChannel).GetTagName().GetData());
-		profile.Set(pszSec, KEY_FROM, axis.dFrom);
-		profile.Set(pszSec, KEY_TO, axis.dTo);
-		profile.Set(pszSec, KEY_TICK, axis.dTick);
+		profile.Set(pszSec, KEY_ITEM, CHsProfile::Quote(data.GetChannel(axis.nChannel).GetTagName()).GetData());
+		profile.Set(pszSec, KEY_FROM, HsFormatExact(axis.dFrom).GetData());
+		profile.Set(pszSec, KEY_TO, HsFormatExact(axis.dTo).GetData());
+		profile.Set(pszSec, KEY_TICK, HsFormatExact(axis.dTick).GetData());
 	}
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -86,13 +87,13 @@ namespace
 // [機能]	幅から区分の数を決める(端数があれば1つ増やす)
 // [引数]	axis	: 軸の指定。nBins を書き換える
 // [戻値]	なし
-// [備考]	なし
+// [備考]	幅が範囲を区分の数で割った値そのものなら、計算誤差の端数では増やさない
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 void HsHist2DCalcBins(HsHist2DAxis& axis)
 {
 	const double	dRange	= axis.dTo - axis.dFrom;
 	axis.nBins = HsFtolInt(dRange / axis.dTick);
-	if (dRange > axis.nBins * axis.dTick && axis.nBins < INT32_MAX)
+	if (dRange > axis.nBins * axis.dTick && axis.nBins < INT32_MAX && dRange / axis.nBins != axis.dTick)
 	{
 		++axis.nBins;
 	}
@@ -199,14 +200,15 @@ EHsAnalResult HsCalcHist2D(const CHsDataMF& data, const HsHist2DAxis& x, const H
 	// 範囲の制限と、区分の番号の求め方=============================================================
 	nStart	= std::max<int64_t>(nStart, 0);
 	nEnd	= std::min(nEnd, data.GetAbsSteps());
-	// 上限と等しい値は区分の数と同じ番号になり得る
+	// 上限と等しい値は、割り算では区分の数と同じ番号になるので、最後の区分に数える
 	const auto	Index	= [](double d, const HsHist2DAxis& axis) -> int32_t
 	{
 		if (HsVcLt(d, axis.dFrom))
 		{
 			return 0;
 		}
-		return d > axis.dTo ? axis.nBins - 1 : HsFtolInt((d - axis.dFrom) / axis.dTick);
+		const int32_t	n	= d > axis.dTo ? axis.nBins : HsFtolInt((d - axis.dFrom) / axis.dTick);
+		return n >= 0 && n < axis.nBins ? n : axis.nBins - 1;
 	};
 	// 数える点を決める=============================================================================
 	// 周波数の高い方のチャンネルが共通の時間軸でなければ、そのグループの行で数える
@@ -235,9 +237,10 @@ EHsAnalResult HsCalcHist2D(const CHsDataMF& data, const HsHist2DAxis& x, const H
 		{
 			return data.GetData(nCh, i, dVal, true);
 		}
-		if (data.GetChannelGroup(nCh) == data.GetChannelGroup(nHigh))
+		// 同じ時間軸のグループは、行の単位で読む
+		if (data.GetGroup(data.GetChannelGroup(nCh)).IsSameAxis(data.GetGroup(data.GetChannelGroup(nHigh))))
 		{
-			return pView->GetData(views.Column(nCh), i, dVal, true);
+			return views.Find(nCh)->GetData(views.Column(nCh), i, dVal, true);
 		}
 		const int64_t	nPos	= data.GetGroup(data.GetChannelGroup(nHigh)).RowStart(i);
 		return data.GetData(nCh, std::max<int64_t>(nPos, 0), dVal, true);
@@ -253,12 +256,7 @@ EHsAnalResult HsCalcHist2D(const CHsDataMF& data, const HsHist2DAxis& x, const H
 		double	dY	= 0.0;
 		if (Read(x.nChannel, i, dX) && Read(y.nChannel, i, dY))
 		{
-			// 旧版は列の番号が範囲外でも、配列内なら隣の行に数える。配列の外になる点は数えない
-			const int64_t	k	= static_cast<int64_t>(Index(dY, y)) * x.nBins + Index(dX, x);
-			if (k >= 0 && k < nCells)
-			{
-				work.m_adwCount[k]++;
-			}
+			work.m_adwCount[static_cast<int64_t>(Index(dY, y)) * x.nBins + Index(dX, x)]++;
 		}
 	}
 	// 結果の受け渡し===============================================================================

@@ -96,13 +96,13 @@ private:
 	// 作業用のデータに対する事前計算とステップごとの計算。nGroup が 0 以上なら、そのグループの行で計算する
 	EHsCalcResult	Calc(CHsDataMF& work, int64_t nStart, int64_t nEnd, int nGroup, IHsProgress* pProgress);
 	//	グループのあるデータ data で、式を計算するグループを選ぶ。共通の時間軸で計算するときは -1。
-	//	table は data に出力のチャンネルを加えた、式を調べるための表
-	int				SelectGroup(const CHsDataMF& data, CHsDataMF& table) const;
+	//	table は data に出力のチャンネルを加えた、式を調べるための表。anWrite に式で書くチャンネルを返す
+	int				SelectGroup(const CHsDataMF& data, CHsDataMF& table, CHsIntArray& anWrite) const;
 	//	順番に依存しない式なら、先頭から nCount ステップを複数のスレッドで計算して、nDone に数を入れる。
 	//	依存するときは何もしない(nDone は 0)。nMaxCh は命令列が読めるチャンネル数。
-	//	target は書き込む先のデータ。anColumn が空でなければ、チャンネル番号を target の中の番号にする
-	EHsCalcResult	CalcParallel(const CHsDataMF& target, const CHsIntArray& anColumn, int nMaxCh, int64_t nStart,
-						int64_t nCount, int64_t nTotal, IHsProgress* pProgress, int64_t& nDone);
+	//	target は書き込む先のデータ。anColumn が空でなければ、書く先は aRows[anView[チャンネル]] の anColumn 番
+	EHsCalcResult	CalcParallel(const CHsDataMF& target, const CHsIntArray& anColumn, const CHsIntArray& anView,
+						const CHsDataMF* aRows, int nMaxCh, int64_t nStart, int64_t nCount, int64_t nTotal, IHsProgress* pProgress, int64_t& nDone);
 	// 式の誤りの番号と説明を記録して、eResult を返す
 	EHsCalcResult	SetError(EHsCalcResult eResult, const char* pszFormula);
 

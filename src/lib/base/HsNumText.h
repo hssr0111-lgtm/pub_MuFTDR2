@@ -11,4 +11,5 @@
 //	桁数が負なら 6
 CHsString	HsFormatG(double dValue, int nPrecision = 6);						// %.*g
 CHsString	HsFormatF(double dValue, int nDecimals = 6);						// %.*f
+CHsString	HsFormatExact(double dValue);										// 読み直して同じ値になる、15桁か17桁の %g
 CHsString	HsFormatE(double dValue, int nDecimals = 6, bool bUpper = false);	// %.*e

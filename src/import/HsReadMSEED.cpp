@@ -4,7 +4,8 @@
 //	目的		:	地震波形 miniSEED 2 の取込み。
 //					レコード(48byteの固定ヘッダー、ブロケット、データ)の並び。network.station.location.channel ごとに
 //					1チャンネルにする。時間軸は一番高い周波数で共通にし、低い周波数のチャンネルは、周波数と開始の位相の
-//					グループごとの表に持つ(グループのイメージ)。周波数が1つなら、1つの表にする
+//					グループごとの表に持つ(グループのイメージ)。周波数が1つなら、1つの表にする。
+//					長い欠測で大きさが減るときは、欠測の塊(4096行)の並びが同じチャンネルを表にまとめ、塊を省く
 //	作成		:	2026/12/28	渡辺　裕朗
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 #include <algorithm>
@@ -46,6 +47,9 @@ namespace
 	constexpr int		GROUP_MAX			= 256;					// グループの数の上限。超えたら周波数ごとに1つにする
 	constexpr double	PHASE_NEAR			= 0.25;					// 同じグループにする位相の差の上限 [共通のステップ]
 	constexpr double	PHASE_SAME			= 1.0e-6;				// 同じ位相とみなす計算誤差の余裕 [共通のステップ]
+	constexpr int64_t	SPARSE_GROUP_MAX	= 4096;					// 欠測の塊を省くときのグループの数の上限
+	constexpr int64_t	SPARSE_GAIN_MIN		= 1 << 20;				// 欠測の塊を省くのは、これ以上減るとき [byte]
+	constexpr int64_t	SPARSE_GAIN_RATIO	= 10;					// 欠測の塊を省くのは、この分の1以上減るとき
 
 	//-----------------------------------------------------------------------------------------------------------------
 	//	目的:	データの符号化(ブロケット1000の値)
@@ -1005,6 +1009,11 @@ namespace
 		int64_t			nStepSize	= 0;		// 1行の大きさ [byte]
 		uint32_t		dwColumns	= 0;		// 列の数
 		uint8_t*		pData		= nullptr;	// イメージの中の表の先頭
+		bool			bCommon		= false;	// true:共通の時間軸(位置がそのまま行)
+		CHsByteArray	abHeld;					// 欠測の塊を省くとき: 塊ごとに持つなら 1。空なら全部の行を持つ
+		CHsInt64Array	anChunk;				// 欠測の塊を省くとき: 塊ごとの、持っている行の中の最初の行
+		int64_t			nStored		= 0;		// 持っている行数
+		CHsByteArray	abBlank;				// 欠測の1行
 	};
 
 	//-----------------------------------------------------------------------------------------------------------------
@@ -1280,6 +1289,7 @@ namespace
 		}
 		aTable[0].axis.m_dSmpRate	= axis.dRate;
 		aTable[0].axis.m_nRows		= axis.nSteps;
+		aTable[0].bCommon			= true;
 		// まとまりに分ける=========================================================================
 		CHsArray<PhaseItem>	aItem;
 		if (!CollectPhases(scan, anOrder, axis, aItem))
@@ -1367,8 +1377,175 @@ namespace
 	}
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	WidthOf
+	// [機能]	出力の型の大きさを返す
+	// [引数]	nType	: HS_TMD_TYPE_S32, R32, R64
+	// [戻値]	大きさ [byte]
+	// [備考]	なし
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	int WidthOf(int nType)
+	{
+		return nType == HS_TMD_TYPE_R64 ? 8 : 4;
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	SampleRow
+	// [機能]	レコードの点が入る、表の行を求める
+	// [引数]	rec		: レコード
+	//			axis	: 時間軸
+	//			table	: 表
+	//			nIndex	: 点の番号(点数を指定すると、最後の点の次)
+	// [戻値]	行。0 以上
+	// [備考]	点は、この行から次の点の行の手前までに書く
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	int64_t SampleRow(const Record& rec, const TimeAxis& axis, const Table& table, int64_t nIndex)
+	{
+		return static_cast<int64_t>(table.bCommon ? GridPos(rec, axis, nIndex)
+			: std::max(0.0, RowPos(rec, axis, table.axis, nIndex)));
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	SplitSparse
+	// [機能]	欠測の塊を省くと大きさが十分に減るときは、塊の並びが同じチャンネルごとの表に分ける
+	// [引数]	scan		: ファイルを調べた結果。チャンネルの nType を使い、nGroup を設定し直す
+	//			anOrder		: チャンネルごとのレコードの番号
+	//			axis		: 時間軸
+	//			aTable		: 表。分けるときは作り直す
+	// [戻値]	Ok:成功(分けないときは変えない)、NoMemory:メモリ不足
+	// [備考]	塊の有無は、レコードの点を書く行から決める(復号の前に決まる)。どのチャンネルにも点のない表は、
+	//			先頭の塊を持つ。10% 以上かつ 1MB 以上減り、表が 4096 個以下のときだけ分ける
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	EHsImportResult SplitSparse(Scan& scan, const CHsInt64Array& anOrder, const TimeAxis& axis, CHsArray<Table>& aTable)
+	{
+		// チャンネルごとの塊のビット列=============================================================
+		const int64_t			nChannels	= scan.aCh.GetSize();
+		CHsArray<CHsByteArray>	aabBits;
+		CHsInt64Array			anCh;		// データのあるチャンネル
+		if (!aabBits.SetSize(nChannels))
+		{
+			return EHsImportResult::NoMemory;
+		}
+		int64_t	nDense	= 0;		// 今の表の大きさ。大きすぎるときは INT64_MAX
+		for (int64_t c = 0; c < nChannels; ++c)
+		{
+			const Channel&	ch	= scan.aCh[c];
+			if (ch.nCount == 0)
+			{
+				continue;
+			}
+			const Table&	table	= aTable[ch.nGroup];
+			const int64_t	nRows	= table.axis.m_nRows;
+			const int64_t	nWidth	= WidthOf(ch.nType);
+			const int64_t	nSize	= nRows <= INT64_MAX / nWidth ? nRows * nWidth : INT64_MAX;
+			nDense	= nSize <= INT64_MAX - nDense ? nDense + nSize : INT64_MAX;
+			CHsByteArray&	abBits	= aabBits[c];
+			if (anCh.Add(c) < 0 || !abBits.SetSize((CHsDataGroup::ChunkCount(nRows) + 7) / 8))
+			{
+				return EHsImportResult::NoMemory;
+			}
+			for (int64_t i = 0; i < ch.nCount; ++i)
+			{
+				const Record&	rec		= scan.aRec[anOrder[ch.nFirst + i]];
+				const int64_t	nBegin	= SampleRow(rec, axis, table, 0);
+				const int64_t	nEnd	= std::min(SampleRow(rec, axis, table, rec.nSamples), nRows);
+				for (int64_t k = nBegin / HS_SPARSE_ROWS; nBegin < nEnd && k <= (nEnd - 1) / HS_SPARSE_ROWS; ++k)
+				{
+					abBits[k / 8] |= static_cast<uint8_t>(1u << (k % 8));
+				}
+			}
+		}
+		// 表とビット列が同じチャンネルを並べる=====================================================
+		const auto	Compare	= [&](int64_t a, int64_t b)
+		{
+			const int	nGroupA	= scan.aCh[a].nGroup;
+			const int	nGroupB	= scan.aCh[b].nGroup;
+			if (nGroupA != nGroupB)
+			{
+				return nGroupA < nGroupB ? -1 : 1;
+			}
+			return std::memcmp(aabBits[a].GetData(), aabBits[b].GetData(), static_cast<size_t>(aabBits[a].GetSize()));
+		};
+		std::stable_sort(anCh.GetData(), anCh.GetData() + anCh.GetSize(),
+			[&Compare](int64_t a, int64_t b) { return Compare(a, b) < 0; });
+		CHsArray<Table>	aSplit;
+		CHsInt64Array	anSplit;		// 並べた順のチャンネルの、新しい表の番号
+		if (!anSplit.SetSize(anCh.GetSize()))
+		{
+			return EHsImportResult::NoMemory;
+		}
+		int64_t	nHeldSize	= 0;		// 分けたときの大きさ
+		bool	bSparse		= false;
+		for (int64_t nTop = 0, nEnd = 0; nTop < anCh.GetSize(); nTop = nEnd)
+		{
+			int64_t	nStepSize	= 0;
+			for (nEnd = nTop; nEnd < anCh.GetSize() && Compare(anCh[nTop], anCh[nEnd]) == 0; ++nEnd)
+			{
+				anSplit[nEnd]	= aSplit.GetSize();
+				nStepSize		+= WidthOf(scan.aCh[anCh[nEnd]].nType);
+			}
+			if (aSplit.GetSize() >= SPARSE_GROUP_MAX)
+			{
+				return EHsImportResult::Ok;
+			}
+			const Table&	from	= aTable[scan.aCh[anCh[nTop]].nGroup];
+			const int64_t	nRows	= from.axis.m_nRows;
+			const int64_t	nChunks	= CHsDataGroup::ChunkCount(nRows);
+			Table			table;
+			table.axis		= from.axis;
+			table.bCommon	= from.bCommon;
+			if (!table.abHeld.SetSize(nChunks) || !table.anChunk.SetSize(nChunks))
+			{
+				return EHsImportResult::NoMemory;
+			}
+			const CHsByteArray&	abBits	= aabBits[anCh[nTop]];
+			bool				bAny	= false;
+			for (int64_t k = 0; k < nChunks; ++k)
+			{
+				table.abHeld[k]	= (abBits[k / 8] >> (k % 8)) & 1;
+				bAny			= bAny || table.abHeld[k] != 0;
+			}
+			table.abHeld[0]	= bAny ? table.abHeld[0] : 1;
+			for (int64_t k = 0; k < nChunks; ++k)
+			{
+				table.anChunk[k]	= table.abHeld[k] ? table.nStored : -1;
+				table.nStored		+= table.abHeld[k] ? std::min(HS_SPARSE_ROWS, nRows - k * HS_SPARSE_ROWS) : 0;
+			}
+			// 全部の塊を持つ表は、密な表にする。疎な表は、読み込むと欠測の行の塊が1つ増える
+			const bool	bAll	= table.nStored == nRows;
+			if (bAll)
+			{
+				table.abHeld	= CHsByteArray();
+				table.anChunk	= CHsInt64Array();
+			}
+			bSparse		= bSparse || !bAll;
+			// 行数は 2^31、幅の合計は列の数の上限で抑えられ、ここまで大きければ下で分けない
+			const int64_t	nHeld	= table.nStored + (bAll ? 0 : HS_SPARSE_ROWS);
+			if (nHeld > (INT64_MAX - nHeldSize) / nStepSize)
+			{
+				return EHsImportResult::Ok;
+			}
+			nHeldSize	+= nHeld * nStepSize;
+			if (aSplit.Add(table) < 0)
+			{
+				return EHsImportResult::NoMemory;
+			}
+		}
+		const int64_t	nGain	= nDense - nHeldSize;
+		if (!bSparse || nGain < SPARSE_GAIN_MIN || nGain < nDense / SPARSE_GAIN_RATIO)
+		{
+			return EHsImportResult::Ok;
+		}
+		for (int64_t i = 0; i < anCh.GetSize(); ++i)
+		{
+			scan.aCh[anCh[i]].nGroup = static_cast<int>(anSplit[i]);
+		}
+		aTable = std::move(aSplit);
+		return EHsImportResult::Ok;
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	// [関数]	FillBlank
-	// [機能]	表の全部の行を、欠測の行にする
+	// [機能]	表の持っている全部の行を、欠測の行にする
 	// [引数]	table		: 表
 	//			pBlank		: 欠測の1行
 	//			nThreads	: 使うスレッド数
@@ -1377,7 +1554,7 @@ namespace
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	void FillBlank(const Table& table, const uint8_t* pBlank, int nThreads)
 	{
-		const int64_t	nRows	= table.axis.m_nRows;
+		const int64_t	nRows	= table.nStored;
 		HsParallelInvoke((nRows + FILL_BLOCK - 1) / FILL_BLOCK, nThreads, [&](int64_t nBlock, int)
 		{
 			const int64_t	nEnd	= std::min(nRows, (nBlock + 1) * FILL_BLOCK);
@@ -1479,18 +1656,6 @@ namespace
 	}
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-	// [関数]	WidthOf
-	// [機能]	出力の型の大きさを返す
-	// [引数]	nType	: HS_TMD_TYPE_S32, R32, R64
-	// [戻値]	大きさ [byte]
-	// [備考]	なし
-	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-	int WidthOf(int nType)
-	{
-		return nType == HS_TMD_TYPE_R64 ? 8 : 4;
-	}
-
-	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	// [関数]	PutValue
 	// [機能]	値を出力の型で書く
 	// [引数]	p		: 書く位置
@@ -1542,7 +1707,7 @@ namespace
 	// [戻値]	true:続行、false:中止
 	// [備考]	壊れたレコードは何も書かない。重なりは後のレコードの値になる。
 	//			点は、次の点の位置の手前まで続ける(最後の点は、その1周期分まで)。共通の時間軸でない表では、
-	//			位置の代わりに行を使う
+	//			位置の代わりに行を使う。欠測の塊を省く表では、書く行の塊はすべて持っている(SplitSparse)
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	bool DecodeChannel(DecodeJob& job, Channel& ch, double* pValue, CHsImportProgress* pProgress, int64_t nBase)
 	{
@@ -1560,27 +1725,34 @@ namespace
 			if (bGood)
 			{
 				++ch.nGood;
-				// 点の入る位置。グループの表では行
-				const auto	At	= [&](int k)
-				{
-					return static_cast<int64_t>(ch.nGroup == 0 ? GridPos(rec, job.axis, k)
-						: std::max(0.0, RowPos(rec, job.axis, table.axis, k)));
-				};
-				int64_t		nBegin	= At(0);
+				const int64_t*	pnChunk	= table.anChunk.IsEmpty() ? nullptr : table.anChunk.GetData();
+				int64_t			nBegin	= SampleRow(rec, job.axis, table, 0);
 				for (int k = 0; k < rec.nSamples; ++k)
 				{
 					const double	d		= pValue[k];
-					const int64_t	nEnd	= At(k + 1);
+					const int64_t	nEnd	= SampleRow(rec, job.axis, table, k + 1);
 					if (std::isfinite(d))
 					{
 						ch.dMin = std::min(ch.dMin, d);
 						ch.dMax = std::max(ch.dMax, d);
 					}
 					const int64_t	nStop	= std::min(nEnd, nRows);
-					uint8_t*		p		= table.pData + nBegin * table.nStepSize + ch.nOffset;
-					for (int64_t s = nBegin; s < nStop; ++s, p += table.nStepSize)
+					// 持っている行が並ぶ所ごとに書く。全部の行を持つ表は1回
+					for (int64_t s = nBegin; s < nStop; )
 					{
-						PutValue(p, ch.nType, d);
+						int64_t	nRow	= s;
+						int64_t	nRun	= nStop - s;
+						if (pnChunk)
+						{
+							nRow	= pnChunk[s / HS_SPARSE_ROWS] + s % HS_SPARSE_ROWS;
+							nRun	= std::min(nRun, HS_SPARSE_ROWS - s % HS_SPARSE_ROWS);
+						}
+						uint8_t*	p	= table.pData + nRow * table.nStepSize + ch.nOffset;
+						for (int64_t i = 0; i < nRun; ++i, p += table.nStepSize)
+						{
+							PutValue(p, ch.nType, d);
+						}
+						s += nRun;
 					}
 					nBegin = nEnd;
 				}
@@ -1733,11 +1905,12 @@ namespace
 //			pszCfgDir	: MSEED.cfg を探すフォルダー
 //			nThreads	: 復号に使うスレッド数。0 以下は自動
 //			pszTimeZone	: 開始日時を直す時間帯。nullptr は UTC のまま
+//			bSparse		: false:欠測の塊を省かない
 // [戻値]	読込みの結果
 // [備考]	結果はスレッド数によらない。進捗の通知は呼び出し元のスレッドで行う
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 EHsImportResult HsReadMSEEDThreads(const char* pszUtf8Path, CHsTmdImage& image, IHsProgress* pProgress,
-	const char* pszCfgDir, int nThreads, const char* pszTimeZone)
+	const char* pszCfgDir, int nThreads, const char* pszTimeZone, bool bSparse)
 {
 	// ファイルと cfg を読む========================================================================
 	CHsByteArray	abFile;
@@ -1779,7 +1952,21 @@ EHsImportResult HsReadMSEEDThreads(const char* pszUtf8Path, CHsTmdImage& image, 
 	{
 		return eResult;
 	}
-	const bool	bGrouped	= aTable.GetSize() > 1;
+	for (int64_t c = 0; c < scan.aCh.GetSize(); ++c)
+	{
+		Channel&	ch	= scan.aCh[c];
+		ch.nType	= ch.nKind == KIND_INT ? HS_TMD_TYPE_S32 : ch.nKind == KIND_FLOAT ? HS_TMD_TYPE_R32 : HS_TMD_TYPE_R64;
+	}
+	// 長い欠測があれば、欠測の塊を省く表にする
+	if (bSparse)
+	{
+		eResult = SplitSparse(scan, anOrder, axis, aTable);
+		if (eResult != EHsImportResult::Ok)
+		{
+			return eResult;
+		}
+	}
+	const bool	bGrouped	= aTable.GetSize() > 1 || !aTable[0].abHeld.IsEmpty();
 	int64_t		nChannels	= 0;
 	int64_t		nStepSize	= 0;		// 全部の表の1行の幅の合計
 	for (int64_t c = 0; c < scan.aCh.GetSize(); ++c)
@@ -1789,7 +1976,6 @@ EHsImportResult HsReadMSEEDThreads(const char* pszUtf8Path, CHsTmdImage& image, 
 		{
 			continue;
 		}
-		ch.nType	= ch.nKind == KIND_INT ? HS_TMD_TYPE_S32 : ch.nKind == KIND_FLOAT ? HS_TMD_TYPE_R32 : HS_TMD_TYPE_R64;
 		Table&	table	= aTable[ch.nGroup];
 		ch.nOffset		= table.nStepSize;
 		table.nStepSize	+= WidthOf(ch.nType);
@@ -1804,15 +1990,20 @@ EHsImportResult HsReadMSEEDThreads(const char* pszUtf8Path, CHsTmdImage& image, 
 	{
 		return EHsImportResult::Corrupt;
 	}
-	int64_t	nDataSize	= 0;
+	int64_t	nHeldSize	= 0;		// 読み込んだ後に持つ大きさ
+	int64_t	nDataSize	= 0;		// イメージの行の大きさ
 	for (int64_t t = 0; t < aTable.GetSize(); ++t)
 	{
-		const Table&	table	= aTable[t];
-		if (table.axis.m_nRows > (nMaxSize - nInfoSize - nDataSize) / table.nStepSize)
+		Table&			table	= aTable[t];
+		const bool		bHeld	= !table.abHeld.IsEmpty();		// true:欠測の塊を省く
+		table.nStored	= bHeld ? table.nStored : table.axis.m_nRows;
+		const int64_t	nRows	= table.nStored + (bHeld ? HS_SPARSE_ROWS : 0);
+		if (nRows > (nMaxSize - nInfoSize - nHeldSize) / table.nStepSize)
 		{
 			return EHsImportResult::Corrupt;
 		}
-		nDataSize += table.axis.m_nRows * table.nStepSize;
+		nHeldSize	+= nRows * table.nStepSize;
+		nDataSize	+= table.nStored * table.nStepSize;
 	}
 	// 同じ時刻を何度も書き直すファイルは、処理が終わらなくなるので扱わない
 	double	dWrite	= 0.0;
@@ -1826,6 +2017,23 @@ EHsImportResult HsReadMSEEDThreads(const char* pszUtf8Path, CHsTmdImage& image, 
 		return EHsImportResult::Corrupt;
 	}
 
+	// 欠測の1行------------------------------------------------------------------------------------
+	for (int64_t t = 0; t < aTable.GetSize(); ++t)
+	{
+		if (!aTable[t].abBlank.SetSize(aTable[t].nStepSize))
+		{
+			return EHsImportResult::NoMemory;
+		}
+	}
+	for (int64_t c = 0; c < scan.aCh.GetSize(); ++c)
+	{
+		const Channel&	ch	= scan.aCh[c];
+		if (ch.nCount > 0)
+		{
+			PutValue(aTable[ch.nGroup].abBlank.GetData() + ch.nOffset, ch.nType,
+				ch.nType == HS_TMD_TYPE_S32 ? static_cast<double>(MISSING_S32) : -static_cast<double>(FLT_MAX));
+		}
+	}
 	// 出力イメージの確保===========================================================================
 	const HSS_TMD_HEADER	header	= MakeHeader(axis, 0, 0, pszTimeZone);
 	if (!image.Create(header, nChannels))
@@ -1848,6 +2056,12 @@ EHsImportResult HsReadMSEEDThreads(const char* pszUtf8Path, CHsTmdImage& image, 
 		{
 			return EHsImportResult::NoMemory;
 		}
+		// 周波数が1つなら、グループの時間軸はヘッダーと同じ値(float)にする
+		bool	bOneRate	= true;
+		for (int64_t t = 0; t < aTable.GetSize(); ++t)
+		{
+			bOneRate = bOneRate && aTable[t].bCommon;
+		}
 		int64_t	nColumn	= 0;
 		for (int64_t t = 0; t < aTable.GetSize(); ++t)
 		{
@@ -1859,6 +2073,12 @@ EHsImportResult HsReadMSEEDThreads(const char* pszUtf8Path, CHsTmdImage& image, 
 			group.nRows			= table.axis.m_nRows;
 			group.dwColumns		= table.dwColumns;
 			group.dwStepSize	= static_cast<uint32_t>(table.nStepSize);
+			if (!table.abHeld.IsEmpty())
+			{
+				group.abHeld	= table.abHeld;
+				group.abBlank	= table.abBlank;
+			}
+			group.dSmpRate		= bOneRate ? static_cast<double>(header.fSmpRate) : group.dSmpRate;
 			anColumn[t]			= nColumn;
 			nColumn				+= table.dwColumns;
 		}
@@ -1889,22 +2109,8 @@ EHsImportResult HsReadMSEEDThreads(const char* pszUtf8Path, CHsTmdImage& image, 
 	{
 		Table&	table	= aTable[t];
 		table.pData	= pData;
-		pData		+= table.axis.m_nRows * table.nStepSize;
-		CHsByteArray	abBlank;
-		if (!abBlank.SetSize(table.nStepSize))
-		{
-			return EHsImportResult::NoMemory;
-		}
-		for (int64_t c = 0; c < scan.aCh.GetSize(); ++c)
-		{
-			const Channel&	ch	= scan.aCh[c];
-			if (ch.nCount > 0 && ch.nGroup == t)
-			{
-				PutValue(abBlank.GetData() + ch.nOffset, ch.nType,
-					ch.nType == HS_TMD_TYPE_S32 ? static_cast<double>(MISSING_S32) : -static_cast<double>(FLT_MAX));
-			}
-		}
-		FillBlank(table, abBlank.GetData(), nUse);
+		pData		+= table.nStored * table.nStepSize;
+		FillBlank(table, table.abBlank.GetData(), nUse);
 	}
 
 	// 2回目。チャンネルごとに復号して書く==========================================================

@@ -17,10 +17,14 @@
 #include <map>
 #include <sstream>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "core/HsAnalTable.h"
 #include "core/HsDecimate.h"
+#include "core/HsFilterList.h"
+#include "core/HsFilterSetting.h"
+#include "lib/HsMeas/HsFftBand.h"
 #include "lib/HsMeas/HsFilter.h"
 #include "lib/HsMeas/HsFormulaAnal.h"
 #include "lib/HsMeas/HsSaveText.h"
@@ -553,6 +557,37 @@ namespace
 	}
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	NaiveCalculus
+	// [機能]	微分と積分を素朴に計算する
+	// [引数]	data	: 対象のデータ
+	//			param	: フィルターの指定
+	//			k		: 出力の点の番号(開始位置から)
+	//			fOut	: 結果を受け取る
+	// [戻値]	true
+	// [備考]	データの先頭の微分は、次の点と同じ
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	bool NaiveCalculus(const CHsDataMF& data, const HsFilterParam& param, int64_t k, float& fOut)
+	{
+		double	d1	= 0.0;
+		double	d2	= 0.0;
+		if (param.eType == EHsFilterType::Differential)
+		{
+			const int64_t	nPos	= std::max<int64_t>(param.nStart + k, 1);
+			const bool		b1		= data.GetData(param.nChannel, nPos - 1, d1, false);
+			const bool		b2		= data.GetData(param.nChannel, nPos, d2, false);
+			fOut = b1 && b2 ? static_cast<float>((static_cast<double>(static_cast<float>(d2)) - static_cast<float>(d1)) * param.dValue1)
+				: data.GetChannel(param.nChannel).GetMinLimit();
+			return true;
+		}
+		for (int64_t i = param.nStart; i <= param.nStart + k; ++i)
+		{
+			d2 += data.GetData(param.nChannel, i, d1, false) ? static_cast<float>(d1) / param.dValue1 : 0.0;
+		}
+		fOut = static_cast<float>(d2);
+		return true;
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	// [関数]	SimulateWrite
 	// [機能]	フィルターの結果を書いた後のデータを、行を式で求めて作る
 	// [引数]	data	: フィルターの後のデータ
@@ -698,18 +733,20 @@ namespace
 			}
 			// 旧版と違う先頭と末尾の点の数---------------------------------------------------------
 			const bool		bSmooth	= param.eType == EHsFilterType::MovingAvg || param.eType == EHsFilterType::Median;
+			const bool		bDiff	= param.eType == EHsFilterType::Differential;
 			// 移動平均と中央値は、末尾の「点数 - 1」点が末尾の余白の影響を受ける
 			const int64_t	nSame	= bSmooth ? std::max<int64_t>(0, values.GetSize() - (param.nAvgCount - 1))
-				: values.GetSize();
+				: values.GetSize() - (bDiff ? 0 : 1);		// 旧版は、積分の末尾の点を計算しない
 			// 窓がデータの先頭より前にかかる点は、旧版と違う
-			const int64_t	nHead	= bSmooth ? std::clamp<int64_t>(param.nAvgCount / 2 - param.nStart, 0, values.GetSize()) : 0;
+			const int64_t	nHead	= bSmooth ? std::clamp<int64_t>(param.nAvgCount / 2 - param.nStart, 0, values.GetSize())
+				: bDiff ? 1 : 0;		// 旧版は、微分の先頭の点を計算しない
 			nHeadAll += static_cast<int>(nHead);
 			CHsDataMF		expect	= data;
 			// 書き戻しの順も再現する(無効な点は遅れ補正をした位置に書くので、他の点に重なることがある)
 			for (int64_t k = 0; (nHead > 0 || nSame < values.GetSize()) && k < values.GetSize(); ++k)
 			{
 				float	f	= values[k];
-				if ((k < nHead || k >= nSame) && NaiveSmooth(data, param, k, f))
+				if ((k < nHead || k >= nSame) && (bSmooth ? NaiveSmooth(data, param, k, f) : NaiveCalculus(data, param, k, f)))
 				{
 					nTail += k >= nSame;
 					const float	v	= values[k];
@@ -801,7 +838,7 @@ namespace
 		// 全体の集計-------------------------------------------------------------------------------
 		std::printf("filter: %d cases (%d frequency cases not compared, %d head points, %d tail points, %d moved rows), %d mismatches\n",
 			nCases, nFreq, nHeadAll, nTail, nMoved, nBad);
-		HS_CHECK(nCases == 153 && nBad == 0 && nHeadAll > 0 && nTail > 0 && nMoved == 6 && nPart > 0);
+		HS_CHECK(nCases == 153 && nBad == 0 && nHeadAll > 0 && nTail > 0 && nMoved == 5 && nPart > 0);
 	}
 
 	// 2次元頻度====================================================================================
@@ -811,12 +848,14 @@ namespace
 	// [引数]	golden	: 正解のフォルダー
 	//			sample	: サンプルデータのフォルダー
 	// [戻値]	なし
-	// [備考]	なし
+	// [備考]	旧版は、Xが上限と等しい点を次の行の先頭に数え、Yが上限と等しい点や最後の行の点は数えない。
+	//			その点を最後の区分に移してから比べる
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	void TestGoldenHist(const fs::path& golden, const fs::path& sample)
 	{
 		const std::vector<Fields>	cases	= Table(golden / "hist" / "hist_cases.tsv");
 		int	nBad	= 0;
+		int	nEdge	= 0;		// 旧版が隣の行に数えた点の数
 		for (const Fields& c : cases)
 		{
 			CHsDataMF	data;
@@ -853,13 +892,40 @@ namespace
 			// 正解の度数と比べる-------------------------------------------------------------------
 			const std::string	bin		= ReadAll(golden / "hist" / (c[0] + ".u32"));
 			bool				bSame	= bin.size() == static_cast<size_t>(result.GetRows()) * result.GetColumns() * 4;
+			std::vector<int64_t>	anMoved(static_cast<size_t>(result.GetRows()) * result.GetColumns(), 0);	// 旧版からの増減
+			for (int64_t i = nStart; i < nEnd; ++i)
+			{
+				double	dX	= 0.0;
+				double	dY	= 0.0;
+				if (data.GetData(axis[0].nChannel, i, dX, true) && data.GetData(axis[1].nChannel, i, dY, true)
+					&& (dX == axis[0].dTo || dY == axis[1].dTo))
+				{
+					// 旧版の番号。上限と等しい値は、区分の数と同じになる
+					const auto		Old		= [](double d, const HsHist2DAxis& a)
+					{
+						return d < a.dFrom ? 0 : d > a.dTo ? a.nBins - 1 : static_cast<int>((d - a.dFrom) / a.dTick);
+					};
+					const int		nCol	= Old(dX, axis[0]);
+					const int		nRow	= Old(dY, axis[1]);
+					const size_t	nOld	= static_cast<size_t>(nRow) * axis[0].nBins + nCol;
+					const size_t	nNew	= static_cast<size_t>(std::min(nRow, axis[1].nBins - 1)) * axis[0].nBins
+						+ std::min(nCol, axis[0].nBins - 1);
+					if (nOld != nNew)
+					{
+						if (nOld < anMoved.size())
+							--anMoved[nOld];
+						++anMoved[nNew];
+						++nEdge;
+					}
+				}
+			}
 			for (int y = 0; bSame && y < result.GetRows(); ++y)
 			{
 				for (int x = 0; bSame && x < result.GetColumns(); ++x)
 				{
 					uint32_t	g	= 0;
 					std::memcpy(&g, bin.data() + (static_cast<size_t>(y) * result.GetColumns() + x) * 4, 4);
-					bSame = g == result.GetCount(y, x);
+					bSame = g + anMoved[static_cast<size_t>(y) * result.GetColumns() + x] == result.GetCount(y, x);
 				}
 			}
 			if (!bSame)
@@ -868,8 +934,8 @@ namespace
 				++nBad;
 			}
 		}
-		std::printf("hist: %d cases, %d mismatches\n", static_cast<int>(cases.size()), nBad);
-		HS_CHECK(cases.size() == 12 && nBad == 0);
+		std::printf("hist: %d cases, %d points at the upper limit, %d mismatches\n", static_cast<int>(cases.size()), nEdge, nBad);
+		HS_CHECK(cases.size() == 12 && nBad == 0 && nEdge > 0);
 	}
 
 	// 設定ファイル=================================================================================
@@ -1041,6 +1107,22 @@ namespace
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	void TestEdge()
 	{
+		// フィルターの値の初期値。周波数に合うきりのよい値-----------------------------------------
+		const auto	Initial	= [](EHsFilterType eType, int nIndex, double dRateHz)
+		{
+			return HsDefaultFilterValue(eType, nIndex, dRateHz);
+		};
+		HS_CHECK(Initial(EHsFilterType::LowPass, 0, 100.0) == 10.0);
+		HS_CHECK(Initial(EHsFilterType::HighPass, 0, 100.0) == 1.0);
+		HS_CHECK(Initial(EHsFilterType::BandPass, 0, 40.0) == 2.0 && Initial(EHsFilterType::BandPass, 1, 40.0) == 0.2);
+		HS_CHECK(Initial(EHsFilterType::LowPass, 0, 1.0) == 0.1);
+		HS_CHECK(Initial(EHsFilterType::LowPass, 0, 1.0 / 60.0) == 0.001);
+		HS_CHECK(Initial(EHsFilterType::Differential, 0, 100.0) == 1.0 && Initial(EHsFilterType::Integral, 0, 100.0) == 1.0);
+		for (const double dRate : { 0.0, -1.0, std::nan("") })
+		{
+			HS_CHECK(Initial(EHsFilterType::LowPass, 0, dRate) == 1.0);
+		}
+
 		// 並列に走る他の試験と重ならないフォルダー
 		const fs::path	dir	= fs::temp_directory_path() / HsTestTempName(u8"hs_analysis");
 		fs::create_directories(dir);
@@ -1155,6 +1237,45 @@ namespace
 		{
 			HS_CHECK(HsCalcHist2D(data, bad, y, 0, 4, hist) == EHsAnalResult::BadArgument);
 		}
+		// 上限と等しい値も、上限を超える値も、最後の区分に数える
+		{
+			CHsDataMF	edge;
+			HS_CHECK(HsTestLoadU16(edge, dir, { a, b }, { 10, 2, 10, 7, 2, 10, 9, 9, 11, 2, 10, 10 }));
+			const uint32_t	WANT[6][4]	= { { 0, 1, 0, 0 }, { 0, 0, 0, 1 }, { 0, 0, 1, 0 }, { 0, 0, 0, 1 }, { 0, 1, 0, 0 }, { 0, 0, 0, 1 } };
+			for (int i = 0; i < 6; ++i)
+			{
+				HS_CHECK(HsCalcHist2D(edge, x, y, i, i + 1, hist) == EHsAnalResult::Ok);
+				for (int k = 0; k < 4; ++k)
+				{
+					HS_CHECK(hist.GetCount(k / 2, k % 2) == WANT[i][k]);
+				}
+			}
+		}
+		// 保存して読み直しても、区分の数と度数が変わらない。引用符の付いたTAGも同じ項目になる
+		{
+			CHsDataMF	quoted;
+			HS_CHECK(HsTestLoadU16(quoted, dir, { HsTestInfo("'A'"), HsTestInfo("A") }, { 1, 2, 3, 4, 5, 6, 7, 8 }));
+			for (int n = 1; n <= 300; ++n)
+			{
+				HsHist2DAxis	x1{ 0, 0.1, 7.3, 0, n };
+				HsHist2DAxis	y1{ 1, 0, 8, n / 7.0, 0 };
+				HsHist2DCalcTick(x1);
+				HsHist2DCalcBins(y1);
+				HsHist2DAxis	x2, y2;
+				HS_CHECK(HsHist2DSave(strTemp.c_str(), quoted, x1, y1) && HsHist2DLoad(strTemp.c_str(), quoted, x2, y2));
+				HS_CHECK(x2.nChannel == 0 && x2.dFrom == 0.1 && x2.dTo == 7.3 && x2.dTick == x1.dTick && x2.nBins == n);
+				HS_CHECK(y2.nChannel == 1 && y2.dTick == y1.dTick && y2.nBins == y1.nBins);
+				CHsHist2DResult	h1, h2;
+				HS_CHECK(HsCalcHist2D(quoted, x1, y1, 0, 4, h1) == EHsAnalResult::Ok
+					&& HsCalcHist2D(quoted, x2, y2, 0, 4, h2) == EHsAnalResult::Ok);
+				bool	bSame	= true;
+				for (int k = 0; k < x1.nBins * y1.nBins; ++k)
+				{
+					bSame = bSame && h1.GetCount(k / x1.nBins, k % x1.nBins) == h2.GetCount(k / x1.nBins, k % x1.nBins);
+				}
+				HS_CHECK(bSame);
+			}
+		}
 		x.nBins = INT32_MAX;
 		HS_CHECK(HsCalcHist2D(data, x, y, 0, 4, hist) == EHsAnalResult::NoMemory);
 		x = HsHist2DAxis{ 0, 0, 10, 0, 3 };				// 幅 0
@@ -1263,15 +1384,13 @@ namespace
 	// [関数]	Extend
 	// [機能]	周波数フィルターが FFT にかける並びを、式のとおりに素朴に作る
 	// [引数]	x	: 元の値
-	// [戻値]	点数の2倍以上の2のべきの長さの並び。後ろは、両端で折り返した値を混ぜたもの
+	// [戻値]	点数の2倍以上の、FFT の点数(HsFftSize)の長さの並び。後ろは、両端で折り返した値を混ぜたもの
 	// [備考]	なし
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	std::vector<double> Extend(const std::vector<double>& x)
 	{
 		const int	n		= static_cast<int>(x.size());
-		int			nFft	= 2;
-		while (nFft < n * 2)
-			nFft *= 2;
+		const int	nFft	= static_cast<int>(HsFftSize(n * 2));
 		// 元の値、逆順、元の値…と並べたもの
 		std::vector<double>	tile;
 		while (static_cast<int>(tile.size()) < nFft * 2)
@@ -1402,14 +1521,77 @@ namespace
 			const double				dStep	= 5.0 / nHalf;
 			HS_CHECK(HsTestLoadU16(part, dir, { HsTestInfo("N") },
 				std::vector<uint16_t>(noise.begin(), noise.begin() + nCount)));
-			for (const int k : { 1, nHalf / 3, nHalf - 1, nHalf, nHalf + 1 })
+			// 指定より低い区画と、指定以上の区画に分かれる。1区画より低い指定でも、平均値は残る
+			for (const int k : { 0, 1, nHalf / 3, nHalf - 1, nHalf, nHalf + 1 })
 			{
 				const double	f	= (k + 0.5) * dStep;
-				HS_CHECK(NearAll(Filter(part, F::LowPass, f), DftPass(ext, 0, k), 0.01));
-				HS_CHECK(NearAll(Filter(part, F::HighPass, f), DftPass(ext, k, nHalf + 1), 0.01));
+				HS_CHECK(NearAll(Filter(part, F::LowPass, f), DftPass(ext, 0, k + 1), 0.01));
+				HS_CHECK(NearAll(Filter(part, F::HighPass, f), DftPass(ext, k + 1, nHalf + 1), 0.01));
+			}
+			// 1区画より狭いバンドパスは、一番近い1つの区画
+			for (const auto& [k, dLow, dHigh] : { std::tuple<int, double, double>{ 1, 0.1, 0.2 }, { nHalf / 2, nHalf / 2 - 0.4, nHalf / 2 - 0.1 } })
+			{
+				if (k > 0)
+					HS_CHECK(NearAll(Filter(part, F::BandPass, dLow * dStep, dHigh * dStep), DftPass(ext, k, k + 1), 0.01));
 			}
 			HS_CHECK(NearAll(Filter(part, F::BandPass, (nHalf * 3 / 4 + 0.5) * dStep, (nHalf / 4 + 0.5) * dStep),
-				DftPass(ext, nHalf / 4, nHalf * 3 / 4), 0.01));
+				DftPass(ext, nHalf / 4 + 1, nHalf * 3 / 4 + 1), 0.01));
+		}
+
+		// FFT の点数、残す区画の選び方、スレッド数を変えて、素朴な DFT と比べる---------------------
+		for (int64_t n = 2; n < 5000; ++n)
+		{
+			const int64_t	nSize	= HsFftSize(n);
+			HS_CHECK(nSize >= n && nSize % 2 == 0 && nSize <= n * 2);
+		}
+		for (const int nMin : { 2, 3, 6, 34, 130, 500, 2100 })
+		{
+			const int			nSize	= static_cast<int>(HsFftSize(nMin));
+			std::vector<double>	in(nSize);
+			std::vector<float>	src(nSize);
+			for (int i = 0; i < nSize; ++i)
+			{
+				src[i]	= static_cast<float>((static_cast<int64_t>(i) * i * 37 + 11 * i) % 1009);
+				in[i]	= src[i];
+			}
+			for (const auto& [nFrom, nTo] : { std::pair<int, int>{ 0, 1 }, { 0, nSize / 2 }, { 1, nSize / 2 + 1 },
+				{ nSize / 2, nSize / 2 + 1 }, { nSize / 5, nSize / 5 + 3 }, { nSize / 3, nSize / 2 }, { 0, nSize }, { 3, 3 } })
+			{
+				std::vector<float>	one	= src;
+				std::vector<float>	two	= src;
+				HS_CHECK(HsFftBand(one.data(), nSize, nFrom, nTo, nullptr, 1) == EHsAnalResult::Ok
+					&& HsFftBand(two.data(), nSize, nFrom, nTo, nullptr, 3) == EHsAnalResult::Ok && one == two);
+				// 残す方と残さない方の少ない方を DFT で求める
+				const bool			bCut	= nTo - nFrom > nSize / 4;
+				std::vector<double>	want	= bCut ? in : DftPass(in, nFrom, nTo);
+				if (bCut)
+				{
+					const std::vector<double>	lo	= DftPass(in, 0, nFrom);
+					const std::vector<double>	hi	= DftPass(in, nTo, nSize / 2 + 1);
+					for (int i = 0; i < nSize; ++i)
+						want[i] -= lo[i] + hi[i];
+				}
+				HS_CHECK(NearAll(one, want, 0.01));
+			}
+		}
+		// 欠測の区間。直線の途中が抜けても、元の直線と同じ結果になる-------------------------------
+		{
+			std::vector<uint16_t>	full(200), lost(200);
+			for (int i = 0; i < 200; ++i)
+			{
+				full[i]	= static_cast<uint16_t>(1000 + i * 10);
+				lost[i]	= (i >= 50 && i < 60) || i == 100 || i < 3 || i >= 197 ? 65000 : full[i];
+			}
+			std::fill(full.begin(), full.begin() + 3, full[3]);
+			std::fill(full.begin() + 197, full.end(), full[196]);
+			HSS_TMD_DATAINFO	info	= HsTestInfo("L");
+			info.fMinLimit	= -1.0f;
+			info.fMaxLimit	= 60000.0f;
+			CHsDataMF	a;
+			CHsDataMF	b;
+			HS_CHECK(HsTestLoadU16(a, dir, { info }, full) && HsTestLoadU16(b, dir, { info }, lost));
+			const std::vector<float>	want	= Filter(a, F::LowPass, 1.0);
+			HS_CHECK(NearAll(Filter(b, F::LowPass, 1.0), std::vector<double>(want.begin(), want.end()), 0.01));
 		}
 
 		// 移動平均と中央値の先頭と末尾。データの外は含めない---------------------------------------
@@ -1420,6 +1602,16 @@ namespace
 		HS_CHECK(HsTestLoadU16(line, dir, { HsTestInfo("R") }, ramp));
 		const std::vector<float>	avg	= Filter(line, F::MovingAvg, 1.0, 1.0, 0, 5);
 		HS_CHECK(avg == (std::vector<float>{ 20, 25, 30, 40, 50, 60, 70, 80, 85, 90 }));
+		// 2点は、前の点との平均。旧版は何もしない
+		const std::vector<float>	two	= Filter(line, F::MovingAvg, 1.0, 1.0, 0, 2);
+		HS_CHECK(two == (std::vector<float>{ 10, 15, 25, 35, 45, 55, 65, 75, 85, 95 }));
+		{
+			HsFilterParam	param;
+			CHsDataMF		work	= line;
+			param.eType		= F::Median;
+			param.nAvgCount	= 2;
+			HS_CHECK(HsApplyFilter(work, param, "T") == EHsAnalResult::BadArgument && work.GetChannels() == 1);
+		}
 		const std::vector<float>	med	= Filter(line, F::Median, 1.0, 1.0, 0, 4);
 		HS_CHECK(med.size() == 10 && med[0] == 20 && med[1] == 20 && med[2] == 30 && med[7] == 80 && med[8] == 90 && med[9] == 90);
 		// 開始位置より前のデータは使う。足りない分だけを除く
@@ -1698,6 +1890,137 @@ namespace
 	{
 		return a.GetRawSize() == b.GetRawSize()
 			&& std::memcmp(a.GetRawData(), b.GetRawData(), static_cast<size_t>(a.GetRawSize())) == 0;
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	TestFilterList
+	// [機能]	フィルター設定の読み書きと、順番の実行を確かめる
+	// [引数]	なし
+	// [戻値]	なし
+	// [備考]	なし
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	void TestFilterList()
+	{
+		const fs::path	dir		= fs::temp_directory_path() / HsTestTempName(u8"HS試験_flc_");
+		fs::create_directories(dir);
+		const std::string	strFile	= ToUtf8(dir / u8"条件.flc");
+		using F = EHsFilterType;
+		// 全部の種類の読み書き---------------------------------------------------------------------
+		CHsFilterCondArray	aCond;
+		for (int i = 0; i < HS_FILTER_TYPES; ++i)
+		{
+			HsFilterCond	cond;
+			cond.eType		= static_cast<F>(i);
+			cond.strSource	= "温度;1 =[a]";
+			cond.strTag		= i == 0 ? "T_MA" : "結果_FLT";
+			cond.nAvgCount	= 7;
+			cond.dValue1	= 1.0 / 3.0;
+			cond.dValue2	= 0.1;
+			aCond.Add(cond);
+		}
+		HS_CHECK(HsSaveFilterList(strFile.c_str(), aCond));
+		CHsFilterCondArray	got;
+		HS_CHECK(HsLoadFilterList(strFile.c_str(), got) && got.GetSize() == HS_FILTER_TYPES);
+		for (int i = 0; i < got.GetSize(); ++i)
+		{
+			const bool	bSmooth	= i < 2;
+			HS_CHECK(got[i].eType == aCond[i].eType && got[i].strSource == aCond[i].strSource && got[i].strTag == aCond[i].strTag);
+			HS_CHECK(bSmooth ? got[i].nAvgCount == 7 : got[i].dValue1 == 1.0 / 3.0);
+			HS_CHECK(got[i].eType != F::BandPass || got[i].dValue2 == 0.1);
+		}
+		HS_CHECK(HsFilterCondText(got[0]) == "温度;1 =[a] → T_MA : 移動平均 7点");
+		// 両端に引用符や空白のあるタグ
+		for (const char* psz : { "'A'", "\"A\"", " A ", "'", "''" })
+		{
+			CHsFilterCondArray	aTag, aBack;
+			HsFilterCond		cond;
+			cond.strSource	= psz;
+			cond.strTag		= psz;
+			aTag.Add(cond);
+			HS_CHECK(HsSaveFilterList(strFile.c_str(), aTag) && HsLoadFilterList(strFile.c_str(), aBack));
+			HS_CHECK(aBack.GetSize() == 1 && aBack[0].strSource == psz && aBack[0].strTag == psz);
+		}
+		// 条件の数の上限。超えたら、保存も読込もしない
+		{
+			CHsFilterCondArray	aMany, aBack;
+			CHsString			strReason;
+			for (int i = 1; i <= HS_FILTER_CONDS_MAX + 1; ++i)
+			{
+				HsFilterCond	cond;
+				cond.strSource = "A";
+				cond.strTag.Format("OUT%d", i);
+				aMany.Add(cond);
+				if (i < HS_FILTER_CONDS_MAX - 1)
+				{
+					continue;
+				}
+				const bool	bOk	= i <= HS_FILTER_CONDS_MAX;
+				HS_CHECK(HsSaveFilterList(strFile.c_str(), aMany) == bOk);
+				if (!bOk)			// 前の版が書いた、多すぎるファイル
+				{
+					CHsProfile	prf;
+					HS_CHECK(prf.Load(strFile.c_str()));
+					prf.SetSN("Filter", "Type", i, "MovingAverage");
+					prf.SetSN("Filter", "Source", i, "A");
+					prf.SetSN("Filter", "Tag", i, "X");
+					prf.SetSN("Filter", "Count", i, 5);
+					HS_CHECK(prf.Save());
+				}
+				HS_CHECK(HsLoadFilterList(strFile.c_str(), aBack, &strReason) == bOk && strReason.IsEmpty() == bOk);
+				const int	nWant	= std::min(i, HS_FILTER_CONDS_MAX);
+				HS_CHECK(aBack.GetSize() == nWant && aBack[nWant - 1].strTag == aMany[nWant - 1].strTag);
+			}
+		}
+		// 使えないファイル。前の条件は残る---------------------------------------------------------
+		const std::string	strHead	= "[Main]\nVersion=1\n[Filter1]\nSource=A\nTag=B\n";
+		for (const std::string& str : { std::string(), std::string("[Main]\nVersion=1\n"), std::string("[Filter1]\nType=LowPass\nSource=A\nTag=B\nValue1=1\n"),
+			strHead + "Type=Other\nValue1=1\n", strHead + "Type=LowPass\n", strHead + "Type=LowPass\nValue1=-1\n",
+			strHead + "Type=LowPass\nValue1=nan\n", strHead + "Type=LowPass\nValue1=1x\n", strHead + "Type=BandPass\nValue1=1\n",
+			strHead + "Type=Median\nCount=2\n", std::string("[Main]\nVersion=1\n[Filter1]\nType=Median\nCount=3\nTag=B\n") })
+		{
+			WriteText(strFile, str.c_str());
+			HS_CHECK(!HsLoadFilterList(strFile.c_str(), got) && got.GetSize() == HS_FILTER_TYPES);
+		}
+		HS_CHECK(!HsLoadFilterList(ToUtf8(dir / "none.flc").c_str(), got));
+		// 順番に実行する。前の結果を後の条件で使い、かけられない条件は飛ばす-----------------------
+		std::vector<uint16_t>	raw(100);
+		for (int i = 0; i < 100; ++i)
+			raw[i] = static_cast<uint16_t>(i * i);
+		CHsDataMF	data;
+		HS_CHECK(HsTestLoadU16(data, dir, { HsTestInfo("A") }, raw));
+		const auto	Cond	= [](F eType, const char* pszSource, const char* pszTag)
+		{
+			HsFilterCond	cond;
+			cond.eType		= eType;
+			cond.strSource	= pszSource;
+			cond.strTag		= pszTag;
+			return cond;
+		};
+		CHsFilterCondArray	aRun;
+		aRun.Add(Cond(F::Median, "A", "A_M"));
+		aRun.Add(Cond(F::MovingAvg, "NONE", "N"));
+		aRun.Add(Cond(F::Differential, "A", "0123456789012345678901234567890X"));
+		aRun.Add(Cond(F::MovingAvg, "A_M", "A_MM"));
+		CHsDataMF	want	= data;
+		HsFilterParam	param;
+		param.eType		= F::Median;
+		param.nAvgCount	= 5;
+		HS_CHECK(HsApplyFilter(want, param, "A_M") == EHsAnalResult::Ok);
+		param.eType		= F::MovingAvg;
+		param.nChannel	= 1;
+		HS_CHECK(HsApplyFilter(want, param, "A_MM") == EHsAnalResult::Ok);
+		CHsDataMF	work	= data;
+		int			nDone	= 0;
+		CHsString	strError;
+		HS_CHECK(HsRunFilterList(work, aRun, nullptr, nDone, strError) == EHsAnalResult::BadArgument && nDone == 2);
+		HS_CHECK(strError.Find("NONE") >= 0 && strError.Find("31byte") >= 0 && strError.Find("A_MM") < 0);
+		HS_CHECK(work.GetChannels() == 3 && SameData(work, want));
+		// もう一度かけると上書きする。中止すると止まる
+		HS_CHECK(HsRunFilterList(work, aRun, nullptr, nDone, strError) == EHsAnalResult::BadArgument && SameData(work, want));
+		CancelAt	cancel(0);
+		HS_CHECK(HsRunFilterList(work, aRun, &cancel, nDone, strError) == EHsAnalResult::Canceled && nDone == 0);
+		std::error_code	ec;
+		fs::remove_all(dir, ec);
 	}
 
 	constexpr int	THREADS[]	= { 1, 2, 3, 8, 16 };	// 試すスレッド数
@@ -2074,6 +2397,7 @@ int main()
 	// 正解がなくても動く試験-----------------------------------------------------------------------
 	TestEdge();
 	TestFilterFixed(sample);
+	TestFilterList();
 	TestConfigFiles(sample);
 	TestDelayTail(sample);
 	TestParallel();

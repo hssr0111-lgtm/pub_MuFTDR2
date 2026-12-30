@@ -31,6 +31,7 @@ namespace
 		"Recent Multi Auto Read Line Condition File List",
 		"Recent Auto Read Line Value Condition File List",
 		"Recent Extended Graph Condition File List",
+		"Recent Filter Condition File List",
 	};
 	constexpr char	SEC_SETTINGS[]		= "Settings";
 	constexpr char	KEY_SAVE_WINDOW[]	= "Save Window Size";
@@ -43,9 +44,13 @@ namespace
 	constexpr char	SEC_PATH[]			= "Path";
 	constexpr char	KEY_LAST_LOAD[]		= "Last Load";
 	constexpr char	KEY_LAST_SAVE[]		= "Last Save";
-	constexpr char	KEY_SAVE_FILTER[]	= "Last Save Filter Index";
+	constexpr char	KEY_SAVE_FILTER[]	= "Last Save Format";	// 旧版の "Last Save Filter Index" とは番号の意味が違う
 	constexpr char	KEY_PICKUP_SAVE[]	= "Pickup Data Save";
 	constexpr char	SEC_RESULT[]		= "Result View";
+	constexpr char	SEC_FILTER[]		= "Filter List";
+	constexpr char	KEY_FILTER_FILE[]	= "File";
+	constexpr char	KEY_FILTER_AUTO[]	= "Run On OK";
+	constexpr char	KEY_FILTER_LOAD[]	= "Run On Load";
 	constexpr char	KEY_HORIZONTAL[]	= "Show Horizontally";
 	constexpr char	SEC_FONT[]			= "Graph Font Size";
 	constexpr char	KEY_DISPLAY[]		= "Display";
@@ -155,6 +160,9 @@ void CAppSettings::Load()
 	m_nSaveFilter	= profile.GetInt(SEC_PATH, KEY_SAVE_FILTER, m_nSaveFilter);
 	m_strPickupSave	= Read(profile, SEC_PATH, KEY_PICKUP_SAVE);
 	profile.GetB(SEC_RESULT, KEY_HORIZONTAL, m_bHorizontal);
+	m_strFilterFile	= Read(profile, SEC_FILTER, KEY_FILTER_FILE);
+	profile.GetB(SEC_FILTER, KEY_FILTER_AUTO, m_bFilterAuto);
+	profile.GetB(SEC_FILTER, KEY_FILTER_LOAD, m_bFilterLoad);
 	// 文字の大きさ=================================================================================
 	// 文字の大きさを1つ読む
 	const auto	ReadSize	= [&profile](const char* pszKey, int& nValue)
@@ -279,6 +287,9 @@ bool CAppSettings::Save() const
 	profile.Set(SEC_PATH, KEY_SAVE_FILTER, m_nSaveFilter);
 	// 表示の向き、文字の大きさ、データ選択---------------------------------------------------------
 	profile.SetB(SEC_RESULT, KEY_HORIZONTAL, m_bHorizontal);
+	Write(SEC_FILTER, KEY_FILTER_FILE, m_strFilterFile);
+	profile.SetB(SEC_FILTER, KEY_FILTER_AUTO, m_bFilterAuto);
+	profile.SetB(SEC_FILTER, KEY_FILTER_LOAD, m_bFilterLoad);
 	profile.Set(SEC_FONT, KEY_DISPLAY, m_nFontSize);
 	profile.Set(SEC_FONT, KEY_PRINT, m_nPrintFontSize);
 	profile.Set(SEC_FONT, KEY_CLIPBOARD, m_nClipFontSize);
@@ -398,6 +409,24 @@ bool CAppSettings::GetWindowPos(wxRect& rect, bool& bMaximized) const
 	rect		= wxRect(x, y, w, h);
 	bMaximized	= nFlag == 1;
 	return true;
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CAppSettings::GetFilterListPath
+// [機能]	フィルターの条件を残すファイルのパスを返す
+// [引数]	なし
+// [戻値]	INIと同じ場所の「INIの名前_filter.flc」。INIを使わなければ空
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+wxString CAppSettings::GetFilterListPath() const
+{
+	if (m_strIni.empty())
+	{
+		return wxString();
+	}
+	wxFileName	name(m_strIni);
+	name.SetFullName(name.GetName() + "_filter.flc");
+	return name.GetFullPath();
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++

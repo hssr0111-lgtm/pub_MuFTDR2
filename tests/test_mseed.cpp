@@ -32,6 +32,10 @@ namespace
 
 	fs::path	g_dir;			// 作業用のフォルダー
 	std::string	g_strCfg;		// cfg を置くフォルダー(データとは別)
+	bool		g_bSparse	= true;		// false:欠測の塊を省かずに読む(比べる相手)
+
+	// この行数を超える疎なデータは、試験の中で引き伸ばさない(壊したファイルは、時間軸が何年にもなる)
+	constexpr int64_t	FLAT_ROWS_MAX	= 20'000'000;
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	// [関数]	ToUtf8
@@ -155,7 +159,8 @@ namespace
 		Write(path, file);
 		CHsTmdImage	image;
 		Loaded		out;
-		out.eResult = HsReadMSEEDThreads(ToUtf8(path).c_str(), image, pProgress, g_strCfg.c_str(), nThreads, pszZone);
+		out.eResult = HsReadMSEEDThreads(ToUtf8(path).c_str(), image, pProgress, g_strCfg.c_str(), nThreads, pszZone,
+			g_bSparse);
 		if (out.eResult != EHsImportResult::Ok)
 		{
 			return out;
@@ -174,6 +179,11 @@ namespace
 		{
 			HS_CHECK(grouped.LoadImage(image.GetData(), image.GetSize(), "a") == EHsLoadResult::Ok);
 			HS_CHECK(grouped.IsGrouped() && grouped.GetCompressType() == HS_TMD_COMPRESS_NONE);
+			if (grouped.IsSparse() && grouped.GetAbsSteps() > FLAT_ROWS_MAX)
+			{
+				out.nGroups	= grouped.GetGroupCount();
+				return out;
+			}
 			HS_CHECK(flat.AssignExpanded(grouped) == EHsLoadResult::Ok);
 			if (flat.GetRawData() == nullptr)
 			{
@@ -755,7 +765,7 @@ namespace
 		data = With("Freq=0\n");
 		HS_CHECK(data.header.fSmpRate == 100.0f && data.header.dwStepNum == 100 && data.aCh.size() == 4);
 
-		// 大きさの上限。100秒の間隔で、100Hz の約1万点は 1MB に収まり、1万秒は収まらない-----------
+		// 大きさの上限。実際に持つ大きさと比べる。欠測の塊を省かなければ、1万秒の間隔の 100Hz は 1MB に収まらない
 		HsMseedBytes	wide;
 		spec			= HsMseedSpec();
 		spec.nTimeUs	= BASE_US;
@@ -763,9 +773,12 @@ namespace
 		spec.nTimeUs	+= 10000LL * 1000000;
 		HsMseedStream(wide, spec, Ramp(0, 10));
 		SetCfg("[SETTING]\nMaxSizeMB=1\n");
+		HS_CHECK(Load(wide).eResult == EHsImportResult::Ok);
+		g_bSparse = false;
 		HS_CHECK(Load(wide).eResult == EHsImportResult::Corrupt);
 		SetCfg("[SETTING]\nMaxSizeMB=4\n");
 		HS_CHECK(Load(wide).eResult == EHsImportResult::Ok);
+		g_bSparse = true;
 
 		// チャンネルの定義。先に一致したもの。傾きが負でも欠測は無効-------------------------------
 		SetCfg("; 定義\n[CHANNEL]\nII.*.00.BH?\t単位A\t0.5\t10\t3\nII.*\tm/s\t-2\t0\t1\nCI.*\tx\t0\t0\t0\n");
@@ -1200,12 +1213,24 @@ namespace
 			}
 			HS_CHECK(bSame);
 		}
-		// 連結、空の行、周波数の変換は、引き伸ばした結果と同じ------------------------------------
+		// 連結はグループのまま行う。空きが低い周波数の間隔の倍数なら、境目の1点の間隔を除いて、引き伸ばした結果と同じ
 		CHsDataMF	a	= data;
 		CHsDataMF	b	= flat;
 		HS_CHECK(CHsDataEdit::CheckAppend(a, data).nDiff == 0);
-		HS_CHECK(CHsDataEdit::Append(a, data, 3) == EHsEditResult::Ok && CHsDataEdit::Append(b, flat, 3) == EHsEditResult::Ok);
-		HS_CHECK(!a.IsGrouped() && SameValues(a, b));
+		HS_CHECK(CHsDataEdit::Append(a, data, 100) == EHsEditResult::Ok && CHsDataEdit::Append(b, flat, 100) == EHsEditResult::Ok);
+		HS_CHECK(a.IsGrouped() && a.GetAbsSteps() == b.GetAbsSteps() && a.GetAbsSteps() == data.GetAbsSteps() * 2 + 100);
+		bool	bSame	= true;
+		for (int c = 0; c < a.GetChannels(); ++c)
+		{
+			for (int64_t i = 0; i < a.GetAbsSteps(); ++i)
+			{
+				const bool	bEdge	= (i >= data.GetAbsSteps() && i < data.GetAbsSteps() + 5)
+					|| (i >= data.GetAbsSteps() + 95 && i < data.GetAbsSteps() + 105);
+				bSame = bSame && ((bEdge && !a.IsCommonAxisChannel(c)) || a.GetData(c, i, false) == b.GetData(c, i, false));
+			}
+		}
+		HS_CHECK(bSame);
+		// 周波数の変換は、引き伸ばした結果と同じ---------------------------------------------------
 		a = data;
 		b = flat;
 		HS_CHECK(CHsDataEdit::ChangeFreq(a, 50.0f) == EHsEditResult::Ok && CHsDataEdit::ChangeFreq(b, 50.0f) == EHsEditResult::Ok);
@@ -1295,7 +1320,8 @@ namespace
 		const size_t	nColumn	= nTop + 64 + 3 * 64;	// 列の表
 		Bad(nTop, 'X');										// 識別の文字
 		Bad(nTop + 4, uint16_t{ 0 });						// 版
-		Bad(nTop + 4, uint16_t{ 2 }, EHsLoadResult::Unsupported);
+		Bad(nTop + 4, uint16_t{ 2 });						// 版2はファイル(MK3)だけ
+		Bad(nTop + 4, uint16_t{ 3 }, EHsLoadResult::Unsupported);
 		Bad(nTop + 6, uint16_t{ 63 });						// 構造体の大きさ
 		for (const uint32_t n : { 0u, 1u, 2u, 4u, 65535u, 0xFFFFFFFFu })
 		{
@@ -1421,6 +1447,176 @@ namespace
 	}
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	SameData
+	// [機能]	2つのデータの全チャンネル・全位置の値が同じかを調べる
+	// [引数]	a, b	: データ
+	// [戻値]	true:同じ
+	// [備考]	遅れの補正のあり、なしを含む
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	bool SameData(const CHsDataMF& a, const CHsDataMF& b)
+	{
+		if (a.GetChannels() != b.GetChannels() || a.GetAbsSteps() != b.GetAbsSteps() || a.GetSteps() != b.GetSteps()
+			|| a.GetRate() != b.GetRate() || a.GetRateType() != b.GetRateType())
+		{
+			return false;
+		}
+		constexpr int64_t	BLOCK	= 1 << 16;
+		std::vector<double>	va(BLOCK);
+		std::vector<double>	vb(BLOCK);
+		for (int ch = 0; ch < a.GetChannels(); ++ch)
+		{
+			for (const bool bCorrect : { false, true })
+			{
+				for (int64_t nTop = 0; nTop < a.GetAbsSteps(); nTop += BLOCK)
+				{
+					const int64_t	nCount	= std::min(BLOCK, a.GetAbsSteps() - nTop);
+					a.ReadValues(ch, nTop, nCount, va.data(), bCorrect);
+					b.ReadValues(ch, nTop, nCount, vb.data(), bCorrect);
+					if (std::memcmp(va.data(), vb.data(), static_cast<size_t>(nCount) * sizeof(double)) != 0)
+					{
+						return false;
+					}
+				}
+			}
+		}
+		return true;
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	CheckSparse
+	// [機能]	欠測の塊を省いて読んだ結果が、省かずに読んだ結果と同じになることを調べる
+	// [引数]	file	: ファイルの内容
+	//			bSparse	: true:塊を省くはず、false:今と同じイメージになるはず
+	//			nGroups	: 省くときのグループの数。0 は調べない
+	// [戻値]	なし
+	// [備考]	スレッド数を変えても同じイメージになることも調べる
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	void CheckSparse(const HsMseedBytes& file, bool bSparse, int nGroups = 0)
+	{
+		g_bSparse = false;
+		const Loaded	dense	= Load(file, 1);
+		g_bSparse = true;
+		const Loaded	one		= Load(file, 1);
+		HS_CHECK(dense.eResult == EHsImportResult::Ok && one.eResult == EHsImportResult::Ok);
+		if (dense.eResult != EHsImportResult::Ok || one.eResult != EHsImportResult::Ok)
+		{
+			return;
+		}
+		for (const int nThreads : { 2, 8 })
+		{
+			HS_CHECK(Load(file, nThreads).abImage == one.abImage);
+		}
+		const CHsDataMF	a	= ToData(dense);
+		const CHsDataMF	b	= ToData(one);
+		HS_CHECK(!a.IsSparse() && b.IsSparse() == bSparse);
+		if (!bSparse)
+		{
+			HS_CHECK(one.abImage == dense.abImage);
+			return;
+		}
+		HS_CHECK(b.GetRawSize() < a.GetRawSize() && b.GetDenseSize() >= a.GetRawSize());
+		HS_CHECK(nGroups == 0 || b.GetGroupCount() == nGroups);
+		// チャンネル情報とヘッダーは同じ。違うのはデータ部の形式だけ
+		HS_CHECK(one.aCh.size() == dense.aCh.size()
+			&& std::memcmp(one.aCh.data(), dense.aCh.data(), one.aCh.size() * sizeof(HSS_TMD_DATAINFO)) == 0);
+		HSS_TMD_HEADER	header	= dense.header;
+		header.nType	= one.header.nType;
+		HS_CHECK(std::memcmp(&header, &one.header, sizeof(header)) == 0);
+		HS_CHECK(SameData(a, b));
+		CHsDataMF	c	= b;
+		HS_CHECK(c.MakeDense() == EHsLoadResult::Ok && !c.IsSparse() && SameData(a, c));
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	TestSparse
+	// [機能]	長い欠測のあるファイルと、欠測の塊を省く条件を調べる
+	// [引数]	なし
+	// [戻値]	なし
+	// [備考]	時刻は BASE_US からのマイクロ秒。100Hz の1塊(4096行)は 40.96秒
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	void TestSparse()
+	{
+		constexpr int64_t	HOUR	= 3600LL * 1000000;
+		constexpr int64_t	CHUNK	= 40'960'000;		// 100Hz の1塊の時間 [us]
+		// 周波数が1つ。全部のチャンネルが同じ欠測と、違う欠測
+		{
+			HsMseedBytes	same;
+			HsMseedBytes	each;
+			for (int c = 0; c < 3; ++c)
+			{
+				const std::string	name	= "C" + std::to_string(c);
+				Add(same, name, 100, 0, Ramp(c, 1000));
+				Add(same, name, 100, 2 * HOUR + 1'230'000, Ramp(c + 7, 5000));
+				Add(each, name, 100, 0, Ramp(c, 1000));
+				Add(each, name, 100, (c + 1) * HOUR, Ramp(c + 7, 5000));
+				Add(each, name, 100, 4 * HOUR, Ramp(c, 10));
+			}
+			CheckSparse(same, true, 1);
+			CheckSparse(each, true, 3);
+		}
+		// 塊の途中で始まり終わるレコードと、重なり(後のレコードの値になる)
+		{
+			HsMseedBytes	file;
+			Add(file, "A", 100, CHUNK - 500'000, Ramp(0, 100));
+			Add(file, "A", 100, 3 * CHUNK - 10'000, Ramp(1000, 4098));
+			Add(file, "A", 100, 100 * CHUNK - 3'000'000, Ramp(5000, 700));
+			Add(file, "A", 100, 100 * CHUNK - 2'000'000, Ramp(9000, 700));		// 重なり
+			Add(file, "A", 100, 3 * CHUNK + 500'000, Ramp(2000, 50));			// 前に書いた所へ戻る
+			Add(file, "B", 100, 0, Ramp(0, 10));
+			Add(file, "B", 100, 100 * CHUNK + 50'000'000, Ramp(3, 10));
+			CheckSparse(file, true, 2);
+		}
+		// 周波数が複数。位相の違いと、低い周波数だけの欠測
+		{
+			HsMseedBytes	file;
+			Add(file, "HHZ", 100, 0, Ramp(0, 3000));
+			Add(file, "HHZ", 100, 3 * HOUR, Ramp(0, 3000));
+			Add(file, "BHZ", 40, 3'000, Ramp(0, 800));
+			Add(file, "BHZ", 40, HOUR + 3'000, Ramp(5, 800));
+			Add(file, "BHN", 40, 3'000, Ramp(9, 800));
+			Add(file, "BHN", 40, HOUR + 3'000, Ramp(2, 800));
+			Add(file, "LHZ", 1, 500'000, Ramp(0, 20));
+			Add(file, "LHZ", 1, 3 * HOUR, Ramp(0, 20));
+			Add(file, "FUL", 100, 0, Ramp(0, 10));
+			for (int i = 0; i < 1100; ++i)
+			{
+				Add(file, "FUL", 100, i * 10'000'000LL, Ramp(i, 1000));		// 欠測なし
+			}
+			CheckSparse(file, true);
+		}
+		// 減る大きさが 1MB ちょうどと、1塊足りないもの
+		for (const int nChunks : { 66, 65 })
+		{
+			HsMseedBytes	file;
+			Add(file, "A", 100, 0, Ramp(0, 10));
+			Add(file, "A", 100, nChunks * CHUNK, Ramp(0, 10));
+			CheckSparse(file, nChunks == 66);
+		}
+		// 減る大きさが 10% ちょうどと、1塊足りないもの。1000塊の中の 101塊か 100塊の欠測
+		for (const int nGap : { 101, 100 })
+		{
+			HsMseedBytes	file;
+			Add(file, "A", 100, 0, Ramp(0, 500 * 4096));
+			Add(file, "A", 100, (500 + nGap) * CHUNK, Ramp(7, (500 - nGap) * 4096));
+			CheckSparse(file, nGap == 101);
+		}
+		// 復号できないレコードがあっても同じ
+		{
+			HsMseedBytes	file;
+			HsMseedSpec		spec;
+			spec.nTimeUs	= BASE_US;
+			spec.strCha		= "BAD";
+			spec.nEncoding	= 11;
+			HsMseedStream(file, spec, Ramp(0, 3000));
+			const size_t	nBad	= 512 + 128 + 64;		// 2つ目のレコードのフレーム
+			file[nBad] ^= 0xff;
+			spec.nTimeUs	= BASE_US + 2 * HOUR;
+			HsMseedStream(file, spec, Ramp(0, 3000));
+			CheckSparse(file, true, 1);
+		}
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	// [関数]	TestDamage
 	// [機能]	1byte の書換えと切り詰めをしたファイルを読んで、異常終了しないことを確かめる
 	// [引数]	nRandom	: 書換えの回数
@@ -1509,6 +1705,7 @@ int main(int argc, char** argv)
 	TestGroupUse();
 	TestGroupImage();
 	TestThreads();
+	TestSparse();
 	TestDamage(argc > 1 ? std::atoi(argv[1]) : 600);
 	fs::remove_all(g_dir, ec);
 	std::printf("%d checks, %d failed\n", g_nHsTestCount, g_nHsTestFail);

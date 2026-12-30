@@ -400,24 +400,25 @@ namespace
 		s_ui.Clear();
 		const wxString	strPart	= ToWx(NewDir() / "part");
 		s_ui.strSavePath	= strPart;
-		s_ui.nChoose		= 1;
+		s_ui.nChoose		= 2;
 		HS_CHECK(frame.SaveAs());
 		HS_CHECK(s_ui.astrConfirm.empty());
 		HS_CHECK(ToWx(doc.GetPath()) == strPart + ".tmd");
 		HS_CHECK(frame.GetTitle() == "part.tmd - MuFTDR2");
 		HS_CHECK(doc.GetData().GetCompressType() == HS_TMD_COMPRESS_NIFSQ8);
-		HS_CHECK(frame.GetSettings().m_nSaveFilter == 2);
+		HS_CHECK(frame.GetSettings().m_nSaveFilter == 3);
 		HS_CHECK(frame.GetSettings().GetHistory(HISTORY_DATA)[0] == strPart + ".tmd");
 		CHsDataMF	part;
 		HS_CHECK(Load(part, strPart + ".tmd") && part.GetAbsSteps() == 100 && part.GetCompressType() == HS_TMD_COMPRESS_NIFSQ8);
 		// INI に書いた値を読み直す
 		CAppSettings	settings(ToWx(s_dir / "test.ini"));
-		HS_CHECK(settings.m_nSaveFilter == 2 && !settings.m_strLastSave.empty());
+		HS_CHECK(settings.m_nSaveFilter == 3 && !settings.m_strLastSave.empty());
 
-		// 高速圧縮。番号は INI に残り、「保存」でも方式と文字コードを保つ---------------------------
-		for (const int nChoose : { 4, 5 })
+		// BLOSC2 と無圧縮。番号は INI に残り、「保存」でも方式と文字コードを保つ---------------------
+		for (const int nChoose : { 0, 1 })
 		{
-			const EHsTmdMagic	eMagic	= nChoose == 4 ? EHsTmdMagic::Mk1 : EHsTmdMagic::Mk2;
+			const EHsTmdMagic	eMagic		= nChoose == 0 ? EHsTmdMagic::Mk3 : EHsTmdMagic::Mk1;
+			const int32_t		nCompress	= nChoose == 0 ? HS_TMD_COMPRESS_BLOSC2 : HS_TMD_COMPRESS_NONE;
 			const wxString		strFast	= ToWx(NewDir() / "fast.tmd");
 			HS_CHECK(frame.OpenFile(strFile));
 			s_ui.Clear();
@@ -429,7 +430,7 @@ namespace
 			HS_CHECK(frame.OpenFile(strFast) && Edit(frame, INFO_FILE, 10, 1, "again"));
 			HS_CHECK(frame.Save() && s_ui.astrMessage.empty());
 			CHsDataMF	fast;
-			HS_CHECK(Load(fast, strFast) && fast.GetCompressType() == HS_TMD_COMPRESS_BLOSC2 && fast.GetMagicType() == eMagic);
+			HS_CHECK(Load(fast, strFast) && fast.GetCompressType() == nCompress && fast.GetMagicType() == eMagic);
 			HS_CHECK(fast.GetRawSize() == doc.GetData().GetRawSize()
 				&& std::memcmp(fast.GetRawData(), doc.GetData().GetRawData(), static_cast<size_t>(fast.GetRawSize())) == 0);
 		}
@@ -484,13 +485,13 @@ namespace
 		HS_CHECK(!frame.Save() && s_ui.astrConfirm.size() == 1 && s_ui.astrConfirm[0].Contains(J("途中で切れている")));
 		HS_CHECK(Bytes(strCut) == cut);
 
-		// 拡張子が tmd でなければ、圧縮を選んだ「名前を付けて保存」になる--------------------------
+		// 拡張子が tmd でなければ、BLOSC2 を選んだ「名前を付けて保存」になる------------------------
 		const wxString	strDat	= ToWx(NewDir() / "a.dat");
 		fs::copy_file(ToPath(strRo), ToPath(strDat));
 		HS_CHECK(frame.OpenFile(strDat));
 		s_ui.Clear();
 		s_ui.strSavePath.clear();
-		HS_CHECK(!frame.Save() && s_ui.nAskFile == 1 && s_ui.nAskFilter == 1);
+		HS_CHECK(!frame.Save() && s_ui.nAskFile == 1 && s_ui.nAskFilter == 0);
 	}
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -518,18 +519,18 @@ namespace
 		s_ui.Clear();
 		const wxString	strUtf	= ToWx(NewDir() / "u.tmd");
 		s_ui.strSavePath	= strUtf;
-		s_ui.nChoose		= 2;
+		s_ui.nChoose		= 0;
 		HS_CHECK(frame.SaveAs() && s_ui.astrConfirm.empty() && !doc.IsModified());
-		HS_CHECK(frame.GetSettings().m_nSaveFilter == 3);
+		HS_CHECK(frame.GetSettings().m_nSaveFilter == 1);
 		HS_CHECK(frame.OpenFile(strUtf));
-		HS_CHECK(doc.GetData().GetMagicType() == EHsTmdMagic::Mk2);
+		HS_CHECK(doc.GetData().GetMagicType() == EHsTmdMagic::Mk3);
 		HS_CHECK(Cell(frame, INFO_FILE, 9, 1) == J("caf\xC3\xA9 計測"));
 		// 「保存」は UTF-8 のまま------------------------------------------------------------------
 		HS_CHECK(Edit(frame, INFO_FILE, 10, 1, J("二行目 \xC3\xA9")));
 		s_ui.Clear();
 		HS_CHECK(frame.Save() && s_ui.astrConfirm.empty());
 		CHsDataMF	data;
-		HS_CHECK(Load(data, strUtf) && data.GetMagicType() == EHsTmdMagic::Mk2);
+		HS_CHECK(Load(data, strUtf) && data.GetMagicType() == EHsTmdMagic::Mk3);
 		HS_CHECK(ToWx(data.GetComment(1)) == J("二行目 \xC3\xA9"));
 	}
 
@@ -633,7 +634,7 @@ namespace
 		}
 		const CHsScaleData&	ch	= doc.GetData().GetChannel(0);
 		HS_CHECK(ch.GetMin() == 1.0f && ch.GetMax() == 1001.0f && ch.GetDigit() == 2 && ch.GetDelay() == 0.5f);
-		HS_CHECK(doc.GetCfg()[1].m_dFrom == 5.0 && doc.GetCfg()[1].m_dTo == 2005.0 && doc.GetCfg()[1].m_nDigit == 2);
+		HS_CHECK(doc.GetCfg()[1].m_dFrom == 0.0 && doc.GetCfg()[1].m_dTo == 2500.0 && doc.GetCfg()[1].m_nDigit == 2);
 		HS_CHECK(doc.GetData().GetSteps() == 995);
 		// 長すぎる文字列は無視する。数値でない入力は0
 		HS_CHECK(Edit(frame, INFO_CHANNEL, 1, 4, "0123456789012345"));
@@ -641,7 +642,7 @@ namespace
 		HS_CHECK(Edit(frame, INFO_CHANNEL, 2, 8, "abc") && doc.GetData().GetChannel(1).GetZero() == 0.0f);
 		// 軸スケールをホールドしていれば、範囲は変えない
 		doc.SetLockScale(true);
-		HS_CHECK(Edit(frame, INFO_CHANNEL, 1, 9, "3000") && doc.GetCfg()[1].m_dTo == 2005.0);
+		HS_CHECK(Edit(frame, INFO_CHANNEL, 1, 9, "3000") && doc.GetCfg()[1].m_dTo == 2500.0);
 		doc.SetLockScale(false);
 		// ページを表示し直すと、軸の範囲が戻る(旧版と同じ)
 		frame.GetInfo().SelectPage(INFO_FILE);
@@ -1028,7 +1029,7 @@ namespace
 		Open();
 		s_ui.Clear();
 		s_ui.strSavePath	= ToWx(dir / "all.tmd");
-		s_ui.nChoose		= 0;
+		s_ui.nChoose		= 1;
 		HS_CHECK(frame.SaveAs());
 		HS_CHECK(Bytes(s_ui.strSavePath) == ReadAll(golden / "savetmd" / "mix_0_0_0_1.tmd"));
 

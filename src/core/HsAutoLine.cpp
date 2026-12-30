@@ -101,15 +101,19 @@ namespace
 	}
 
 	//-----------------------------------------------------------------------------------------------------------------
-	//	目的:	検索で調べる位置の並び。普通は1つずつ。共通の時間軸でないグループのチャンネルは、元の点ごとに
-	//			その点の値が始まる位置だけを調べる(保持した同じ点を重ねて数えない)
+	//	目的:	検索で調べる位置と値の並び。普通は1つずつ。共通の時間軸でないグループのチャンネルは、元の点ごとに
+	//			その点の値が始まる位置だけを調べる(保持した同じ点を重ねて数えない)。
+	//			速くするため、値は BLOCK 点ずつまとめて読む
 	//-----------------------------------------------------------------------------------------------------------------
-	class Positions
+	class Points
 	{
 	public:
-		Positions(const CHsDataMF& data, int nCh, int64_t nFrom, bool bCorrect)
-			: m_nDelay(bCorrect ? data.GetDelaySteps(nCh) : 0)
-			, m_nNext(nFrom)
+		Points(const CHsDataMF& data, int nCh, int64_t nFrom, bool bCorrect)
+			: m_data(data)
+			, m_nCh(nCh)
+			, m_bCorrect(bCorrect)
+			, m_nDelay(bCorrect ? data.GetDelaySteps(nCh) : 0)
+			, m_nTop(nFrom)
 		{
 			if (!data.IsCommonAxisChannel(nCh))
 			{
@@ -118,22 +122,67 @@ namespace
 			}
 		}
 
-		// 次の位置。調べる点がなければ INT64_MAX
-		int64_t	Next()
+		// 次の位置。値を dVal に返す。調べる点がなければ INT64_MAX
+		int64_t	Next(double& dVal)
 		{
-			if (!m_pGroup)
+			if (m_nIndex == m_nCount && !(m_pGroup ? ReadRows() : ReadSteps()))
 			{
-				return m_nNext++;
+				return INT64_MAX;
 			}
-			return m_nRow < m_pGroup->m_nRows
-				? std::max<int64_t>(m_pGroup->RowStart(m_nRow++) - m_nDelay, 0) : INT64_MAX;
+			dVal = m_adVal[m_nIndex];
+			return m_pGroup ? m_anPos[m_nIndex++] : m_nTop + m_nIndex++;
 		}
 
 	private:
+		static constexpr int64_t	BLOCK	= 256;		// 一度に読む点数
+
+		// 続きの位置の値を読む。なければ false
+		bool	ReadSteps()
+		{
+			m_nTop		+= m_nCount;
+			m_nIndex	= 0;
+			m_nCount	= std::clamp<int64_t>(m_data.GetSteps() - m_nTop, 0, BLOCK);
+			m_data.ReadValues(m_nCh, m_nTop, m_nCount, m_adVal, m_bCorrect);
+			return m_nCount > 0;
+		}
+
+		// 続きの行の値と、始まる位置を読む。なければ false
+		bool	ReadRows()
+		{
+			const int64_t	nSteps	= m_data.GetSteps();
+			m_nIndex	= 0;
+			m_nCount	= std::min(BLOCK, m_pGroup->m_nRows - m_nRow);
+			if (m_nCount <= 0)
+			{
+				m_nCount = 0;
+				return false;
+			}
+			m_pGroup->ReadRows(m_data.GetChannel(m_nCh), m_nRow, m_nCount, m_adVal);
+			for (int64_t i = 0; i < m_nCount; ++i)
+			{
+				const int64_t	nStart	= m_pGroup->RowStart(m_nRow + i);
+				m_anPos[i] = std::max<int64_t>(nStart - m_nDelay, 0);
+				// 範囲の端に丸めた位置では、その位置の値を読む
+				if (nStart < 0 || m_anPos[i] + m_nDelay != nStart || m_anPos[i] >= nSteps)
+				{
+					m_adVal[i] = m_data.GetData(m_nCh, m_anPos[i], m_bCorrect);
+				}
+			}
+			m_nRow += m_nCount;
+			return true;
+		}
+
+		const CHsDataMF&	m_data;					// 対象のデータ
 		const CHsDataGroup*	m_pGroup	= nullptr;	// 元の点で調べるグループ。位置で調べるなら nullptr
-		int64_t				m_nDelay	= 0;		// 遅れのステップ数
-		int64_t				m_nRow		= 0;		// 次の行
-		int64_t				m_nNext		= 0;		// 次の位置
+		int					m_nCh;					// チャンネル番号
+		bool				m_bCorrect;				// true:遅れの補正をする
+		int64_t				m_nDelay;				// 遅れのステップ数
+		int64_t				m_nTop;					// 読んだ値の最初の位置
+		int64_t				m_nRow		= 0;		// 次に読む行
+		int64_t				m_nIndex	= 0;		// 次に返す値
+		int64_t				m_nCount	= 0;		// 読んである値の数
+		int64_t				m_anPos[BLOCK];			// 行の始まる位置
+		double				m_adVal[BLOCK];			// 読んだ値
 	};
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -188,9 +237,11 @@ namespace
 		uint32_t	nCnt	= 0;
 		int64_t		nPos	= 0;
 		// 検索=====================================================================================
-		Positions	positions(data, nCh, nFrom, bCorrect);
-		int64_t		nReport		= nFrom;		// 次に進み具合を知らせる位置
-		for (int64_t i = positions.Next(); i < nSteps && anLine.GetSize() < nMax; i = positions.Next())
+		const CHsScaleData&	channel	= data.GetChannel(nCh);
+		Points				points(data, nCh, nFrom, bCorrect);
+		double				dV		= 0.0;
+		int64_t				nReport	= nFrom;		// 次に進み具合を知らせる位置
+		for (int64_t i = points.Next(dV); i < nSteps && anLine.GetSize() < nMax; i = points.Next(dV))
 		{
 			if (pProgress && i >= nReport)
 			{
@@ -201,8 +252,7 @@ namespace
 				}
 			}
 			// 欠測などで値がない点は飛ばす---------------------------------------------------------
-			double	dV	= 0.0;
-			if (!data.GetData(nCh, i, dV, bCorrect))
+			if (!channel.IsValidValue(dV))
 			{
 				continue;
 			}
@@ -223,30 +273,23 @@ namespace
 					}
 				}
 			}
-			// 手前側に戻った点があれば、数え直して向きを反転する-----------------------------------
+			// 手前側に戻った点があれば、数え直す。探す向きは変えない-------------------------------
 			else
 			{
 				bEnable	= true;
-				if (bSearch)
-				{
-					nPos	= i;
-					bUp		= !bUp;
-					nCnt	= 0;
-				}
+				bSearch	= false;
+				nCnt	= 0;
 			}
 			// 継続条件を満たしたら線を加える-------------------------------------------------------
 			if (nCnt >= cond.nContinue)
 			{
-				if ((bUp && cond.nCond != HS_AUTOLINE_BELOW) || (!bUp && cond.nCond != HS_AUTOLINE_ABOVE))
+				if (app.Add(nPos))
 				{
-					if (app.Add(nPos))
-					{
-						bEnable = false;
-					}
-					if (app.IsFailed())
-					{
-						return EHsAutoLineResult::NoMemory;
-					}
+					bEnable = false;
+				}
+				if (app.IsFailed())
+				{
+					return EHsAutoLineResult::NoMemory;
 				}
 				nCnt	= 0;
 				bSearch	= false;
@@ -292,9 +335,10 @@ namespace
 		bool			bInside		= false;
 		int64_t			nPrev		= nFrom;		// 直前に調べた位置
 		// 検索=====================================================================================
-		Positions	positions(data, cond.nItem, nFrom, bCorrect);
-		int64_t		nReport		= nFrom;		// 次に進み具合を知らせる位置
-		for (int64_t i = positions.Next(); i < nSteps && anLine.GetSize() < nMax; nPrev = i, i = positions.Next())
+		Points	points(data, cond.nItem, nFrom, bCorrect);
+		double	d		= 0.0;
+		int64_t	nReport	= nFrom;		// 次に進み具合を知らせる位置
+		for (int64_t i = points.Next(d); i < nSteps && anLine.GetSize() < nMax; nPrev = i, i = points.Next(d))
 		{
 			if (pProgress && i >= nReport)
 			{
@@ -305,7 +349,6 @@ namespace
 				}
 			}
 			// 範囲に入った先頭の点と、出る直前の点に線を加える-------------------------------------
-			const double	d	= data.GetData(cond.nItem, i, bCorrect);
 			if (d >= dLow && d <= dHigh)
 			{
 				if (!bInside)
@@ -494,7 +537,7 @@ namespace
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	void WriteItem(CHsProfile& prf, int nNo, const char* pszTag, bool bValue, const HsAutoLineCond& cond)
 	{
-		prf.SetSN(SEC_ITEM, KEY_TAG, nNo, pszTag);
+		prf.SetSN(SEC_ITEM, KEY_TAG, nNo, CHsProfile::Quote(pszTag).GetData());
 		prf.SetSN(SEC_ITEM, KEY_ITEM, nNo, cond.nItem);
 		prf.SetSN(SEC_ITEM, KEY_COND, nNo, cond.nCond);
 		prf.SetSN(SEC_ITEM, KEY_TH, nNo, cond.dThreshold);

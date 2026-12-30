@@ -265,6 +265,32 @@ namespace
 	}
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	TestEmptyLine
+	// [機能]	途中の空行で読むのをやめたとき、後ろにデータが残っていれば、途中で切れたデータになることを確かめる
+	// [引数]	dir	: 作業用のフォルダー
+	// [戻値]	なし
+	// [備考]	末尾の空行や、数字のない行だけなら、普通に読めたことになる
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	void TestEmptyLine(const fs::path& dir)
+	{
+		const fs::path	dirTo	= dir / "empty";
+		fs::create_directories(dirTo);
+		WriteText(dirTo / "MF_TXT.cfg", Cfg("0.5"));
+		const std::string	strMore	= "2012/01/02 03:06:00,3,4\n2012/01/02 03:07:00,4,5\n2012/01/02 03:08:00,5,6";
+		for (const auto& [strRest, nRest] : { std::pair<std::string, int64_t>{ "", 0 }, { "\n", 0 }, { "\n\n\n", 0 }, { "\nEND\n", 0 },
+			{ "\n" + strMore, 3 }, { "\n\n" + strMore + "\n\n", 3 } })
+		{
+			WriteText(dirTo / "a.csv", DATA + strRest);
+			Image		image;
+			Read(dirTo / "a.csv", nullptr, image);
+			CHsDataMF	data;
+			HS_CHECK(image.eResult == EHsImportResult::Ok
+				&& data.LoadImage(image.tmd.GetData(), image.tmd.GetSize(), "a.csv") == EHsLoadResult::Ok);
+			HS_CHECK(data.GetAbsSteps() == 2 && data.GetDeclaredSteps() == 2 + nRest && data.IsTruncated() == (nRest > 0));
+		}
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	// [関数]	TestDocSample
 	// [機能]	docs/sample の見本が、見本の cfg で読めることを確かめる
 	// [引数]	なし
@@ -298,6 +324,7 @@ int main()
 	TestCfgSearch(dir);
 	TestCfgEncoding(dir);
 	TestUnmatched(dir);
+	TestEmptyLine(dir);
 	TestDocSample();
 	fs::remove_all(dir, ec);
 	std::printf("%d checks, %d failed\n", g_nHsTestCount, g_nHsTestFail);

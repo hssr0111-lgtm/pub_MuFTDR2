@@ -6,10 +6,13 @@
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 #include "lib/HsMeas/HsBlosc2.h"
 
+#include "lib/HsMeas/HsDataGroup.h"
+
 #include <atomic>
 #include <bit>
 #include <chrono>
 #include <cmath>
+#include <cstddef>
 #include <cstring>
 #include <type_traits>
 
@@ -744,6 +747,25 @@ namespace
 	}
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	PackTable
+	// [機能]	読み飛ばす余りのある表を、隙間のない表に詰め直す
+	// [引数]	pDst	: 詰める先。pSrc より後ろでないこと
+	//			pSrc	: 元の表
+	//			nStride	: 元の1項目の大きさ [byte]
+	//			nSize	: 残す大きさ [byte]。nStride 以下
+	//			nCount	: 項目の数
+	// [戻値]	なし
+	// [備考]	版2の構造体は、後ろに欄が足されることがある
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	void PackTable(uint8_t* pDst, const uint8_t* pSrc, int64_t nStride, int64_t nSize, int64_t nCount)
+	{
+		for (int64_t i = 0; i < nCount; ++i)
+		{
+			std::memmove(pDst + i * nSize, pSrc + i * nStride, static_cast<size_t>(nSize));
+		}
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	// [関数]	CheckIndex
 	// [機能]	索引の全部の項目を確かめて、全列がそろっている行ブロックの数を求める
 	// [引数]	layout		: ブロックと列の配置
@@ -785,7 +807,8 @@ namespace
 // [機能]	データ部の先頭の構造体を調べる
 // [引数]	header	: 読んだ構造体
 // [戻値]	Ok、Corrupt:識別の文字、大きさ、数が不正、Unsupported:版が新しい
-// [備考]	索引の数と CRC は、呼び出し側で調べる(メモリ専用のグループのイメージは索引がない)
+// [備考]	索引の数と CRC は、呼び出し側で調べる(メモリ専用のグループのイメージは索引がない)。
+//			ファイルの版との対応も呼び出し側で調べる
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 EHsBlosc2Result HsBlockCheckHeader(const HSS_TMD_BLOCK_HEADER& header)
 {
@@ -794,11 +817,15 @@ EHsBlosc2Result HsBlockCheckHeader(const HSS_TMD_BLOCK_HEADER& header)
 		return EHsBlosc2Result::Corrupt;
 	}
 	// 新しい版は、以降の構造が分からない
-	if (header.wVersion > HS_TMD_BLOCK_VERSION)
+	if (header.wVersion > HS_TMD_BLOCK_VERSION2)
 	{
 		return EHsBlosc2Result::Unsupported;
 	}
-	if (header.wHeaderSize != sizeof(header) || header.dwGroups == 0 || header.dwColumns == 0)
+	const bool	bSize	= header.wVersion == HS_TMD_BLOCK_VERSION1 ? header.wHeaderSize == sizeof(header)
+		: header.wHeaderSize >= sizeof(header) && header.wGroupSize >= sizeof(HSS_TMD_BLOCK_GROUP)
+			&& header.wColumnSize >= sizeof(HSS_TMD_BLOCK_COLUMN) && header.wIndexSize >= sizeof(HSS_TMD_BLOCK_INDEX)
+			&& header.dwSparseRows == HS_TMD_SPARSE_ROWS;
+	if (!bSize || header.dwGroups == 0 || header.dwColumns == 0)
 	{
 		return EHsBlosc2Result::Corrupt;
 	}
@@ -810,25 +837,33 @@ EHsBlosc2Result HsBlockCheckHeader(const HSS_TMD_BLOCK_HEADER& header)
 // [機能]	グループ表と列の表を調べて取り出す。BLOSC2 の読込みと、グループのイメージの読込みで使う
 // [引数]	header		: HsBlockCheckHeader を通った構造体
 //			pTables		: グループ表の先頭。続けて列の表があること
+//			pSparse		: 疎の表の先頭。header.qwSparseSize byte あること
 //			expect		: ファイルヘッダーの値。グループの値と照合する
 //			aGroup		: グループ表の出力先
 //			adwWidth	: 列の幅の出力先
+//			aSparse		: グループごとの疎の表の出力先
 //			data		: abWidth、abValidBits と、グループが2つ以上なら adwChannel を設定する
 // [戻値]	Ok、Corrupt、NoMemory
 // [備考]	周波数、ずれ、行が覆う範囲の確認は、呼び出し側で行う
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-EHsBlosc2Result HsBlockReadTables(const HSS_TMD_BLOCK_HEADER& header, const uint8_t* pTables, const HsBlosc2FileHeader& expect,
-	CHsArray<HSS_TMD_BLOCK_GROUP>& aGroup, CHsDWordArray& adwWidth, HsBlosc2Data& data)
+EHsBlosc2Result HsBlockReadTables(const HSS_TMD_BLOCK_HEADER& header, const uint8_t* pTables, const uint8_t* pSparse,
+	const HsBlosc2FileHeader& expect, CHsArray<HSS_TMD_BLOCK_GROUP>& aGroup, CHsDWordArray& adwWidth,
+	CHsArray<HsBlockSparse>& aSparse, HsBlosc2Data& data)
 {
 	const bool	bSingle	= header.dwGroups == 1;
-	if (!IsZero(header.dwReserved, sizeof(header.dwReserved)) || expect.nSteps <= 0
+	// 版1は、版2で足した欄も予約
+	const bool	bReserved	= header.wVersion == HS_TMD_BLOCK_VERSION1
+		? IsZero(&header.wGroupSize, sizeof(header) - offsetof(HSS_TMD_BLOCK_HEADER, wGroupSize))
+		: header.wReserved == 0 && IsZero(header.dwReserved, sizeof(header.dwReserved));
+	if (!bReserved || expect.nSteps <= 0
 		|| header.dwGroups > header.dwColumns || header.dwGroups > UINT16_MAX
 		|| (!bSingle && expect.nSteps > static_cast<int64_t>(UINT32_MAX)))
 	{
 		return EHsBlosc2Result::Corrupt;
 	}
 	if (!aGroup.SetSize(header.dwGroups) || !adwWidth.SetSize(header.dwColumns) || !data.abWidth.SetSize(header.dwColumns)
-		|| !data.abValidBits.SetSize(header.dwColumns) || (!bSingle && !data.adwChannel.SetSize(header.dwColumns)))
+		|| !data.abValidBits.SetSize(header.dwColumns) || (!bSingle && !data.adwChannel.SetSize(header.dwColumns))
+		|| !aSparse.SetSize(header.dwGroups))
 	{
 		return EHsBlosc2Result::NoMemory;
 	}
@@ -840,7 +875,9 @@ EHsBlosc2Result HsBlockReadTables(const HSS_TMD_BLOCK_HEADER& header, const uint
 	{
 		HSS_TMD_BLOCK_GROUP&	group	= aGroup[g];
 		std::memcpy(&group, pTables + g * sizeof(group), sizeof(group));
-		if (!IsZero(group.ucReserved, sizeof(group.ucReserved)) || !IsZero(group.dwReserved, sizeof(group.dwReserved))
+		// 版1に疎な表はない
+		if (group.ucSparse > (header.wVersion == HS_TMD_BLOCK_VERSION1 ? 0 : 1) || (!group.ucSparse && group.dwChunks != 0)
+			|| !IsZero(group.ucReserved, sizeof(group.ucReserved)) || !IsZero(group.dwReserved, sizeof(group.dwReserved))
 			|| group.dwColumns == 0 || group.dwColumns > header.dwColumns - qwColumns || group.dwStepSize == 0
 			|| group.dwBlockRows == 0 || group.dwBlockRows > HS_TMD_BLOCK_ROWS_MAX)
 		{
@@ -892,7 +929,53 @@ EHsBlosc2Result HsBlockReadTables(const HSS_TMD_BLOCK_HEADER& header, const uint
 	{
 		return EHsBlosc2Result::Corrupt;
 	}
-	return EHsBlosc2Result::Ok;
+	// 疎の表。疎なグループごとに、塊のビット列と欠測の1行------------------------------------------
+	uint64_t	qwPos	= 0;
+	for (int64_t g = 0; g < aGroup.GetSize(); ++g)
+	{
+		const HSS_TMD_BLOCK_GROUP&	group	= aGroup[g];
+		HsBlockSparse&				sparse	= aSparse[g];
+		if (group.qwSteps > static_cast<uint64_t>(INT64_MAX / 4))
+		{
+			return EHsBlosc2Result::Corrupt;
+		}
+		const int64_t	nRows	= static_cast<int64_t>(group.qwSteps);
+		sparse.bSparse	= group.ucSparse != 0;
+		sparse.nStored	= nRows;
+		if (!sparse.bSparse)
+		{
+			continue;
+		}
+		// 大きさが表に収まることを確かめてから確保する
+		const int64_t	nChunks	= CHsDataGroup::ChunkCount(nRows);
+		const uint64_t	qwBits	= static_cast<uint64_t>((nChunks + 7) / 8);
+		if (nChunks <= 0 || qwBits + group.dwStepSize > header.qwSparseSize - qwPos)
+		{
+			return EHsBlosc2Result::Corrupt;
+		}
+		if (!sparse.abHeld.SetSize(nChunks) || !sparse.abBlank.SetSize(group.dwStepSize))
+		{
+			return EHsBlosc2Result::NoMemory;
+		}
+		const uint8_t*	pBits	= pSparse + qwPos;
+		int64_t			nHeld	= 0;
+		sparse.nStored = 0;
+		for (int64_t i = 0; i < nChunks; ++i)
+		{
+			const bool	bHeld	= (pBits[i / 8] >> (i % 8) & 1) != 0;
+			sparse.abHeld[i]	= bHeld;
+			nHeld				+= bHeld;
+			sparse.nStored		+= bHeld ? std::min(HS_SPARSE_ROWS, nRows - i * HS_SPARSE_ROWS) : 0;
+		}
+		// 余ったビットは 0。持つ塊は1つ以上で、数はグループ表と同じ
+		if ((nChunks % 8 != 0 && pBits[qwBits - 1] >> (nChunks % 8) != 0) || nHeld == 0 || nHeld != group.dwChunks)
+		{
+			return EHsBlosc2Result::Corrupt;
+		}
+		std::memcpy(sparse.abBlank.GetData(), pBits + qwBits, group.dwStepSize);
+		qwPos += qwBits + group.dwStepSize;
+	}
+	return qwPos == header.qwSparseSize ? EHsBlosc2Result::Ok : EHsBlosc2Result::Corrupt;
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -924,6 +1007,7 @@ EHsBlosc2Result HsBlosc2Write(CHsFile& file, const HsBlosc2Source* pSource, int 
 	int64_t	nColumns	= 0;
 	int64_t	nEntries	= 0;
 	int64_t	nTotalRows	= 0;
+	int64_t	nSparseSize	= 0;
 	int		nThreads	= 1;
 	for (int g = 0; g < nGroups; ++g)
 	{
@@ -941,6 +1025,10 @@ EHsBlosc2Result HsBlosc2Write(CHsFile& file, const HsBlosc2Source* pSource, int 
 		{
 			layout.nBlockRows /= 2;
 		}
+		if (pSource[g].pucHeld)
+		{
+			nSparseSize += (CHsDataGroup::ChunkCount(pSource[g].nLogicalRows) + 7) / 8 + layout.nStepSize;
+		}
 		nColumns	+= layout.nColumns;
 		nEntries	+= layout.BlockCount() * layout.nColumns;
 		nTotalRows	+= layout.nRows;
@@ -948,7 +1036,8 @@ EHsBlosc2Result HsBlosc2Write(CHsFile& file, const HsBlosc2Source* pSource, int 
 		nThreads	= std::max(nThreads, UseThreads(option, nBatch * layout.aSet.GetSize()));
 	}
 	const int64_t	nColumnTop	= sizeof(HSS_TMD_BLOCK_HEADER) + nGroups * static_cast<int64_t>(sizeof(HSS_TMD_BLOCK_GROUP));
-	const int64_t	nIndexTop	= nColumnTop + nColumns * static_cast<int64_t>(sizeof(HSS_TMD_BLOCK_COLUMN));
+	const int64_t	nSparseTop	= nColumnTop + nColumns * static_cast<int64_t>(sizeof(HSS_TMD_BLOCK_COLUMN));
+	const int64_t	nIndexTop	= nSparseTop + nSparseSize;
 	const int64_t	nLeadSize	= nIndexTop + nEntries * static_cast<int64_t>(sizeof(HSS_TMD_BLOCK_INDEX));
 	CHsByteArray	abLead;
 	if (nEntries > static_cast<int64_t>(UINT32_MAX) || !abLead.SetSize(nLeadSize))
@@ -1033,13 +1122,22 @@ EHsBlosc2Result HsBlosc2Write(CHsFile& file, const HsBlosc2Source* pSource, int 
 	// 先頭部を作って書く===========================================================================
 	HSS_TMD_BLOCK_HEADER	header	= {};
 	std::memcpy(header.szMagic, HS_TMD_BLOCK_MAGIC, sizeof(header.szMagic));
-	header.wVersion		= HS_TMD_BLOCK_VERSION;
+	header.wVersion		= option.bVersion1 ? HS_TMD_BLOCK_VERSION1 : HS_TMD_BLOCK_VERSION2;
 	header.wHeaderSize	= sizeof(header);
+	if (!option.bVersion1)
+	{
+		header.wGroupSize	= sizeof(HSS_TMD_BLOCK_GROUP);
+		header.wColumnSize	= sizeof(HSS_TMD_BLOCK_COLUMN);
+		header.wIndexSize	= sizeof(HSS_TMD_BLOCK_INDEX);
+		header.dwSparseRows	= HS_TMD_SPARSE_ROWS;
+		header.qwSparseSize	= static_cast<uint64_t>(nSparseSize);
+	}
 	header.dwGroups		= static_cast<uint32_t>(nGroups);
 	header.dwColumns	= static_cast<uint32_t>(nColumns);
 	header.dwIndexCount	= static_cast<uint32_t>(nEntries);
 	std::memcpy(abLead.GetData(), &header, sizeof(header));
-	int64_t	nColumn	= 0;
+	int64_t		nColumn	= 0;
+	uint8_t*	pSparse	= abLead.GetData() + nSparseTop;
 	for (int g = 0; g < nGroups; ++g)
 	{
 		const HsBlosc2Source&	source	= pSource[g];
@@ -1052,6 +1150,27 @@ EHsBlosc2Result HsBlosc2Write(CHsFile& file, const HsBlosc2Source* pSource, int 
 		group.dwColumns		= static_cast<uint32_t>(layout.nColumns);
 		group.dwStepSize	= static_cast<uint32_t>(layout.nStepSize);
 		group.dwBlockRows	= static_cast<uint32_t>(layout.nBlockRows);
+		// 疎なグループは、塊のビット列と欠測の1行を疎の表に書く
+		if (source.pucHeld)
+		{
+			const int64_t	nChunks	= CHsDataGroup::ChunkCount(source.nLogicalRows);
+			group.qwSteps	= static_cast<uint64_t>(source.nLogicalRows);
+			group.ucSparse	= 1;
+			for (int64_t i = 0; i < nChunks; ++i)
+			{
+				if (source.pucHeld[i])
+				{
+					pSparse[i / 8] |= static_cast<uint8_t>(1u << (i % 8));
+					++group.dwChunks;
+				}
+			}
+			pSparse += (nChunks + 7) / 8;
+			for (int64_t i = 0; i < layout.nColumns; ++i)
+			{
+				std::memcpy(pSparse + layout.anColumnPos[i], source.pBlank + source.pdwOffset[i], source.pdwWidth[i]);
+			}
+			pSparse += layout.nStepSize;
+		}
 		std::memcpy(abLead.GetData() + sizeof(header) + g * sizeof(group), &group, sizeof(group));
 		for (int64_t i = 0; i < layout.nColumns; ++i, ++nColumn)
 		{
@@ -1109,16 +1228,26 @@ EHsBlosc2Result HsBlosc2Read(CHsFile& file, int64_t nPartSize, const HsBlosc2Fil
 	{
 		return eHeader;
 	}
-	if (header.dwIndexCount == 0)
+	if (header.wVersion != expect.wVersion || header.dwIndexCount == 0)
 	{
 		return EHsBlosc2Result::Corrupt;
 	}
 
 	// 先頭部を読んで CRC を確かめる================================================================
-	// 数は 32bit なので、64bit の計算はあふれない。ファイルに収まることを確かめてから確保する
-	const int64_t	nColumnTop	= sizeof(header) + static_cast<int64_t>(header.dwGroups) * sizeof(HSS_TMD_BLOCK_GROUP);
-	const int64_t	nIndexTop	= nColumnTop + static_cast<int64_t>(header.dwColumns) * sizeof(HSS_TMD_BLOCK_COLUMN);
-	const int64_t	nLeadSize	= nIndexTop + static_cast<int64_t>(header.dwIndexCount) * sizeof(HSS_TMD_BLOCK_INDEX);
+	// 数は 32bit、構造体の大きさは 16bit なので、64bit の計算はあふれない。ファイルに収まることを確かめてから確保する
+	const bool		bVersion1	= header.wVersion == HS_TMD_BLOCK_VERSION1;
+	const int64_t	nGroupSize	= bVersion1 ? sizeof(HSS_TMD_BLOCK_GROUP) : header.wGroupSize;
+	const int64_t	nColumnSize	= bVersion1 ? sizeof(HSS_TMD_BLOCK_COLUMN) : header.wColumnSize;
+	const int64_t	nIndexSize	= bVersion1 ? sizeof(HSS_TMD_BLOCK_INDEX) : header.wIndexSize;
+	const int64_t	nColumnFrom	= header.wHeaderSize + static_cast<int64_t>(header.dwGroups) * nGroupSize;
+	const int64_t	nSparseFrom	= nColumnFrom + static_cast<int64_t>(header.dwColumns) * nColumnSize;
+	if (header.qwSparseSize > static_cast<uint64_t>(nPartSize))
+	{
+		return EHsBlosc2Result::Corrupt;
+	}
+	const int64_t	nSparseSize	= static_cast<int64_t>(header.qwSparseSize);
+	const int64_t	nIndexFrom	= nSparseFrom + nSparseSize;
+	const int64_t	nLeadSize	= nIndexFrom + static_cast<int64_t>(header.dwIndexCount) * nIndexSize;
 	if (nLeadSize > nPartSize)
 	{
 		return EHsBlosc2Result::Corrupt;
@@ -1139,16 +1268,30 @@ EHsBlosc2Result HsBlosc2Read(CHsFile& file, int64_t nPartSize, const HsBlosc2Fil
 	{
 		return EHsBlosc2Result::Corrupt;
 	}
+	// 読み飛ばす余りがあれば詰め直す。詰める先は、いつも元より前
+	const int64_t	nColumnTop	= sizeof(header) + static_cast<int64_t>(header.dwGroups) * sizeof(HSS_TMD_BLOCK_GROUP);
+	const int64_t	nSparseTop	= nColumnTop + static_cast<int64_t>(header.dwColumns) * sizeof(HSS_TMD_BLOCK_COLUMN);
+	const int64_t	nIndexTop	= nSparseTop + nSparseSize;
+	PackTable(abLead.GetData() + sizeof(header), abLead.GetData() + header.wHeaderSize, nGroupSize,
+		sizeof(HSS_TMD_BLOCK_GROUP), header.dwGroups);
+	PackTable(abLead.GetData() + nColumnTop, abLead.GetData() + nColumnFrom, nColumnSize,
+		sizeof(HSS_TMD_BLOCK_COLUMN), header.dwColumns);
+	std::memmove(abLead.GetData() + nSparseTop, abLead.GetData() + nSparseFrom, static_cast<size_t>(nSparseSize));
+	PackTable(abLead.GetData() + nIndexTop, abLead.GetData() + nIndexFrom, nIndexSize,
+		sizeof(HSS_TMD_BLOCK_INDEX), header.dwIndexCount);
 
 	// グループと列の確認===========================================================================
 	CHsArray<HSS_TMD_BLOCK_GROUP>	aGroup;
 	CHsDWordArray					adwWidth;
-	const EHsBlosc2Result	eTables	= HsBlockReadTables(header, abLead.GetData() + sizeof(header), expect, aGroup, adwWidth, data);
+	CHsArray<HsBlockSparse>			aSparse;
+	const EHsBlosc2Result	eTables	= HsBlockReadTables(header, abLead.GetData() + sizeof(header),
+		abLead.GetData() + nSparseTop, expect, aGroup, adwWidth, aSparse, data);
 	if (eTables != EHsBlosc2Result::Ok)
 	{
 		return eTables;
 	}
-	const bool	bSingle	= header.dwGroups == 1;
+	// 密な1つのグループは、そのまま1つの表にする
+	const bool	bSingle	= header.dwGroups == 1 && !aSparse[0].bSparse;
 
 	// 索引の確認===================================================================================
 	CHsArray<Layout>	aLayout;
@@ -1164,7 +1307,7 @@ EHsBlosc2Result HsBlosc2Read(CHsFile& file, int64_t nPartSize, const HsBlosc2Fil
 	for (int64_t g = 0; g < aGroup.GetSize(); ++g)
 	{
 		Layout&	layout		= aLayout[g];
-		layout.nRows		= static_cast<int64_t>(aGroup[g].qwSteps);
+		layout.nRows		= aSparse[g].nStored;
 		layout.nBlockRows	= aGroup[g].dwBlockRows;
 		layout.nColumns		= aGroup[g].dwColumns;
 		layout.pdwWidth		= adwWidth.GetData() + nFirstColumn;
@@ -1203,7 +1346,10 @@ EHsBlosc2Result HsBlosc2Read(CHsFile& file, int64_t nPartSize, const HsBlosc2Fil
 		const Layout&	layout	= aLayout[g];
 		const int64_t	nRows	= std::min(layout.nRows, anBlocks[g] * layout.nBlockRows);
 		CHsByteArray&	abData	= bSingle ? data.abData : data.aGroup[g].abData;
-		if (nRows > INT64_MAX / layout.nStepSize || !abData.SetSize(nRows * layout.nStepSize))
+		// 疎な表は、後で欠測の行の塊を足すので、先に確保して写し直しを避ける
+		if (nRows > INT64_MAX / layout.nStepSize - HS_SPARSE_ROWS
+			|| (aSparse[g].bSparse && !abData.Reserve((nRows + HS_SPARSE_ROWS) * layout.nStepSize))
+			|| !abData.SetSize(nRows * layout.nStepSize))
 		{
 			return EHsBlosc2Result::NoMemory;
 		}
@@ -1213,10 +1359,36 @@ EHsBlosc2Result HsBlosc2Read(CHsFile& file, int64_t nPartSize, const HsBlosc2Fil
 			out.dSmpRate		= aGroup[g].dSmpRate;
 			out.nRateType		= aGroup[g].cSmpRateType;
 			out.nStartOffset	= aGroup[g].nStartOffset;
-			out.nRows			= layout.nRows;
-			out.nReadRows		= nRows;
+			out.nRows			= static_cast<int64_t>(aGroup[g].qwSteps);
+			out.nReadRows		= out.nRows;
 			out.dwStepSize		= aGroup[g].dwStepSize;
 			out.nColumns		= layout.nColumns;
+			out.bSparse			= aSparse[g].bSparse;
+			// 途中で切れていれば、読めた持っている行の次の行の手前まで
+			if (nRows < layout.nRows && !out.bSparse)
+			{
+				out.nReadRows = nRows;
+			}
+			else if (nRows < layout.nRows)
+			{
+				int64_t	nDone	= 0;
+				for (int64_t i = 0; i < aSparse[g].abHeld.GetSize(); ++i)
+				{
+					const int64_t	nLen	= std::min(HS_SPARSE_ROWS, out.nRows - i * HS_SPARSE_ROWS);
+					if (aSparse[g].abHeld[i] && nDone + nLen > nRows)
+					{
+						out.nReadRows = i * HS_SPARSE_ROWS + (nRows - nDone);
+						break;
+					}
+					nDone += aSparse[g].abHeld[i] ? nLen : 0;
+				}
+			}
+			if (out.bSparse)
+			{
+				out.abHeld	= std::move(aSparse[g].abHeld);
+				out.abBlank	= std::move(aSparse[g].abBlank);
+				out.abHeld.SetSize(CHsDataGroup::ChunkCount(out.nReadRows));
+			}
 		}
 		nTotalRows += nRows;
 		const int64_t	nBatch	= std::min(layout.BatchBlocks(), anBlocks[g]);

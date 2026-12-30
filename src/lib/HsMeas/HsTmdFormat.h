@@ -55,6 +55,60 @@ struct HSS_TMD_DATAINFO
 };
 
 //---------------------------------------------------------------------------------------------------------------------
+//	目的:	BLOSC2 用のファイルヘッダー(TMD_MK3)。文字列は UTF-8
+//			ファイルの構造は [HSS_TMD3_HEADER][HSS_TMD3_CHANNEL × dwChNum][データ部]。
+//			wHeaderSize と wChannelSize がこの構造体より大きければ、余りは読み飛ばす(欄は後ろに足す)。
+//			意味が変わるときは wVersion を上げる
+//---------------------------------------------------------------------------------------------------------------------
+struct HSS_TMD3_HEADER
+{
+	char		szMagic[8];				// "TMD_MK3"
+	uint16_t	wVersion;				// HS_TMD3_VERSION
+	uint16_t	wHeaderSize;			// この構造体の大きさ
+	uint16_t	wChannelSize;			// チャンネルの構造体の大きさ
+	uint16_t	wReserved;				// 0
+	int32_t		nCompress;				// HS_TMD_COMPRESS_BLOSC2 だけ
+	uint32_t	dwChNum;				// 接点も1本ずつ数える
+	uint64_t	qwSteps;				// ステップ数
+	double		dSmpRate;				// サンプリングの値(単位は cSmpRateType)
+	int8_t		cSmpRateType;			// HS_TMD_TIME_xxx
+	uint8_t		ucReserved[7];			// 0
+	uint64_t	qwStepSize;				// 全部の列の幅の合計 [byte]
+	char		szTime[32];				// YYYY/MM/DD-hh:mm:ss
+	char		szDeviceName[256];		// 計測装置名
+	char		szzComment[4][512];		// コメント4行
+	uint32_t	dwReserved[41];			// 0
+	uint32_t	dwCrc32;				// この欄を 0 とした、ヘッダーとチャンネル全部の CRC-32
+};
+
+//---------------------------------------------------------------------------------------------------------------------
+//	目的:	TMD_MK3 の1チャンネル分のデータ情報。数値の欄と予約領域は HSS_TMD_DATAINFO と同じ
+//---------------------------------------------------------------------------------------------------------------------
+struct HSS_TMD3_CHANNEL
+{
+	char		szDeviceName[128];		// 装置名
+	char		szTagName[128];			// タグ名
+	char		szDataName[256];		// データ名
+	char		szUnit[64];				// 単位
+	char		szMeasUnit[32];			// 計測単位
+	char		szReserve1[41];			// 予約領域
+	int8_t		cDataType;				// HS_TMD_TYPE_xxx
+	float		fSlope;					// 記録値に掛ける傾き
+	float		fOffset;				// 記録値の換算の切片
+	float		fMin;					// 計測の下限
+	float		fMax;					// 計測の上限
+	float		fZero;					// 工学値の下限
+	float		fFull;					// 工学値の上限
+	int8_t		cDigit;					// -1で指定なし
+	float		fDelay;					// 遅れ時間
+	float		fFilter;				// フィルター
+	float		fMinLimit;				// 有効範囲の下限
+	float		fMaxLimit;				// 有効範囲の上限
+	char		szReserve2[20];			// 予約領域
+	uint8_t		ucReserved[57];			// 0
+};
+
+//---------------------------------------------------------------------------------------------------------------------
 //	目的:	BLOSC2 で圧縮したデータ部の先頭(試作)
 //			データ部は [HSS_TMD_BLOCK_HEADER][HSS_TMD_BLOCK_GROUP × dwGroups][HSS_TMD_BLOCK_COLUMN × dwColumns]
 //			[HSS_TMD_BLOCK_INDEX × dwIndexCount][圧縮データ]。
@@ -62,18 +116,28 @@ struct HSS_TMD_DATAINFO
 //			接点の組は1列)で、グループの順に並べる。圧縮の単位は行ブロック × 列で、索引と圧縮データは
 //			グループ、行ブロック、列の順に隙間なく並ぶ。
 //			グループが2つ以上のときは、ヘッダーのサンプリングの値が一番高い周波数のグループの値、ステップ数は
-//			その時間軸の値、dwStepSize は全列の幅の合計。行と位置の対応は HsDataGroup.h
+//			その時間軸の値、dwStepSize は全列の幅の合計。行と位置の対応は HsDataGroup.h。
+//			版は、TMD_MK1 と TMD_MK2 のファイルとグループのイメージが1、TMD_MK3 のファイルが2。
+//			版2は、索引の前に疎の表(大きさ qwSparseSize)を持つ。版2の構造体の大きさが、ここの定義より
+//			大きければ、余りは読み飛ばす
 //---------------------------------------------------------------------------------------------------------------------
 struct HSS_TMD_BLOCK_HEADER
 {
 	char		szMagic[4];				// "HSB2"
-	uint16_t	wVersion;				// HS_TMD_BLOCK_VERSION
+	uint16_t	wVersion;				// HS_TMD_BLOCK_VERSION1 か VERSION2
 	uint16_t	wHeaderSize;			// この構造体の大きさ
 	uint32_t	dwGroups;				// グループの数
 	uint32_t	dwColumns;				// 全グループの列の数
 	uint32_t	dwIndexCount;			// 索引の項目の数
 	uint32_t	dwCrc32;				// この欄を 0 とした、この構造体から索引の終わりまでの CRC-32
-	uint32_t	dwReserved[10];			// 0
+	// 以下は版2だけ。版1は全部 0
+	uint16_t	wGroupSize;				// グループの構造体の大きさ
+	uint16_t	wColumnSize;			// 列の構造体の大きさ
+	uint16_t	wIndexSize;				// 索引の構造体の大きさ
+	uint16_t	wReserved;				// 0
+	uint64_t	qwSparseSize;			// 疎の表の大きさ [byte]。版1は 0
+	uint32_t	dwSparseRows;			// 塊の行数 HS_TMD_SPARSE_ROWS
+	uint32_t	dwReserved[5];			// 0
 };
 
 //---------------------------------------------------------------------------------------------------------------------
@@ -85,11 +149,13 @@ struct HSS_TMD_BLOCK_GROUP
 	int64_t		nStartOffset;			// ファイルの開始日時からのずれ [ns]
 	double		dSmpRate;				// サンプリングの値(単位は cSmpRateType)
 	int8_t		cSmpRateType;			// HS_TMD_TIME_xxx
-	uint8_t		ucReserved[3];			// 0
+	uint8_t		ucSparse;				// 疎なグループは 1
+	uint8_t		ucReserved[2];			// 0
 	uint32_t	dwColumns;				// このグループの列の数
 	uint32_t	dwStepSize;				// このグループの列の幅の合計 [byte]
 	uint32_t	dwBlockRows;			// 行ブロックの行数。最後のブロックは端数
-	uint32_t	dwReserved[6];			// 0
+	uint32_t	dwChunks;				// 疎なグループの、持っている塊の数。疎でなければ 0
+	uint32_t	dwReserved[5];			// 0
 };
 
 //---------------------------------------------------------------------------------------------------------------------
@@ -119,6 +185,8 @@ struct HSS_TMD_BLOCK_INDEX
 // ファイル上の大きさと一致することを確かめる
 static_assert(sizeof(HSS_TMD_HEADER) == 634);
 static_assert(sizeof(HSS_TMD_DATAINFO) == 260);
+static_assert(sizeof(HSS_TMD3_HEADER) == 2560);
+static_assert(sizeof(HSS_TMD3_CHANNEL) == 768);
 static_assert(sizeof(HSS_TMD_BLOCK_HEADER) == 64);
 static_assert(sizeof(HSS_TMD_BLOCK_GROUP) == 64);
 static_assert(sizeof(HSS_TMD_BLOCK_COLUMN) == 8);
@@ -128,7 +196,9 @@ static_assert(sizeof(HSS_TMD_BLOCK_INDEX) == 24);
 //	目的:	BLOSC2 のデータ部の定数
 //---------------------------------------------------------------------------------------------------------------------
 inline constexpr char		HS_TMD_BLOCK_MAGIC[]	= "HSB2";		// 先頭4文字
-inline constexpr uint16_t	HS_TMD_BLOCK_VERSION	= 1;
+inline constexpr uint16_t	HS_TMD_BLOCK_VERSION1	= 1;			// TMD_MK1、TMD_MK2 とグループのイメージ
+inline constexpr uint16_t	HS_TMD_BLOCK_VERSION2	= 2;			// TMD_MK3
+inline constexpr uint32_t	HS_TMD_SPARSE_ROWS		= 4096;			// 版2の塊の行数
 inline constexpr uint32_t	HS_TMD_BLOCK_ROWS		= 65536;		// 保存に使う行ブロックの行数の上限
 inline constexpr uint32_t	HS_TMD_BLOCK_ROWS_MIN	= 1024;			// 大きいステップで行数を減らすときの下限
 inline constexpr uint32_t	HS_TMD_BLOCK_ROWS_MAX	= 1048576;		// 読込みで受け付ける上限
@@ -144,11 +214,13 @@ inline constexpr uint8_t	HS_TMD_FILTER_DELTA2	= 2;			// 2次差分(1次差分の
 
 //---------------------------------------------------------------------------------------------------------------------
 //	目的:	ヘッダーのマジック
-//			先頭7文字を照合する。MK1は文字列がShift_JIS、MK2はUTF-8
+//			先頭7文字を照合する。MK1は文字列がShift_JIS、MK2とMK3はUTF-8。MK3はヘッダーの構造が違う
 //---------------------------------------------------------------------------------------------------------------------
 inline constexpr int	HS_TMD_MAGIC_LEN		= 7;
 inline constexpr char	HS_TMD_MAGIC_MK1[]		= "TMD_MK1";
 inline constexpr char	HS_TMD_MAGIC_MK2[]		= "TMD_MK2";
+inline constexpr char	HS_TMD_MAGIC_MK3[]		= "TMD_MK3";
+inline constexpr uint16_t	HS_TMD3_VERSION		= 1;			// HSS_TMD3_HEADER の wVersion
 
 //---------------------------------------------------------------------------------------------------------------------
 //	目的:	nType の値(圧縮の方式)

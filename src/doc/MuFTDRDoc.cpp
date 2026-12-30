@@ -428,6 +428,26 @@ EHsAnalResult CMuFTDRDoc::ApplyFilter(const HsFilterParam& param, const char* ps
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMuFTDRDoc::RunFilterList
+// [機能]	フィルター設定の条件を順にかけ、結果が1つでもあればグラフと値を更新させる
+// [引数]	pProgress	: 進み具合の表示と中止
+//			strError	: かけられなかった条件と理由を返す
+// [戻値]	フィルターの結果
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+EHsAnalResult CMuFTDRDoc::RunFilterList(IHsProgress* pProgress, CHsString& strError)
+{
+	int					nDone	= 0;
+	const EHsAnalResult	eResult	= HsRunFilterList(m_data, m_anal.filterList, pProgress, nDone, strError);
+	if (nDone > 0)
+	{
+		TouchGraphs();
+		Notify(DOC_VALUES);
+	}
+	return eResult;
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 // [関数]	CMuFTDRDoc::RunStat
 // [機能]	区間ごとの統計を求める
 // [引数]	aSegment	: 区間の一覧
@@ -749,11 +769,12 @@ void CMuFTDRDoc::ResetSeriesScale(int nCh)
 			}
 			const CHsScaleData&	channel	= m_data.GetChannel(cfg.m_nChannel);
 			// 軸の範囲は、固定していない面だけ戻す
-			if (!graph.cfg.m_bLockScale && (cfg.m_dFrom != channel.GetZero() || cfg.m_dTo != channel.GetFull()))
+			if (!graph.cfg.m_bLockScale)
 			{
-				cfg.m_dFrom	= channel.GetZero();
-				cfg.m_dTo	= channel.GetFull();
-				bChanged	= true;
+				const CHsLineChartCfg	old	= cfg;
+				cfg.SetChannelRange(channel);
+				bChanged = bChanged || cfg.m_dFrom != old.m_dFrom || cfg.m_dTo != old.m_dTo || cfg.m_dTick != old.m_dTick
+					|| cfg.m_nDigit != old.m_nDigit;
 			}
 			// 表示の桁
 			if (cfg.m_nDigit != channel.GetDigit())

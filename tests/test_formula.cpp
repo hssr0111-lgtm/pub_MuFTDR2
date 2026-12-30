@@ -864,6 +864,30 @@ namespace
 		HS_CHECK(FA.CalcSingleData(work, 0, work.GetSteps()) == EHsCalcResult::Ok);
 		HS_CHECK(work.GetChannels() == 4);
 
+		// 出力と同じTAGが整数のチャンネルなら、実数にして書く。計算しない範囲とほかのチャンネルの値は変わらない
+		{
+			HSS_TMD_DATAINFO	scaled	= HsTestInfo("A");
+			scaled.fSlope	= 0.25f;
+			scaled.fOffset	= -3.0f;
+			CHsDataMF			into;
+			HS_CHECK(HsTestLoadU16(into, temp, { scaled, HsTestInfo("B"), HsTestInfo("E") }, { 1, 10, 7, 2, 20, 8, 3, 30, 9, 4, 40, 6 }));
+			const CHsDataMF		org		= into;
+			CHsFormulaAnal		real;
+			real.AddOutput("a", "", "", 0, 100, -1);
+			real.AddOutput("E", "", "", 0, 100, -1);
+			real.SetFormaula("A=B/3\nE=B/7");
+			HS_CHECK(real.CalcSingleData(into, 1, 3) == EHsCalcResult::Ok && into.GetChannels() == 3 && into.GetStepSize() == 10);
+			HS_CHECK(into.GetChannel(0).GetDataType() == HS_TMD_TYPE_R32 && into.GetChannel(2).GetDataType() == HS_TMD_TYPE_R32);
+			HS_CHECK(into.GetChannel(1).GetDataType() == HS_TMD_TYPE_U16 && into.GetChannel(0).GetTagName() == "A");
+			for (int i = 0; i < 4; ++i)
+			{
+				const bool	bCalc	= i == 1 || i == 2;
+				HS_CHECK(into.GetData(1, i) == org.GetData(1, i));
+				HS_CHECK(into.GetData(0, i) == (bCalc ? static_cast<double>(static_cast<float>((i + 1) * 10 / 3.0)) : org.GetData(0, i)));
+				HS_CHECK(into.GetData(2, i) == (bCalc ? static_cast<double>(static_cast<float>((i + 1) * 10 / 7.0)) : org.GetData(2, i)));
+			}
+		}
+
 		// 中止では変わらない-----------------------------------------------------------------------
 		CHsDataMF	keep	= DT;
 		CancelAt	cancel(0);

@@ -30,6 +30,7 @@ namespace
 	constexpr unsigned	NEED_FORMULA	= 1u << 8;		// 演算式が使える
 	constexpr unsigned	NEED_MULTI		= 1u << 9;		// 複数区間解析の条件がある
 	constexpr unsigned	NEED_IDC		= 1u << 10;		// 積算の条件がある
+	constexpr unsigned	NEED_FILTER		= 1u << 11;		// フィルター設定の条件がある
 
 	//-----------------------------------------------------------------------------------------------------------------
 	//	目的:	履歴の項目が使える条件。種類ごとに、使える画面が違う。EHsHistory の順
@@ -45,6 +46,7 @@ namespace
 		NEED_GRAPH,		// 自動追加(連続)
 		NEED_GRAPH,		// 自動追加(指定値)
 		NEED_EXT,		// 詳細グラフの設定
+		NEED_NONE,		// フィルター設定
 	};
 }
 
@@ -211,6 +213,13 @@ const CMainFrame::SCommand* CMainFrame::GetCommands(size_t& nCount)
 		{ ID_STAT_RANGE,			NEED_GRAPH,							[](CMainFrame& f) { f.OnStatRange(); } },
 		{ ID_CLIP_DATA,				NEED_GRAPH | NEED_ONE_LINE,			[](CMainFrame& f) { f.OnClipData(); } },
 		{ ID_FILTER,				NEED_GRAPH,							[](CMainFrame& f) { f.OnFilter(); } },
+		{ ID_FILTER_OPEN,			NEED_NONE,							[](CMainFrame& f) { f.OnOpenFilterList(); },
+			[](CMainFrame& f) { return !f.m_doc.Anal().filterList.IsEmpty(); } },
+		{ ID_FILTER_SETUP,			NEED_NONE,							[](CMainFrame& f) { f.OnSetupFilterList(); } },
+		{ ID_FILTER_RUN,			NEED_DATA | NEED_FILTER,			[](CMainFrame& f) { f.RunFilterList(); } },
+		{ ID_FILTER_ON_LOAD,		NEED_NONE,
+			[](CMainFrame& f) { f.ToggleFilterOnLoad(); },
+			[](CMainFrame& f) { return f.m_doc.Anal().bFilterLoad; } },
 		{ ID_HIST2D,				NEED_GRAPH,							[](CMainFrame& f) { f.OnHist2D(); } },
 		{ ID_VIEW_SHOW_SELECTED,	NEED_NONE,							[](CMainFrame& f) { f.ToggleShowSelected(); },
 			[](CMainFrame& f) { return f.m_doc.Anal().bShowSelected; } },
@@ -304,6 +313,7 @@ unsigned CMainFrame::GetCommandState()
 	Set(NEED_FORMULA, anal.formula.IsValid());
 	Set(NEED_MULTI, anal.multi.IsMulti());
 	Set(NEED_IDC, anal.idc.IsValid());
+	Set(NEED_FILTER, !anal.filterList.IsEmpty());
 	return nState;
 }
 

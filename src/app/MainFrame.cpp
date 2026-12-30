@@ -51,6 +51,7 @@ CMainFrame::CMainFrame(const wxString& strIniPath)
 {
 	// UTC で記録された形式の日時は、設定の時間帯にして読む
 	HsImportSetTimeZone(m_settings.m_strTimeZone.utf8_str());
+	RestoreFilterList();
 
 	// アイコン、メニュー、ツールバー、ステータスバー-----------------------------------------------
 	// .ico の16画素と32画素は絵が違うので、両方を渡す

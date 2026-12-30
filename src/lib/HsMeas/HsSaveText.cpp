@@ -113,7 +113,7 @@ EHsSaveResult HsSaveText(const CHsDataMF& data, const char* pszUtf8Path, const H
 		{
 			return EHsSaveResult::OpenError;
 		}
-		TextWriter	writer{ safe.File(), option.eEncoding == EHsTmdMagic::Mk2, strTag + "\n" + strName + "\n" + strUnit + "\n" };
+		TextWriter	writer{ safe.File(), HsIsUtf8Tmd(option.eEncoding), strTag + "\n" + strName + "\n" + strUnit + "\n" };
 
 		// 行の出力=================================================================================
 		CHsDoubleArray	adAvg;

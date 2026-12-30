@@ -59,17 +59,17 @@ namespace
 	// [機能]	保存形式の選択欄を作る
 	// [引数]	pParent	: 親のウィンドウ
 	//			nId		: 部品のID
-	// [戻値]	作った選択欄。初期値は圧縮(NIFSQ8)。親が破棄する
+	// [戻値]	作った選択欄。初期値は BLOSC2。親が破棄する
 	// [備考]	なし
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	wxChoice* NewFormat(wxWindow* pParent, wxWindowID nId)
 	{
 		wxArrayString	astr;
+		astr.Add("BLOSC2");
 		astr.Add(U("無圧縮"));
-		astr.Add(U("圧縮(NIFSQ8)"));
-		astr.Add(U("高速圧縮(BLOSC2)"));
+		astr.Add(U("圧縮(NIFSQ)"));
 		wxChoice*	pChoice	= new wxChoice(pParent, nId, wxDefaultPosition, wxDefaultSize, astr);
-		pChoice->SetSelection(1);
+		pChoice->SetSelection(0);
 		return pChoice;
 	}
 
@@ -84,9 +84,9 @@ namespace
 	{
 		switch (choice.GetSelection())
 		{
-		case 1:		return HS_TMD_COMPRESS_NIFSQ8;
-		case 2:		return HS_TMD_COMPRESS_BLOSC2;
-		default:	return HS_TMD_COMPRESS_NONE;
+		case 1:		return HS_TMD_COMPRESS_NONE;
+		case 2:		return HS_TMD_COMPRESS_NIFSQ8;
+		default:	return HS_TMD_COMPRESS_BLOSC2;
 		}
 	}
 

@@ -90,7 +90,12 @@ public:
 	// 進捗を表示する。false は中止
 	bool	OnProgress(int64_t nDone, int64_t nTotal) override;
 	// 周波数ごとの表を引き伸ばしてよいか聞く
-	bool	OnExpand(int64_t nNow, int64_t nExpanded) override	{ return HsConfirmExpand(m_pParent, nNow, nExpanded, false);	}
+	bool	OnExpand(int64_t nNow, int64_t nExpanded) override
+	{
+		return m_bExpandOk || HsConfirmExpand(m_pParent, nNow, nExpanded, false);
+	}
+	//	画面側で先に確認したときは、もう聞かない
+	void	ApproveExpand()		{ m_bExpandOk = true;	}
 
 private:
 	wxWindow*							m_pParent;						// 窓の親
@@ -100,6 +105,7 @@ private:
 	wxStopWatch							m_watch;						// 開始からの時間
 	HsProgressStage						m_stage;						// 段に分ける処理の内容
 	bool								m_bStage	= false;			// true:段の内容がある
+	bool								m_bExpandOk	= false;			// true:引き伸ばしは確認済み
 	wxScopedPtr<CHsProgressWnd>			m_pWnd;		// このクラスの寿命で閉じる
 };
 

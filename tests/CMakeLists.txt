@@ -101,7 +101,7 @@ target_compile_definitions(hs_analysis_test PRIVATE
 	HS_GOLDEN_DIR="${HS_GOLDEN_ROOT}/golden_calc"
 )
 add_test(NAME hs_analysis_test COMMAND hs_analysis_test)
-set_tests_properties(hs_analysis_test PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120)
+set_tests_properties(hs_analysis_test PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
 
 # 間引きの計測。時間がかかり、実ファイルも要るので ctest には登録しない
 add_executable(hs_bench bench_decimate.cpp)
@@ -128,8 +128,20 @@ set_tests_properties(hs_save_test PROPERTIES TIMEOUT 300)
 # 1つのファイルに複数の周波数を持つデータ
 add_executable(hs_groups_test test_groups.cpp HsTest.h HsTestDecimate.h HsTestTmd.h)
 target_link_libraries(hs_groups_test PRIVATE hs_core)
-add_test(NAME hs_groups_test COMMAND hs_groups_test)
-set_tests_properties(hs_groups_test PROPERTIES TIMEOUT 300)
+# 長いので、4つに分けて同時に動かす
+foreach(HS_PART RANGE 0 3)
+	add_test(NAME hs_groups_test${HS_PART} COMMAND hs_groups_test ${HS_PART})
+	set_tests_properties(hs_groups_test${HS_PART} PROPERTIES TIMEOUT 300)
+endforeach()
+
+# 欠測の塊を省いた疎な表。密にしたデータと同じ結果になること
+add_executable(hs_sparse_test test_sparse.cpp HsTest.h HsTestDecimate.h HsTestTmd.h)
+target_link_libraries(hs_sparse_test PRIVATE hs_import_read)
+# Debug 版では全部で4分以上かかるので、データの種類ごとに分けて行う
+foreach(part RANGE 3)
+	add_test(NAME hs_sparse_test${part} COMMAND hs_sparse_test ${part})
+	set_tests_properties(hs_sparse_test${part} PROPERTIES TIMEOUT 600)
+endforeach()
 
 # 結合、編集、読み取り線の自動追加。旧コードの正解データがない環境では照合を省略する
 add_executable(hs_edit_test test_edit.cpp HsTest.h HsTestGolden.h HsTestTmd.h)

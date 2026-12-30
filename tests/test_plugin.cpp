@@ -407,7 +407,7 @@ namespace
 		HS_CHECK(!HsImportAddPlugin(nullptr));
 		Reject([](HsImportPlugin& p) { p.nAbi = HS_IMPORT_PLUGIN_ABI + 1;	});
 		Reject([](HsImportPlugin& p) { p.nAbi = 0;							});
-		HS_CHECK(HS_IMPORT_PLUGIN_ABI == 2);
+		HS_CHECK(HS_IMPORT_PLUGIN_ABI == 3);
 		Reject([](HsImportPlugin& p) { p.nText = 2;				});
 		Reject([](HsImportPlugin& p) { p.pszId = nullptr;		});
 		Reject([](HsImportPlugin& p) { p.pszId = "";			});
@@ -478,6 +478,43 @@ namespace
 			CHsDataMF	grouped;
 			HS_CHECK(HsImportFile(ToUtf8(path).c_str(), grouped, nullptr, nullptr, &pFormat) == EHsImportResult::Ok);
 			HS_CHECK((pFormat == &groups) == (nAbi == 2) && grouped.IsGrouped() == (nAbi == 2));
+		}
+		// 疎なグループ(版2のデータ部)は、版3のプラグインだけ======================================
+		{
+			CHsArray<HsTmdImageGroup>	aGroup;
+			aGroup.SetSize(1);
+			HsTmdImageGroup&	group	= aGroup[0];
+			group.dSmpRate		= 100.0;
+			group.nRows			= 10'000;
+			group.dwColumns		= 1;
+			group.dwStepSize	= 2;
+			group.abHeld.SetSize(3);
+			group.abHeld[0]		= 1;		// 先頭の塊だけを持つ
+			group.abBlank.SetSize(2);
+			CHsByteArray	abWidth;
+			CHsDWordArray	adwChannel;
+			abWidth.Add(2);
+			adwChannel.Add(0);
+			HSS_TMD_HEADER	header	= g_fakeImage.GetHeader();
+			header.fSmpRate		= 100.0f;
+			header.cSmpRateType	= HS_TMD_TIME_SEC;
+			HSS_TMD_DATAINFO	info	= g_fakeImage.GetChannel(0);
+			info.cDataType	= HS_TMD_TYPE_U16;
+			HS_CHECK(g_groupImage.Create(header, 1) && g_groupImage.SetChannel(0, info));
+			HS_CHECK(g_groupImage.AddGroups(aGroup, abWidth, adwChannel) != nullptr);
+			header				= g_groupImage.GetHeader();
+			header.nType		= HS_TMD_COMPRESS_GROUPS;
+			header.dwStepSize	= 2;
+			header.dwStepNum	= 10'000;
+			g_groupImage.SetHeader(header);
+		}
+		for (const uint32_t nAbi : { 2u, 3u })
+		{
+			groups.nAbi = nAbi;
+			HS_CHECK(HsImportAddPlugin(&groups));
+			CHsDataMF	sparse;
+			HS_CHECK(HsImportFile(ToUtf8(path).c_str(), sparse, nullptr, nullptr, &pFormat) == EHsImportResult::Ok);
+			HS_CHECK((pFormat == &groups) == (nAbi == 3) && sparse.IsSparse() == (nAbi == 3));
 		}
 		// 版1のプラグインの普通のイメージは使える
 		static HsImportPlugin	old	= FakePlugin("A_GROUPS", ReadGood, FakeFree<0>);

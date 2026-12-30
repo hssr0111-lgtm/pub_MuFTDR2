@@ -6,25 +6,13 @@
 //					データを読み直しても、統計の結果のほかは残る(旧版と同じ)
 //	作成		:	2026/12/23	渡辺　裕朗
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+#include "core/HsFilterList.h"
+#include "core/HsFilterSetting.h"
 #include "core/HsHist2D.h"
 #include "core/HsIntegAnal.h"
 #include "core/HsStatAnal.h"
-#include "lib/HsMeas/HsFilter.h"
 #include "lib/HsMeas/HsFormulaAnal.h"
 #include "lib/base/HsString.h"
-
-//---------------------------------------------------------------------------------------------------------------------
-//	目的:	フィルターの画面の前回の値
-//			微分、積分、周波数は dValue を共有する(旧版と同じ)
-//---------------------------------------------------------------------------------------------------------------------
-struct HsFilterSetting
-{
-	EHsFilterType	eType		= EHsFilterType::MovingAvg;	// フィルターの種類
-	int				nChannel	= 0;						// 対象のチャンネル番号
-	int				nAvgCount	= 5;						// 移動平均の点数
-	double			adValue[2]	= { 0.0, 0.0 };				// フィルターの係数。種類によって意味が変わる
-	bool			bAllRange	= true;						// true:全範囲に適用する
-};
 
 //---------------------------------------------------------------------------------------------------------------------
 //	目的:	解析の条件と結果をまとめて持つ
@@ -57,7 +45,12 @@ struct CAnalysisState
 	CHsIntegResult			integ;							// 積算の結果
 	bool					bIntegCalculated	= false;	// true:積算の結果が有効
 
-	HsFilterSetting			filter;	// フィルターの画面の前回の値
+	// フィルター
+	HsFilterSetting			filter;						// フィルターの画面の前回の値
+	CHsFilterCondArray		filterList;					// フィルター設定。上から順にかける条件
+	CHsString				strFilterPath;				// 最後に読み書きした .flc
+	bool					bFilterAuto		= false;	// 設定の画面のOKでかける
+	bool					bFilterLoad		= false;	// データの読込でかける
 
 	// 2次元頻度
 	HsHist2DAxis			histX;	// 2次元頻度の横軸

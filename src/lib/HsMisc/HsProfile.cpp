@@ -759,6 +759,20 @@ bool CHsProfile::WriteString(const char* pszSec, const char* pszKey, const char*
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CHsProfile::Quote
+// [機能]	読み直して同じ文字列になる、書く値を作る
+// [引数]	pszValue	: 値。nullptr は空とする
+// [戻値]	書く値
+// [備考]	読むときに外れるのは、両端の空白と、全体を囲む引用符1組。そのままで変わらない値は囲まない
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+CHsString CHsProfile::Quote(const char* pszValue)
+{
+	const std::string	str	= pszValue ? pszValue : "";
+	std::string			strKey, strRead;
+	return IsKeyLine("K=" + str, strKey, strRead) && strRead == str ? ToHsString(str) : ToHsString('"' + str + '"');
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 // [関数]	CHsProfile::GetSectionNames
 // [機能]	全部のセクション名を出現順に取り出す
 // [引数]	aNames	: セクション名を返す。重複も含む

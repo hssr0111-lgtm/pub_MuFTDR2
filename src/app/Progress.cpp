@@ -236,7 +236,7 @@ void CHsProgressWnd::Refresh()
 bool HsConfirmExpand(wxWindow* pParent, int64_t nNow, int64_t nExpanded, bool bSave)
 {
 	constexpr double	MB	= 1024.0 * 1024.0;
-	wxString	str	= U("周波数の違うデータを、一番高い周波数の表に引き伸ばします。") + "\n"
+	wxString	str	= U("周波数の違うデータや欠測を省いたデータを、一番高い周波数の表に引き伸ばします。") + "\n"
 		+ wxString::Format(U("データの大きさ: %.1f MB → %.1f MB"), static_cast<double>(nNow) / MB,
 			static_cast<double>(nExpanded) / MB);
 	if (bSave)

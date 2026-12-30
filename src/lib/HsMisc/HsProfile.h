@@ -49,6 +49,8 @@ public:
 	int					GetInt(const char* pszSec, const char* pszKey, int nDefault) const;						// 値を整数で返す。キーがないか空なら nDefault
 	//	改行などで行が壊れる名前や値は false
 	bool				WriteString(const char* pszSec, const char* pszKey, const char* pszValue);
+	//	読み直して同じ文字列になる、書く値を作る。両端に引用符か空白のある値だけを、引用符で囲む
+	static CHsString	Quote(const char* pszValue);
 	bool				HasKey(const char* pszSec, const char* pszKey) const;	// キーがあるか
 	//	出現順。重複も含む
 	void				GetSectionNames(CHsStringArray& aNames) const;

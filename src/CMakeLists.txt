@@ -18,6 +18,10 @@ add_library(hs_core STATIC
 	core/HsBatch.h
 	core/HsChartScale.cpp
 	core/HsChartScale.h
+	core/HsFilterList.cpp
+	core/HsFilterList.h
+	core/HsFilterSetting.cpp
+	core/HsFilterSetting.h
 	core/HsDecimate.cpp
 	core/HsDecimate.h
 	core/HsDecimateMulti.cpp

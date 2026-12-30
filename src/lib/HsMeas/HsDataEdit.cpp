@@ -11,6 +11,8 @@
 #include <new>
 #include <utility>
 
+#include "lib/HsMeas/HsGroupEdit.h"
+
 namespace
 {
 	constexpr int64_t	PROGRESS_COUNT		= 200;					// 1回の操作で進み具合を知らせる回数の目安
@@ -100,6 +102,39 @@ namespace
 	}
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	RunDense
+	// [機能]	疎な表を持つデータは、聞いてから密にした写しに操作をして、成功したら入れ替える
+	// [引数]	data		: 対象のデータ
+	//			pProgress	: 進み具合と確認の通知先、nullptr なら聞かない
+	//			func		: 写しに行う操作。EHsEditResult(CHsDataMF&)
+	// [戻値]	操作の結果。断られたら Canceled。Ok 以外は data を変えない
+	// [備考]	なし
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	template <class FUNC>
+	EHsEditResult RunDense(CHsDataMF& data, IHsProgress* pProgress, FUNC func)
+	{
+		try
+		{
+			CHsDataMF			dense	= data;
+			const EHsLoadResult	eDense	= dense.AskMakeDense(pProgress);
+			if (eDense != EHsLoadResult::Ok)
+			{
+				return FromLoadResult(eDense);
+			}
+			const EHsEditResult	eResult	= func(dense);
+			if (eResult == EHsEditResult::Ok)
+			{
+				data = std::move(dense);
+			}
+			return eResult;
+		}
+		catch (const std::bad_alloc&)
+		{
+			return EHsEditResult::NoMemory;
+		}
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	// [関数]	IsOutOfRatio
 	// [機能]	2つの値が、比で 0.00001 を超えて違うかを調べる
 	// [引数]	d1	: 比べる値
@@ -154,6 +189,10 @@ void CHsDataEdit::CopyHeader(const CHsDataMF& src, CHsDataMF& dst, int64_t nStep
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 EHsEditResult CHsDataEdit::ChangeFreq(CHsDataMF& data, float fFreqHz, IHsProgress* pProgress)
 {
+	if (data.IsSparse())
+	{
+		return RunDense(data, pProgress, [&](CHsDataMF& dense) { return ChangeFreq(dense, fFreqHz, pProgress); });
+	}
 	if (data.IsGrouped())
 	{
 		return RunExpanded(data, pProgress, [&](CHsDataMF& flat) { return ChangeFreq(flat, fFreqHz, pProgress); });
@@ -202,32 +241,51 @@ EHsEditResult CHsDataEdit::ChangeFreq(CHsDataMF& data, float fFreqHz, IHsProgres
 		}
 		const int		nChannels	= data.GetChannels();
 		const int64_t	nInterval	= Interval(nSteps);
-		// 全ステップの補間-------------------------------------------------------------------------
-		for (int64_t i = 0; i < nSteps; ++i)
+		const int64_t	nLast		= data.m_nAbsSteps - 1;
+		const uint8_t*	pSrc		= data.m_abData.GetData();
+		uint8_t*		pDst		= work.m_abData.GetData();
+		// 全ステップの補間。行のまとまりごとに、チャンネルを順に計算する---------------------------
+		constexpr int64_t	BLOCK	= 64;			// 全チャンネルを読む間、行がキャッシュに残る行数
+		int64_t				anRow[BLOCK], anPos1[BLOCK], anPos2[BLOCK];		// 補間する行と、前後の元の行
+		double				adRatio[BLOCK], adV1[BLOCK], adV2[BLOCK];		// 補間の割合と、前後の値
+		int64_t				nEnd	= 0;
+		for (int64_t nTop = 0; nTop < nSteps; nTop = nEnd)
 		{
-			if (i % nInterval == 0 && !Notify(pProgress, i, nSteps))
+			if (nTop % nInterval == 0 && !Notify(pProgress, nTop, nSteps))
 			{
 				return EHsEditResult::Canceled;
 			}
-			// 旧版の実行ファイルと同じ丸め。元の行は double の位置で選び、補間の割合は float の位置から作る
-			const double	dPos	= static_cast<double>(fRatio) * static_cast<double>(i);
-			const int64_t	nPos1	= static_cast<int64_t>(std::floor(dPos));
-			const int64_t	nPos2	= static_cast<int64_t>(std::ceil(dPos));
-			// 元の行に重なる位置は、行をそのまま写す-----------------------------------------------
-			if (nPos1 == nPos2)
+			// 進み具合を知らせる行で区切る
+			nEnd = std::min({ nTop + BLOCK, (nTop / nInterval + 1) * nInterval, nSteps });
+			int64_t	nCount	= 0;					// 補間する行の数
+			for (int64_t i = nTop; i < nEnd; ++i)
 			{
-				// 元の点数に達した位置は末尾の行
-				const int64_t	nSrc	= std::min(nPos1, data.m_nAbsSteps - 1);
-				std::memcpy(work.m_abData.GetData() + i * nStepSize, data.m_abData.GetData() + nSrc * nStepSize,
-					static_cast<size_t>(nStepSize));
-				continue;
+				// 旧版の実行ファイルと同じ丸め。元の行は double の位置で選び、補間の割合は float の位置から作る
+				const double	dPos	= static_cast<double>(fRatio) * static_cast<double>(i);
+				const int64_t	nPos1	= static_cast<int64_t>(std::floor(dPos));
+				const int64_t	nPos2	= static_cast<int64_t>(std::ceil(dPos));
+				// 元の行に重なる位置は、行をそのまま写す。元の点数に達した位置は末尾の行
+				if (nPos1 == nPos2)
+				{
+					std::memcpy(pDst + i * nStepSize, pSrc + std::min(nPos1, nLast) * nStepSize, static_cast<size_t>(nStepSize));
+					continue;
+				}
+				anRow[nCount]	= i;
+				anPos1[nCount]	= std::min(nPos1, nLast);
+				anPos2[nCount]	= std::min(nPos2, nLast);
+				adRatio[nCount]	= static_cast<double>(static_cast<float>(dPos)) - static_cast<double>(static_cast<float>(nPos1));
+				++nCount;
 			}
-			const double	dRatio	= static_cast<double>(static_cast<float>(dPos)) - static_cast<double>(static_cast<float>(nPos1));
 			for (int j = 0; j < nChannels; ++j)
 			{
-				const double	dV1	= data.GetData(j, nPos1, false);
-				const double	dV2	= data.GetData(j, nPos2, false);
-				work.SetData(j, i, dV1 + (dV2 - dV1) * dRatio, false);
+				const CHsScaleData&	scale	= data.m_aScale[j];
+				scale.GetValuesAt(pSrc, nStepSize, anPos1, nCount, adV1);
+				scale.GetValuesAt(pSrc, nStepSize, anPos2, nCount, adV2);
+				for (int64_t k = 0; k < nCount; ++k)
+				{
+					adV1[k] += (adV2[k] - adV1[k]) * adRatio[k];
+				}
+				work.m_aScale[j].SetValuesAt(pDst, nStepSize, anRow, nCount, adV1);
 			}
 		}
 		if (!Notify(pProgress, nSteps, nSteps))
@@ -272,17 +330,35 @@ HsMargeResult CHsDataEdit::Marge(CHsDataMF& data, const CHsDataMF& add, int64_t 
 	}
 	try
 	{
-		// グループがあれば、引き伸ばしてから重ねる=================================================
-		if (data.IsGrouped())
+		// 疎な表は、聞いてから両方を密にした写しで重ねる===========================================
+		if (data.IsSparse() || add.IsSparse())
 		{
-			const EHsEditResult	eRun	= RunExpanded(data, pProgress, [&](CHsDataMF& flat)
+			if (pProgress && !pProgress->OnExpand(data.GetRawSize() + add.GetRawSize(), data.GetDenseSize() + add.GetDenseSize()))
 			{
-				result = Marge(flat, add, nPosOrg, nPosAdd, pProgress, bConvertRate);
-				return result.eResult;
-			});
-			return eRun == EHsEditResult::Ok || eRun == result.eResult ? result : Fail(eRun);
+				return Fail(EHsEditResult::Canceled);
+			}
+			CHsDataMF		dense		= data;
+			CHsDataMF		denseAdd	= add;
+			EHsLoadResult	eDense		= dense.MakeDense(-1, pProgress);
+			if (eDense == EHsLoadResult::Ok)
+			{
+				eDense = denseAdd.MakeDense(-1, pProgress);
+			}
+			if (eDense != EHsLoadResult::Ok)
+			{
+				return Fail(FromLoadResult(eDense));
+			}
+			result = Marge(dense, denseAdd, nPosOrg, nPosAdd, pProgress, bConvertRate);
+			if (result.eResult == EHsEditResult::Ok)
+			{
+				data = std::move(dense);
+			}
+			return result;
 		}
-		if (add.IsGrouped())
+
+		// 周波数の変換が要るグループは、引き伸ばしてから重ねる=====================================
+		const bool	bGroups	= CHsGroupEdit::CanMarge(data, add);
+		if (add.IsGrouped() && !bGroups)
 		{
 			CHsDataMF			flat;
 			const EHsLoadResult	eExpand	= flat.AssignExpanded(add, pProgress);
@@ -338,6 +414,14 @@ HsMargeResult CHsDataEdit::Marge(CHsDataMF& data, const CHsDataMF& add, int64_t 
 			return Fail(EHsEditResult::OutOfRange);
 		}
 
+		// 追加側にグループがあれば、周波数ごとの表のまま加える=====================================
+		if (bGroups)
+		{
+			const EHsEditResult	eMarge	= CHsGroupEdit::Marge(data, add, anSrc, nPosOrg - nPosAdd, pProgress);
+			result.nAdded = static_cast<int>(aAdd.GetSize());
+			return eMarge == EHsEditResult::Ok ? result : Fail(eMarge);
+		}
+
 		// data の後ろにチャンネルを増やした領域の作成==============================================
 		CHsDataMF			work;
 		const EHsLoadResult	eLoad	= work.AssignAppended(data, aAdd, pProgress);
@@ -352,6 +436,10 @@ HsMargeResult CHsDataEdit::Marge(CHsDataMF& data, const CHsDataMF& add, int64_t 
 		const int64_t	nOffset		= nPosOrg - nPosAdd;
 		const int64_t	nSteps		= work.m_nAbsSteps;
 		const int64_t	nInterval	= Interval(nSteps);
+		// data にグループがあれば、共通の時間軸の表に入っている
+		CHsDataGroup*	pGroup		= work.IsGrouped() ? &work.m_aGroup[work.m_anGroup[nOrg]] : nullptr;
+		uint8_t*		pTable		= pGroup ? pGroup->m_abData.GetData() : work.m_abData.GetData();
+		const int64_t	nRowSize	= pGroup ? pGroup->m_dwStepSize : work.m_dwStepSize;
 		for (int64_t y = 0; y < nSteps; ++y)
 		{
 			if (y % nInterval == 0 && !Notify(pProgress, y, nSteps))
@@ -365,7 +453,7 @@ HsMargeResult CHsDataEdit::Marge(CHsDataMF& data, const CHsDataMF& add, int64_t 
 				continue;
 			}
 			const uint8_t*	pSrc	= pAdd->m_abData.GetData() + nPos * static_cast<int64_t>(pAdd->m_dwStepSize);
-			uint8_t*		pDst	= work.GetStepData(y);
+			uint8_t*		pDst	= pTable + y * nRowSize;
 			for (int k = 0; k < static_cast<int>(anSrc.GetSize()); )
 			{
 				const CHsScaleData&	src	= pAdd->GetChannel(anSrc[k]);
@@ -479,6 +567,20 @@ int64_t CHsDataEdit::CalcAppendGap(const CHsDataMF& data, const CHsDataMF& add)
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CHsDataEdit::WillExpandAppend
+// [機能]	連結で、周波数ごとの表を引き伸ばすかを調べる
+// [引数]	data	: 現在のデータ
+//			add		: 追加するデータ
+// [戻値]	true:引き伸ばすか密にする(グループの周波数の並びが違う、疎な表がある)
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+bool CHsDataEdit::WillExpandAppend(const CHsDataMF& data, const CHsDataMF& add)
+{
+	return data.IsSparse() || add.IsSparse()
+		|| ((data.IsGrouped() || add.IsGrouped()) && !CHsGroupEdit::CanAppend(data, add));
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 // [関数]	CHsDataEdit::Append
 // [機能]	data の後ろに nGapSteps の空き(生値0)と add を連結する
 // [引数]	data		: 対象のデータ
@@ -495,17 +597,6 @@ EHsEditResult CHsDataEdit::Append(CHsDataMF& data, const CHsDataMF& add, int64_t
 	{
 		return EHsEditResult::NoData;
 	}
-	// グループがあれば、引き伸ばしてから連結する
-	if (data.IsGrouped())
-	{
-		return RunExpanded(data, pProgress, [&](CHsDataMF& flat) { return Append(flat, add, nGapSteps, pProgress); });
-	}
-	if (add.IsGrouped())
-	{
-		CHsDataMF			flat;
-		const EHsLoadResult	eExpand	= flat.AssignExpanded(add, pProgress);
-		return eExpand != EHsLoadResult::Ok ? FromLoadResult(eExpand) : Append(data, flat, nGapSteps, pProgress);
-	}
 	if (nGapSteps < 0)
 	{
 		return EHsEditResult::BadArgument;
@@ -521,6 +612,53 @@ EHsEditResult CHsDataEdit::Append(CHsDataMF& data, const CHsDataMF& add, int64_t
 		return EHsEditResult::TooLarge;
 	}
 	const int64_t	nTotal	= nOld + nGapSteps + add.m_nAbsSteps;
+	// 疎な表は、聞いてから密にする
+	if (data.IsSparse() || add.IsSparse())
+	{
+		if (pProgress && !pProgress->OnExpand(data.GetRawSize() + add.GetRawSize(), data.GetDenseSize() + add.GetDenseSize()))
+		{
+			return EHsEditResult::Canceled;
+		}
+		try
+		{
+			CHsDataMF		dense		= data;
+			CHsDataMF		denseAdd	= add;
+			EHsLoadResult	eDense		= dense.MakeDense(-1, pProgress);
+			if (eDense == EHsLoadResult::Ok)
+			{
+				eDense = denseAdd.MakeDense(-1, pProgress);
+			}
+			if (eDense != EHsLoadResult::Ok)
+			{
+				return FromLoadResult(eDense);
+			}
+			const EHsEditResult	eResult	= Append(dense, denseAdd, nGapSteps, pProgress);
+			if (eResult == EHsEditResult::Ok)
+			{
+				data = std::move(dense);
+			}
+			return eResult;
+		}
+		catch (const std::bad_alloc&)
+		{
+			return EHsEditResult::NoMemory;
+		}
+	}
+	// 周波数の並びが同じなら、周波数ごとの表のまま連結する。違えば、引き伸ばしてから連結する=======
+	if (CHsGroupEdit::CanAppend(data, add))
+	{
+		return CHsGroupEdit::Append(data, &add, nGapSteps, pProgress);
+	}
+	if (data.IsGrouped())
+	{
+		return RunExpanded(data, pProgress, [&](CHsDataMF& flat) { return Append(flat, add, nGapSteps, pProgress); });
+	}
+	if (add.IsGrouped())
+	{
+		CHsDataMF			flat;
+		const EHsLoadResult	eExpand	= flat.AssignExpanded(add, pProgress);
+		return eExpand != EHsLoadResult::Ok ? FromLoadResult(eExpand) : Append(data, flat, nGapSteps, pProgress);
+	}
 	// 連結後のデータの作成=========================================================================
 	try
 	{
@@ -572,10 +710,6 @@ EHsEditResult CHsDataEdit::Append(CHsDataMF& data, const CHsDataMF& add, int64_t
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 EHsEditResult CHsDataEdit::AppendBlank(CHsDataMF& data, int64_t nSteps, IHsProgress* pProgress)
 {
-	if (data.IsGrouped())
-	{
-		return RunExpanded(data, pProgress, [&](CHsDataMF& flat) { return AppendBlank(flat, nSteps, pProgress); });
-	}
 	// 条件チェック=================================================================================
 	if (data.m_nAbsSteps <= 0)
 	{
@@ -590,9 +724,17 @@ EHsEditResult CHsDataEdit::AppendBlank(CHsDataMF& data, int64_t nSteps, IHsProgr
 	{
 		return EHsEditResult::TooLarge;
 	}
+	if (data.IsSparse())
+	{
+		return RunDense(data, pProgress, [&](CHsDataMF& dense) { return AppendBlank(dense, nSteps, pProgress); });
+	}
 	if (!Notify(pProgress, 0, nSteps))
 	{
 		return EHsEditResult::Canceled;
+	}
+	if (data.IsGrouped())
+	{
+		return CHsGroupEdit::Append(data, nullptr, nSteps, pProgress);
 	}
 	// 領域の追加===================================================================================
 	// 失敗や中止では内容は変わらない。大きな指定でも進捗の表示と中止ができるように、分けて増やす
@@ -631,11 +773,6 @@ EHsEditResult CHsDataEdit::AppendBlank(CHsDataMF& data, int64_t nSteps, IHsProgr
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 EHsEditResult CHsDataEdit::InsertChannels(CHsDataMF& data, int nAfter, int nType, int nCount, IHsProgress* pProgress)
 {
-	if (data.IsGrouped())
-	{
-		return RunExpanded(data, pProgress,
-			[&](CHsDataMF& flat) { return InsertChannels(flat, nAfter, nType, nCount, pProgress); });
-	}
 	const int	nChannels	= data.GetChannels();
 	// 条件チェック=================================================================================
 	if (data.m_nAbsSteps <= 0 || nChannels <= 0)
@@ -695,6 +832,11 @@ EHsEditResult CHsDataEdit::InsertChannels(CHsDataMF& data, int nAfter, int nType
 			}
 		}
 
+		if (data.IsGrouped())
+		{
+			return CHsGroupEdit::InsertChannels(data, work.m_aScale, nNext, nCount, pProgress);
+		}
+
 		// 1ステップの大きさと、各チャンネルの位置==================================================
 		// 今のチャンネルが使っている大きさ。後ろの余りは引き継がない
 		CHsScaleDataArray	aOld	= data.m_aScale;
@@ -736,6 +878,206 @@ EHsEditResult CHsDataEdit::InsertChannels(CHsDataMF& data, int nAfter, int nType
 			return EHsEditResult::Canceled;
 		}
 		data = std::move(work);
+		return EHsEditResult::Ok;
+	}
+	catch (const std::bad_alloc&)
+	{
+		return EHsEditResult::NoMemory;
+	}
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CHsDataEdit::ChangeToReal
+// [機能]	整数のチャンネルを、値を変えずに実数のチャンネルにする
+// [引数]	data		: 対象のデータ
+//			anChannel	: チャンネルの番号の並び。整数でないものは変えない
+//			pProgress	: 進み具合の通知先、nullptr なら通知しない
+// [戻値]	Ok、BadArgument、TooLarge、NoMemory、Canceled。Ok 以外は data を変えない
+// [備考]	周波数ごとの表を持つデータでは、変えるチャンネルのある表だけを作り直す
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+EHsEditResult CHsDataEdit::ChangeToReal(CHsDataMF& data, const CHsIntArray& anChannel, IHsProgress* pProgress)
+{
+	// 元の行の続いた範囲を、新しい行のどこに写すか
+	struct Run
+	{
+		uint32_t	dwFrom	= 0;		// 元の行の中の位置
+		uint32_t	dwTo	= 0;		// 新しい行の中の位置
+		uint32_t	dwSize	= 0;		// 大きさ [byte]
+	};
+	const int	nChannels	= data.GetChannels();
+	const int	nTables		= std::max(1, data.GetGroupCount());
+	try
+	{
+		// 変えるチャンネルのある疎な表は、聞いてから密にする=======================================
+		CHsIntArray	anSparse;
+		for (int64_t i = 0; data.IsSparse() && i < anChannel.GetSize(); ++i)
+		{
+			const int	nCh	= anChannel[i];
+			if (nCh >= 0 && nCh < nChannels && data.m_aScale[nCh].IsInteger()
+				&& data.m_aGroup[data.m_anGroup[nCh]].IsSparse() && anSparse.Add(nCh) < 0)
+			{
+				return EHsEditResult::NoMemory;
+			}
+		}
+		if (!anSparse.IsEmpty())
+		{
+			CHsDataMF			dense	= data;
+			const EHsLoadResult	eDense	= dense.AskMakeDense(anSparse, pProgress);
+			if (eDense != EHsLoadResult::Ok)
+			{
+				return FromLoadResult(eDense);
+			}
+			const EHsEditResult	eResult	= ChangeToReal(dense, anChannel, pProgress);
+			if (eResult == EHsEditResult::Ok)
+			{
+				data = std::move(dense);
+			}
+			return eResult;
+		}
+		// チャンネルの設定と、新しい行の中の位置===================================================
+		CHsScaleDataArray	aScale	= data.m_aScale;
+		CHsIntArray			anTable;
+		CHsIntArray			anChange;		// 表ごとの、変えるチャンネルの数
+		CHsDWordArray		adwStep;
+		if (!anTable.SetSize(nChannels) || !anChange.SetSize(nTables))
+		{
+			return EHsEditResult::NoMemory;
+		}
+		for (int i = 0; i < nChannels; ++i)
+		{
+			anTable[i] = data.GetChannelGroup(i);
+		}
+		bool	bChange	= false;
+		for (int64_t i = 0; i < anChannel.GetSize(); ++i)
+		{
+			const int	nCh	= anChannel[i];
+			if (nCh < 0 || nCh >= nChannels)
+			{
+				return EHsEditResult::BadArgument;
+			}
+			if (aScale[nCh].IsInteger())
+			{
+				aScale[nCh].ChangeToReal();
+				++anChange[anTable[nCh]];
+				bChange = true;
+			}
+		}
+		if (!bChange)
+		{
+			return EHsEditResult::Ok;
+		}
+		if (!CHsDataMF::MakeGroupOffsets(aScale, anTable, nTables, adwStep))
+		{
+			return EHsEditResult::TooLarge;
+		}
+		// 表を作り直す=============================================================================
+		CHsArray<CHsByteArray>	aTable;
+		if (!aTable.SetSize(nTables))
+		{
+			return EHsEditResult::NoMemory;
+		}
+		for (int t = 0; t < nTables; ++t)
+		{
+			// 変えるチャンネルのない表は、そのまま使う(普通の表では起きない)
+			if (anChange[t] == 0)
+			{
+				for (int i = 0; i < nChannels; ++i)
+				{
+					if (anTable[i] == t)
+					{
+						aScale[i].SetOffsetInStep(data.m_aScale[i].GetOffsetInStep());
+					}
+				}
+				adwStep[t] = data.m_aGroup[t].m_dwStepSize;
+				continue;
+			}
+			const CHsDataGroup*	pGroup	= data.IsGrouped() ? &data.m_aGroup[t] : nullptr;
+			const uint8_t*		pFrom	= pGroup ? pGroup->m_abData.GetData() : data.TableTop();
+			const int64_t		nRows	= pGroup ? pGroup->m_nRows : data.m_nAbsSteps;
+			const int64_t		nOld	= pGroup ? pGroup->m_dwStepSize : data.m_dwStepSize;
+			const int64_t		nNew	= adwStep[t];
+			if (!FitsSize(nRows, nNew))
+			{
+				return EHsEditResult::TooLarge;
+			}
+			// 写す範囲と、変えるチャンネル---------------------------------------------------------
+			CHsArray<Run>	aRun;
+			CHsIntArray		anReal;
+			for (int i = 0; i < nChannels; i += std::max(1, aScale[i].GetBitCount()))
+			{
+				if (anTable[i] != t)
+				{
+					continue;
+				}
+				const CHsScaleData&	src	= data.m_aScale[i];
+				if (src.GetDataType() != aScale[i].GetDataType())
+				{
+					if (anReal.Add(i) < 0)
+					{
+						return EHsEditResult::NoMemory;
+					}
+					continue;
+				}
+				const Run	run		= { src.GetOffsetInStep(), aScale[i].GetOffsetInStep(), static_cast<uint32_t>(src.GetDataSize()) };
+				Run*		pLast	= aRun.IsEmpty() ? nullptr : &aRun[aRun.GetSize() - 1];
+				if (pLast && pLast->dwFrom + pLast->dwSize == run.dwFrom && pLast->dwTo + pLast->dwSize == run.dwTo)
+				{
+					pLast->dwSize += run.dwSize;
+				}
+				else if (aRun.Add(run) < 0)
+				{
+					return EHsEditResult::NoMemory;
+				}
+			}
+			// 全部の行を写す-----------------------------------------------------------------------
+			if (!aTable[t].SetSize(nRows * nNew))
+			{
+				return EHsEditResult::NoMemory;
+			}
+			const int64_t	nInterval	= Interval(nRows);
+			for (int64_t y = 0; y < nRows; ++y)
+			{
+				if (y % nInterval == 0 && !Notify(pProgress, y, nRows))
+				{
+					return EHsEditResult::Canceled;
+				}
+				const uint8_t*	pSrc	= pFrom + y * nOld;
+				uint8_t*		pDst	= aTable[t].GetData() + y * nNew;
+				for (int64_t i = 0; i < aRun.GetSize(); ++i)
+				{
+					std::memcpy(pDst + aRun[i].dwTo, pSrc + aRun[i].dwFrom, aRun[i].dwSize);
+				}
+				for (int64_t i = 0; i < anReal.GetSize(); ++i)
+				{
+					aScale[anReal[i]].SetValue(pDst, data.m_aScale[anReal[i]].GetValue(pSrc));
+				}
+			}
+		}
+		// 結果の反映===============================================================================
+		int64_t	nTotal	= 0;
+		for (int t = 0; t < nTables; ++t)
+		{
+			nTotal += adwStep[t];
+		}
+		if (nTotal > static_cast<int64_t>(UINT32_MAX))
+		{
+			return EHsEditResult::TooLarge;
+		}
+		for (int t = 0; t < nTables; ++t)
+		{
+			if (anChange[t] > 0 && data.IsGrouped())
+			{
+				data.m_aGroup[t].m_abData		= std::move(aTable[t]);
+				data.m_aGroup[t].m_dwStepSize	= adwStep[t];
+			}
+			else if (anChange[t] > 0)
+			{
+				data.m_abData	= std::move(aTable[t]);
+				data.m_pView	= nullptr;
+			}
+		}
+		data.m_aScale		= std::move(aScale);
+		data.m_dwStepSize	= static_cast<uint32_t>(nTotal);
 		return EHsEditResult::Ok;
 	}
 	catch (const std::bad_alloc&)
@@ -791,11 +1133,6 @@ EHsEditResult CHsDataEdit::CheckDeleteRange(const CHsDataMF& data, int64_t nStar
 EHsEditResult CHsDataEdit::DeleteRange(CHsDataMF& data, int64_t nStart, int64_t nEnd, IHsProgress* pProgress,
 	bool bDelay)
 {
-	if (data.IsGrouped())
-	{
-		return RunExpanded(data, pProgress,
-			[&](CHsDataMF& flat) { return DeleteRange(flat, nStart, nEnd, pProgress, bDelay); });
-	}
 	// 条件チェック=================================================================================
 	if (data.m_nAbsSteps <= 0)
 	{
@@ -805,6 +1142,15 @@ EHsEditResult CHsDataEdit::DeleteRange(CHsDataMF& data, int64_t nStart, int64_t 
 	if (eCheck != EHsEditResult::Ok)
 	{
 		return eCheck;
+	}
+	if (data.IsSparse())
+	{
+		return RunDense(data, pProgress,
+			[&](CHsDataMF& dense) { return DeleteRange(dense, nStart, nEnd, pProgress, bDelay); });
+	}
+	if (data.IsGrouped())
+	{
+		return CHsGroupEdit::DeleteRange(data, nStart, nEnd, pProgress, bDelay);
 	}
 	const int64_t	nStepSize	= data.m_dwStepSize;
 	const int64_t	nRemove		= nEnd - nStart + 1;
@@ -891,11 +1237,6 @@ EHsEditResult CHsDataEdit::DeleteRange(CHsDataMF& data, int64_t nStart, int64_t 
 EHsEditResult CHsDataEdit::RemoveNoData(CHsDataMF& data, int nCh, double dThreshold, int64_t* pnRemoved,
 	IHsProgress* pProgress, CHsInt64Array* panLine)
 {
-	if (data.IsGrouped())
-	{
-		return RunExpanded(data, pProgress,
-			[&](CHsDataMF& flat) { return RemoveNoData(flat, nCh, dThreshold, pnRemoved, pProgress, panLine); });
-	}
 	// 条件チェック=================================================================================
 	if (pnRemoved)
 	{
@@ -908,6 +1249,11 @@ EHsEditResult CHsDataEdit::RemoveNoData(CHsDataMF& data, int nCh, double dThresh
 	if (nCh < 0 || nCh >= data.GetChannels())
 	{
 		return EHsEditResult::BadArgument;
+	}
+	if (data.IsSparse())
+	{
+		return RunDense(data, pProgress, [&](CHsDataMF& dense)
+			{ return RemoveNoData(dense, nCh, dThreshold, pnRemoved, pProgress, panLine); });
 	}
 	// 読み取り線の位置の準備=======================================================================
 	const int64_t	nSteps		= data.m_nAbsSteps;
@@ -962,14 +1308,35 @@ EHsEditResult CHsDataEdit::RemoveNoData(CHsDataMF& data, int nCh, double dThresh
 	try
 	{
 		CHsDataMF	work;
-		CopyHeader(data, work, nKept);
-		work.m_aScale	= data.m_aScale;
-		if (!work.m_abData.SetSize(nKept * nStepSize))
+		// グループがあれば、残る位置の一覧から周波数ごとに写す-------------------------------------
+		if (data.IsGrouped())
 		{
-			return EHsEditResult::NoMemory;
+			CHsByteArray	abKept;
+			if (!abKept.SetSize(nSteps))
+			{
+				return EHsEditResult::NoMemory;
+			}
+			for (int64_t i = 0; i < nSteps; ++i)
+			{
+				abKept[i] = IsKept(i);
+			}
+			const EHsEditResult	eKeep	= CHsGroupEdit::KeepSteps(data, work, abKept, nKept, pProgress);
+			if (eKeep != EHsEditResult::Ok)
+			{
+				return eKeep;
+			}
+		}
+		else
+		{
+			CopyHeader(data, work, nKept);
+			work.m_aScale	= data.m_aScale;
+			if (!work.m_abData.SetSize(nKept * nStepSize))
+			{
+				return EHsEditResult::NoMemory;
+			}
 		}
 		int64_t	nPos	= 0;
-		for (int64_t i = 0; i < nSteps; ++i)
+		for (int64_t i = 0; i < nSteps && !data.IsGrouped(); ++i)
 		{
 			if (i % nInterval == 0 && !Notify(pProgress, nSteps + i, nSteps * 2))
 			{

@@ -39,7 +39,7 @@ bool CHsDispLimit::IsLimit(double dValue) const
 	case 1:		return m_dThreshold <= dValue;
 	case 2:		return m_dThreshold < dValue;
 	case 3:		return m_dThreshold > dValue;
-	case 4:		return m_dThreshold > dValue;
+	case 4:		return m_dThreshold >= dValue;
 	}
 	return false;
 }

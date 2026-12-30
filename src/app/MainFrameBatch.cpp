@@ -288,16 +288,15 @@ namespace
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	// [関数]	SaveOption
-	// [機能]	一括処理の保存の条件を作る。形式は読み込んだデータと同じ
-	// [引数]	data		: 保存するデータ
-	//			nCompress	: 圧縮の方式(HS_TMD_COMPRESS_*)
+	// [機能]	一括処理の保存の条件を作る
+	// [引数]	nCompress	: 圧縮の方式(HS_TMD_COMPRESS_*)
 	// [戻値]	保存の条件
-	// [備考]	なし
+	// [備考]	文字コードは、BLOSC2 が UTF-8、ほかは旧版で開ける Shift_JIS
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-	HsTmdSaveOption SaveOption(const CHsDataMF& data, int32_t nCompress)
+	HsTmdSaveOption SaveOption(int32_t nCompress)
 	{
 		HsTmdSaveOption	option;
-		option.eMagic		= data.GetMagicType();
+		option.eMagic		= nCompress == HS_TMD_COMPRESS_BLOSC2 ? EHsTmdMagic::Mk3 : EHsTmdMagic::Mk1;
 		option.nCompress	= nCompress;
 		return option;
 	}
@@ -358,7 +357,7 @@ void CMainFrame::OnBatchConvert()
 		[this, nCompress](CHsDataMF& data, const wxString& strInput, const wxString& strOutput, CBatchProgress& progress,
 			SBatchNotes& notes)
 		{
-			return SaveOutput(this, data, strInput, strOutput, SaveOption(data, nCompress), progress, notes);
+			return SaveOutput(this, data, strInput, strOutput, SaveOption(nCompress), progress, notes);
 		}, "%sを処理中");
 }
 
@@ -422,7 +421,7 @@ void CMainFrame::OnBatchCut()
 		[this, nCompress, nFrom, nTo](CHsDataMF& data, const wxString& strInput, const wxString& strOutput, CBatchProgress& progress,
 			SBatchNotes& notes)
 		{
-			HsTmdSaveOption	option	= SaveOption(data, nCompress);
+			HsTmdSaveOption	option	= SaveOption(nCompress);
 			if (!HsCutRange(data, nFrom, nTo, option.nStart, option.nEnd))
 			{
 				return U("保存範囲にデータがありません。");
@@ -491,8 +490,8 @@ void CMainFrame::OnBatchPickup()
 		{
 			CHsDataMF		dst;
 			CHsStringArray	aMissing;
-			// 周波数ごとの表を持つデータは、抽出で引き伸ばす
-			if (data.IsGrouped() && !AskExpand(this, data, notes))
+			// 周波数ごとの表のまま抽出できない設定なら、引き伸ばす
+			if (HsPickupWillExpand(data, aCh) && !AskExpand(this, data, notes))
 			{
 				return wxString(U("周波数ごとの表を引き伸ばさないため、抽出していません。"));
 			}
@@ -506,7 +505,7 @@ void CMainFrame::OnBatchPickup()
 			default:							return wxString();
 			}
 			// 保存に成功したら、無かったタグを記録する
-			const wxString	strError	= SaveOutput(this, dst, strInput, strOutput, SaveOption(dst, nCompress), progress, notes);
+			const wxString	strError	= SaveOutput(this, dst, strInput, strOutput, SaveOption(nCompress), progress, notes);
 			if (strError.empty() && aMissing.GetSize() > 0)
 			{
 				wxString	strTags;
@@ -623,7 +622,7 @@ void CMainFrame::OnAppendFile()
 		nGap = 0;
 	}
 	if (!HsUi().ConfirmNo(this, U("現在のファイルに\n[") + strPath + U("]\nを追加します\nよろしいですか？"))
-		|| !ConfirmEditExpand(&add))
+		|| !ConfirmAppendExpand(add))
 	{
 		return;
 	}
@@ -632,6 +631,7 @@ void CMainFrame::OnAppendFile()
 	{
 		wxBusyCursor	cursor;
 		CProgressBox	progress(this, U("ファイルの追加"), U("データ追加中"), &CUiHost::OnEditProgress);
+		progress.ApproveExpand();		// ConfirmAppendExpand で確認した
 		eResult = m_doc.Append(add, nGap, &progress);
 	}
 	ReportEditError(eResult);
@@ -675,9 +675,9 @@ void CMainFrame::OnAppendFiles()
 			CHsDataMF	add;
 			progress.SetStep(U("ファイル読み込み中"));
 			bOk = bOk && LoadOther(astrInput[i], add, &progress) == EHsImportResult::Ok;
-			if (bOk && !bAsked && (m_doc.GetData().IsGrouped() || add.IsGrouped()))
+			if (bOk && !bAsked && CHsDataEdit::WillExpandAppend(m_doc.GetData(), add))
 			{
-				if (!ConfirmEditExpand(&add))
+				if (!ConfirmAppendExpand(add))
 				{
 					break;
 				}

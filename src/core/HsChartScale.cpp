@@ -42,7 +42,7 @@ namespace
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 // [関数]	HsAutoScale
-// [機能]	系列の下限と上限を、表示している区間のデータに合わせる(旧版の式)
+// [機能]	系列の下限、上限、目盛りの間隔を、表示している区間のデータに合うきりのよい値にする
 // [引数]	aCfg		: 合わせるグラフの設定
 //			data		: 対象のデータ
 //			nStart		: 区間の最初の位置
@@ -97,7 +97,7 @@ bool HsAutoScale(CHsLineChartCfgArray& aCfg, const CHsDataMF& data, int64_t nSta
 		{
 			continue;
 		}
-		if (CHsLineChartCfgArray::CalcAutoRange(col.dMin, col.dMax, cfg.m_dFrom, cfg.m_dTo))
+		if (cfg.FitRange(col.dMin, col.dMax, data.GetChannel(cfg.m_nChannel).GetDigit()))
 		{
 			bChanged = true;
 		}

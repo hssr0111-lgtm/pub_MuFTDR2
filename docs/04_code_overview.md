@@ -83,7 +83,16 @@ flowchart TD
 - 画面と操作の「位置」は、一番高い周波数の共通の時間軸で数える。
 - `GetData` は、その位置までで一番新しい行の値を返す。
 - 計算では、`AssignGroupView` で1つのグループを普通の表に見せ、同じ計算の関数を使う。
-- グループを持てない保存や編集の前に、`ExpandGroups` で1つの表に引き伸ばす。利用者に確認してから行う。
+- 編集は `CHsGroupEdit` が、グループの表のまま行う。
+- グループを持てない保存や、周波数の変換の前に、`ExpandGroups` で1つの表に引き伸ばす。利用者に確認してから行う。
+
+### 長い欠測を省いた表
+
+`CHsDataGroup` は、行を 4,096 行ずつの塊に分け、欠測だけの塊を持たない形にもできる（`IsSparse`）。長い途切れのある miniSEED と、それを保存した BLOSC2 の TMD で使う。
+
+- 行の番地は `RowTop`、隙間なく並ぶ行の数は `RunLength` で求める。`m_abData` を行の番号で直接引かない。
+- 欠測の塊は1つを共有するので、書き込めない。書く前に `AskMakeDense` か `MakeDense` で普通の表に戻す。
+- 値と計算の結果は、普通の表と bit まで同じ。`tests/test_sparse.cpp` で比べている。
 
 ## 5. 主な処理の流れ
 
@@ -124,7 +133,7 @@ flowchart TD
 
 | 機能 | 入口 |
 |---|---|
-| フィルター | `HsApplyFilter`（`lib/HsMeas/HsFilter.h`） |
+| フィルター | `HsApplyFilter`（`lib/HsMeas/HsFilter.h`）。条件の並びは `HsRunFilterList`（`core/HsFilterList.h`） |
 | 統計 | 区間を作る `HsStatFromLines` などと、計算の `HsCalcStat`（`core/HsStatAnal.h`） |
 | 積算 | `HsCalcIntegrate`（`core/HsIntegAnal.h`） |
 | 2次元頻度 | `core/HsHist2D.h` |
@@ -189,7 +198,7 @@ Windows で28本、Linux で24本。照合用のデータがなければ、3本�
 | `hs_tests` | 文字列、配列、日時、間引きなどの単体試験 |
 | `hs_formula_test`、`hs_analysis_test`、`hs_save_test`、`hs_edit_test` | 旧版で作った正解データとの照合 |
 | `hs_plugin_test`、`hs_mf_txt_test`、`hs_mseed_test`、`hs_netcdf_test` | プラグイン、テキスト、miniSEED、NetCDF |
-| `hs_groups_test` | 周波数の違うチャンネル |
+| `hs_groups_test0`～`3` | 周波数の違うチャンネル |
 | `hs_doc_test` | 文書 |
 | `hs_render`、`hs_extgraph_*` | 描画した画像 |
 | `hs_ui_*` | 画面の操作 |
@@ -204,6 +213,5 @@ Windows で28本、Linux で24本。照合用のデータがなければ、3本�
 | 内容 | 場所 |
 |---|---|
 | 毎ステップの式を、準備で1回余分に実行する | `HsFuncParserEx.cpp` の `SetupFastCalc` |
-| FFT のフィルターで、欠測の直後の1点が 0 になる | `HsFilter.cpp` の `SetDataFFT` |
 
 直すかどうかは、開発者が決める。

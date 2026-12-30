@@ -107,6 +107,7 @@ void CMainFrame::CreateMenu()
 	wxMenu*	pData	= new wxMenu;
 	pData->AppendSubMenu(CreateLineMenu(true), U("読み取り線"));
 	pData->AppendSubMenu(CreateStatMenu(), U("解析"));
+	pData->AppendSubMenu(m_apHistoryMenu[HISTORY_FLC], U("フィルター設定"));
 	pData->AppendSubMenu(m_apHistoryMenu[HISTORY_FCF], U("演算処理"));
 	pData->AppendSubMenu(CreateMultiMenu(), U("複数区間解析"));
 	pData->AppendSubMenu(CreateIntegMenu(true, true), U("特殊積算"));
@@ -261,6 +262,9 @@ wxMenu* CMainFrame::CreateHistoryMenu(EHsHistory eKind)
 		break;
 	case HISTORY_FCF:
 		AppendFormulaItems(*pMenu, true);
+		break;
+	case HISTORY_FLC:
+		AppendFilterItems(*pMenu);
 		break;
 	case HISTORY_ARC:
 		pMenu->Append(ID_AUTOLINE, U("自動追加(&A)...\tAlt+A"));
@@ -471,6 +475,7 @@ void CMainFrame::ShowGraphPopup()
 	menu.AppendSubMenu(CreateLineMenu(false), U("読み取り線"));
 	// 旧版の右クリックの「解析」は、演算処理、複数区間解析、積算も並べる
 	wxMenu*	pAnal	= CreateStatMenu();
+	pAnal->AppendSubMenu(CreateHistoryMenu(HISTORY_FLC), U("フィルター設定"));
 	pAnal->AppendSeparator();
 	AppendFormulaItems(*pAnal, true);
 	AppendMultiItems(*pAnal);
@@ -511,6 +516,7 @@ void CMainFrame::ShowResultPopup()
 	wxMenu*	pCalc	= new wxMenu;
 	AppendFormulaItems(*pCalc, false);
 	AppendHistory(*pCalc, HISTORY_FCF);
+	menu.AppendSubMenu(CreateHistoryMenu(HISTORY_FLC), U("フィルター設定"));
 	menu.AppendSubMenu(pCalc, U("演算処理"));
 	menu.AppendSubMenu(CreateIntegMenu(false), U("特殊積算"));
 	wxMenu*	pOther	= new wxMenu;
@@ -543,6 +549,7 @@ void CMainFrame::ShowInfoPopup()
 	wxMenu*	pCalc	= new wxMenu;
 	AppendFormulaItems(*pCalc, false);
 	AppendHistory(*pCalc, HISTORY_FCF);
+	menu.AppendSubMenu(CreateHistoryMenu(HISTORY_FLC), U("フィルター設定"));
 	menu.AppendSubMenu(pCalc, U("演算処理"));
 	menu.AppendSubMenu(CreateIntegMenu(false), U("特殊積算"));
 	wxMenu*	pOther	= new wxMenu;
@@ -625,6 +632,22 @@ void CMainFrame::AppendFormulaItems(wxMenu& menu, bool bCalcRange)
 	{
 		menu.AppendCheckItem(ID_FORMULA_IN_RANGE, U("表示範囲のみ演算"));
 	}
+	menu.AppendSeparator();
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMainFrame::AppendFilterItems
+// [機能]	フィルター設定の項目をメニューに追加する
+// [引数]	menu	: 追加先
+// [戻値]	なし
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CMainFrame::AppendFilterItems(wxMenu& menu)
+{
+	menu.AppendCheckItem(ID_FILTER_OPEN, U("フィルター設定を開く..."));
+	menu.Append(ID_FILTER_SETUP, U("フィルター設定を編集..."));
+	menu.Append(ID_FILTER_RUN, U("フィルター設定を実行"));
+	menu.AppendCheckItem(ID_FILTER_ON_LOAD, U("読み込み時に自動実行"));
 	menu.AppendSeparator();
 }
 

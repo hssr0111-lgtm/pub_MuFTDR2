@@ -111,6 +111,9 @@ public:
 	//	data の後ろに nGapSteps の空き(生値0)と add を連結する。埋めないなら nGapSteps は 0
 	static EHsEditResult	Append(CHsDataMF& data, const CHsDataMF& add, int64_t nGapSteps, IHsProgress* pProgress = nullptr);
 
+	//	Append で、周波数ごとの表を引き伸ばすか(大きくなるので、先に知らせるため)
+	static bool				WillExpandAppend(const CHsDataMF& data, const CHsDataMF& add);
+
 	//	末尾に生値 0 のステップを加える
 	static EHsEditResult	AppendBlank(CHsDataMF& data, int64_t nSteps, IHsProgress* pProgress = nullptr);
 
@@ -118,6 +121,8 @@ public:
 	//	nType は U16, S16, U32, S32, R32, R64, TIME, TIME2。TAG は Add1～
 	static EHsEditResult	InsertChannels(CHsDataMF& data, int nAfter, int nType, int nCount,
 								IHsProgress* pProgress = nullptr);
+	//	整数のチャンネルを、値を変えずに実数のチャンネルにする。anChannel は番号の並び。整数でないものは変えない
+	static EHsEditResult	ChangeToReal(CHsDataMF& data, const CHsIntArray& anChannel, IHsProgress* pProgress = nullptr);
 	//	挿入する最初のチャンネルの番号
 	static int				InsertPos(int nAfter, int nChannels);
 

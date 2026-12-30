@@ -13,6 +13,7 @@
 
 #include "lib/HsMeas/HsNifsq8.h"
 #include "lib/HsMeas/HsTmdText.h"
+#include "lib/base/HsCrc32.h"
 #include "lib/base/HsFile.h"
 
 namespace
@@ -196,6 +197,10 @@ namespace
 		CHsArray<uint32_t>	adwSize;			// 列ごとの幅
 		CHsByteArray		abValidBits;		// 列ごとの有効ビット数
 		CHsArray<uint32_t>	adwChannel;			// 列ごとの、最初のチャンネルの番号。グループが1つなら空
+		CHsByteArray		abHeld;				// 疎: 塊ごとに持つなら 1。密なら空
+		CHsByteArray		abRows;				// 疎: 塊の区切りを作り直したときの、持っている行
+		const uint8_t*		pBlank		= nullptr;	// 疎: 欠測の1行
+		int64_t				nStored		= 0;		// 持っている行数
 	};
 
 	//-----------------------------------------------------------------------------------------------------------------
@@ -220,17 +225,94 @@ namespace
 	};
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	PlanSparseRows
+	// [機能]	疎なグループの、保存する行の塊の有無と、持っている行の並びを作る
+	// [引数]	group	: 元のグループ
+	//			i0		: 保存する最初の行
+	//			nRows	: 保存する行数
+	//			bRows	: false:判定だけで、行は写さない(pTop は設定しないことがある)
+	//			out		: 出力先。abHeld、abRows、pTop、nStored、pBlank を設定する
+	// [戻値]	true:成功、false:確保の失敗
+	// [備考]	始まりが塊の途中なら塊を作り直す。元の欠測の塊だけに入る塊は持たない(1つもなければ先頭を持つ)。
+	//			全部持つなら密な表として書く
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	bool PlanSparseRows(const CHsDataGroup& group, int64_t i0, int64_t nRows, bool bRows, GroupPlan& out)
+	{
+		const int64_t	nChunks	= CHsDataGroup::ChunkCount(nRows);
+		if (!out.abHeld.SetSize(nChunks))
+		{
+			return false;
+		}
+		bool	bAny	= false;
+		for (int64_t k = 0; k < nChunks; ++k)
+		{
+			// 1つの塊は、元の塊の2つまでにまたがる
+			const int64_t	nLast	= i0 + std::min(nRows, (k + 1) * HS_SPARSE_ROWS) - 1;
+			out.abHeld[k]	= !group.IsBlank(i0 + k * HS_SPARSE_ROWS) || !group.IsBlank(nLast);
+			bAny			= bAny || out.abHeld[k];
+		}
+		out.abHeld[0]	= out.abHeld[0] || !bAny;
+		// 持っている塊がそのまま元の表に並んでいれば、写さずに使う
+		bool	bDirect	= i0 % HS_SPARSE_ROWS == 0;
+		int64_t	nFirst	= -1;
+		out.nStored = 0;
+		for (int64_t k = 0; k < nChunks; ++k)
+		{
+			if (out.abHeld[k])
+			{
+				const int64_t	nRow	= i0 + k * HS_SPARSE_ROWS;
+				nFirst		= nFirst < 0 ? nRow : nFirst;
+				bDirect		= bDirect && !group.IsBlank(nRow);
+				out.nStored	+= std::min(HS_SPARSE_ROWS, nRows - k * HS_SPARSE_ROWS);
+			}
+		}
+		out.pBlank = group.GetBlankRow();
+		if (bDirect)
+		{
+			out.pTop = group.RowTop(nFirst);
+		}
+		else if (bRows)
+		{
+			const int64_t	nStep	= group.m_dwStepSize;
+			if (!out.abRows.SetSize(out.nStored * nStep))
+			{
+				return false;
+			}
+			uint8_t*	pDst	= out.abRows.GetData();
+			for (int64_t k = 0; k < nChunks; ++k)
+			{
+				int64_t			nRow	= i0 + k * HS_SPARSE_ROWS;
+				const int64_t	nEnd	= out.abHeld[k] ? i0 + std::min(nRows, (k + 1) * HS_SPARSE_ROWS) : nRow;
+				while (nRow < nEnd)
+				{
+					const int64_t	n	= std::min(group.RunLength(nRow, nEnd - nRow), nEnd - nRow);
+					std::memcpy(pDst, group.RowTop(nRow), static_cast<size_t>(n * nStep));
+					pDst	+= n * nStep;
+					nRow	+= n;
+				}
+			}
+			out.pTop = out.abRows.GetData();
+		}
+		if (out.nStored == nRows)
+		{
+			out.abHeld = CHsByteArray();
+		}
+		return true;
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	// [関数]	MakeGroupPlan
 	// [機能]	グループのあるデータを、間引かずにグループのまま保存するときの内容を作る
 	// [引数]	data	: 対象のデータ
 	//			sel		: 保存するチャンネル
 	//			range	: 保存する範囲。間隔は 1
 	//			plan	: 内容の出力先
+	//			bRows	: false:判定だけで、疎な表の行は写さない
 	// [戻値]	Ok、Expand:行の対応を書く値で正しく表せない、NoMemory
 	// [備考]	範囲の始まりがグループの行の途中なら、その行を含めて、ずれを負にする。
 	//			一番高い周波数のグループがなくなるときは、残りの中で一番高い周波数を共通の時間軸にする
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-	EPlan MakeGroupPlan(const CHsDataMF& data, const Selection& sel, const Range& range, SavePlan& plan)
+	EPlan MakeGroupPlan(const CHsDataMF& data, const Selection& sel, const Range& range, SavePlan& plan, bool bRows)
 	{
 		// 残るグループと、新しい共通の時間軸=======================================================
 		CHsArray<int>	anUsed;
@@ -312,6 +394,13 @@ namespace
 				continue;
 			}
 			// 時間軸が同じなら、読んだ側の行の対応が、今と全部同じであること
+			// 書く値が今と同じか、どちらも共通の時間軸そのものなら、対応は同じなので調べない
+			if ((range.nStart == 0 && i0 == 0 && axis.m_nStartOffset == group.m_nStartOffset)
+				|| (i0 == range.nStart && group.m_nStartOffset == 0 && axis.m_nStartOffset == 0
+					&& group.GetRatioNum() == group.GetRatioDen()))
+			{
+				continue;
+			}
 			for (int64_t j = 0; j <= axis.m_nRows; ++j)
 			{
 				if (std::clamp<int64_t>(axis.RowStart(j), 0, nOldSteps)
@@ -347,7 +436,18 @@ namespace
 				out.axis.m_nRateType	= plan.nRateType;
 			}
 			out.nStride	= group.m_dwStepSize;
-			out.pTop	= group.m_abData.GetData() + i0 * out.nStride;
+			if (group.IsSparse())
+			{
+				if (!PlanSparseRows(group, i0, out.axis.m_nRows, bRows, out))
+				{
+					return EPlan::NoMemory;
+				}
+			}
+			else
+			{
+				out.pTop	= group.RowTop(i0);
+				out.nStored	= out.axis.m_nRows;
+			}
 			for (int64_t u = 0; u < sel.anGroup.GetSize(); ++u)
 			{
 				if (sel.anGroup[u] == anUsed[k]
@@ -402,15 +502,18 @@ namespace
 	// [機能]	ファイルヘッダーの文字列の欄を埋める
 	// [引数]	data	: 対象のデータ
 	//			strTime	: 書く計測開始日時
-	//			header	: 出力先のヘッダー
+	//			header	: 出力先のヘッダー(HSS_TMD_HEADER か HSS_TMD3_HEADER)
 	//			writer	: 欄の書込み先の設定
 	// [戻値]	なし
 	// [備考]	なし
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-	void BuildStrings(const CHsDataMF& data, const CHsString& strTime, HSS_TMD_HEADER& header, FieldWriter& writer)
+	template <class HEADER>
+	void BuildStrings(const CHsDataMF& data, const CHsString& strTime, HEADER& header, FieldWriter& writer)
 	{
 		// 読み込んだヘッダーの文字コードは、magic で分かる。作ったデータは Shift_JIS
-		const bool	bSource	= std::memcmp(data.GetFileHeader().szMagic, HS_TMD_MAGIC_MK2, HS_TMD_MAGIC_LEN) == 0;
+		EHsTmdMagic	eSource	= EHsTmdMagic::Mk1;
+		HsTmdMagicFromName(data.GetFileHeader().szMagic, eSource);
+		const bool	bSource	= HsIsUtf8Tmd(eSource);
 		HS_SET_FIELD(writer, header.szTime, strTime, bSource, EHsTmdTextItem::StartTime, 0);
 		HS_SET_FIELD(writer, header.szDeviceName, data.GetDeviceName(), bSource, EHsTmdTextItem::MeasDeviceName, 0);
 		for (int i = 0; i < 4; ++i)
@@ -420,18 +523,19 @@ namespace
 	}
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-	// [関数]	BuildInfo
-	// [機能]	1チャンネル分のデータ情報を作る
+	// [関数]	SetInfo
+	// [機能]	1チャンネル分のデータ情報の、文字列と値の欄を埋める
 	// [引数]	scale	: チャンネルの換算情報
 	//			nCh		: チャンネル番号
+	//			info	: 出力先(HSS_TMD_DATAINFO か HSS_TMD3_CHANNEL)
 	//			writer	: 欄の書込み先の設定
-	// [戻値]	データ情報
-	// [備考]	なし
+	// [戻値]	なし
+	// [備考]	予約領域は変えない
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-	HSS_TMD_DATAINFO BuildInfo(const CHsScaleData& scale, int nCh, FieldWriter& writer)
+	template <class INFO>
+	void SetInfo(const CHsScaleData& scale, int nCh, INFO& info, FieldWriter& writer)
 	{
-		HSS_TMD_DATAINFO	info	= scale.GetSourceInfo();
-		const bool			bSource	= scale.IsSourceUtf8();
+		const bool	bSource	= scale.IsSourceUtf8();
 		// 文字列の欄-------------------------------------------------------------------------------
 		HS_SET_FIELD(writer, info.szDeviceName, scale.GetDeviceName(), bSource, EHsTmdTextItem::DeviceName, nCh);
 		HS_SET_FIELD(writer, info.szTagName, scale.GetTagName(), bSource, EHsTmdTextItem::TagName, nCh);
@@ -451,7 +555,41 @@ namespace
 		info.fFilter	= scale.GetFilter();
 		info.fMinLimit	= scale.GetMinLimit();
 		info.fMaxLimit	= scale.GetMaxLimit();
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	BuildInfo
+	// [機能]	1チャンネル分のデータ情報を作る
+	// [引数]	scale	: チャンネルの換算情報
+	//			nCh		: チャンネル番号
+	//			writer	: 欄の書込み先の設定
+	// [戻値]	データ情報
+	// [備考]	なし
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	HSS_TMD_DATAINFO BuildInfo(const CHsScaleData& scale, int nCh, FieldWriter& writer)
+	{
+		HSS_TMD_DATAINFO	info	= scale.GetSourceInfo();
+		SetInfo(scale, nCh, info, writer);
 		return info;
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	BuildChannel3
+	// [機能]	TMD_MK3 の1チャンネル分のデータ情報を作る
+	// [引数]	scale	: チャンネルの換算情報
+	//			nCh		: チャンネル番号
+	//			writer	: 欄の書込み先の設定
+	// [戻値]	データ情報
+	// [備考]	予約領域は、読み込んだ欄の内容を写す
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	HSS_TMD3_CHANNEL BuildChannel3(const CHsScaleData& scale, int nCh, FieldWriter& writer)
+	{
+		HSS_TMD3_CHANNEL		channel	= {};
+		const HSS_TMD_DATAINFO&	source	= scale.GetSourceInfo();
+		std::memcpy(channel.szReserve1, source.szReserve1, sizeof(channel.szReserve1));
+		std::memcpy(channel.szReserve2, source.szReserve2, sizeof(channel.szReserve2));
+		SetInfo(scale, nCh, channel, writer);
+		return channel;
 	}
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -484,6 +622,52 @@ namespace
 	bool Write(CHsFile& file, const void* p, int64_t nSize)
 	{
 		return file.Write(p, nSize) == nSize;
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	WriteLead3
+	// [機能]	TMD_MK3 のヘッダーとチャンネル情報を書く
+	// [引数]	data		: 対象のデータ
+	//			sel			: 保存するチャンネル
+	//			header		: 数値の欄を設定した TMD_MK1 の形のヘッダー
+	//			nSteps		: ステップ数
+	//			strTime		: 書く計測開始日時
+	//			writer		: 欄の書込み先の設定
+	//			file		: 出力先
+	// [戻値]	保存の結果
+	// [備考]	CRC はヘッダーとチャンネル全部なので、まとめて作ってから書く
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	EHsSaveResult WriteLead3(const CHsDataMF& data, const Selection& sel, const HSS_TMD_HEADER& header, int64_t nSteps,
+		const CHsString& strTime, FieldWriter& writer, CHsFile& file)
+	{
+		CHsByteArray	abLead;
+		if (!abLead.SetSize(static_cast<int64_t>(sizeof(HSS_TMD3_HEADER))
+				+ sel.anChannel.GetSize() * static_cast<int64_t>(sizeof(HSS_TMD3_CHANNEL))))
+		{
+			return EHsSaveResult::NoMemory;
+		}
+		HSS_TMD3_HEADER	head	= {};
+		std::memcpy(head.szMagic, HS_TMD_MAGIC_MK3, sizeof(head.szMagic));
+		head.wVersion		= HS_TMD3_VERSION;
+		head.wHeaderSize	= sizeof(head);
+		head.wChannelSize	= sizeof(HSS_TMD3_CHANNEL);
+		head.nCompress		= header.nType;
+		head.dwChNum		= header.dwChNum;
+		head.qwSteps		= static_cast<uint64_t>(nSteps);
+		head.dSmpRate		= header.fSmpRate;
+		head.cSmpRateType	= header.cSmpRateType;
+		head.qwStepSize		= header.dwStepSize;
+		BuildStrings(data, strTime, head, writer);
+		std::memcpy(abLead.GetData(), &head, sizeof(head));
+		for (int64_t i = 0; i < sel.anChannel.GetSize(); ++i)
+		{
+			const int				nCh		= sel.anChannel[i];
+			const HSS_TMD3_CHANNEL	channel	= BuildChannel3(data.GetChannel(nCh), nCh, writer);
+			std::memcpy(abLead.GetData() + sizeof(head) + i * sizeof(channel), &channel, sizeof(channel));
+		}
+		head.dwCrc32 = HsCrc32(abLead.GetData(), abLead.GetSize());
+		std::memcpy(abLead.GetData(), &head, sizeof(head));
+		return Write(file, abLead.GetData(), abLead.GetSize()) ? EHsSaveResult::Ok : EHsSaveResult::WriteError;
 	}
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -587,7 +771,10 @@ namespace
 			HsBlosc2Source&		source	= aSource[g];
 			source.pTop			= group.pTop;
 			source.nStride		= group.nStride;
-			source.nRows		= group.axis.m_nRows;
+			source.nRows		= group.nStored;
+			source.pucHeld		= group.abHeld.IsEmpty() ? nullptr : group.abHeld.GetData();
+			source.nLogicalRows	= group.axis.m_nRows;
+			source.pBlank		= group.pBlank;
 			source.pdwOffset	= group.adwOffset.GetData();
 			source.pdwWidth		= group.adwSize.GetData();
 			source.pucValidBits	= group.abValidBits.GetData();
@@ -601,6 +788,7 @@ namespace
 		blosc.nThreads		= option.nThreads;
 		blosc.eDelta		= option.eDelta;
 		blosc.pdCodecSec	= option.pdCodecSec;
+		blosc.bVersion1		= option.bBlosc2V1;
 		switch (HsBlosc2Write(file, aSource.GetData(), static_cast<int>(aSource.GetSize()), blosc, pProgress))
 		{
 		case EHsBlosc2Result::Ok:			return EHsSaveResult::Ok;
@@ -661,7 +849,7 @@ bool HsSaveWillExpand(const CHsDataMF& data, const HsTmdSaveOption& option)
 	{
 		Selection	sel;
 		SavePlan	plan;
-		return Select(data, sel) && !sel.anChannel.IsEmpty() && MakeGroupPlan(data, sel, range, plan) == EPlan::Expand;
+		return Select(data, sel) && !sel.anChannel.IsEmpty() && MakeGroupPlan(data, sel, range, plan, false) == EPlan::Expand;
 	}
 	catch (const std::bad_alloc&)
 	{
@@ -685,6 +873,12 @@ EHsSaveResult HsSaveTmd(CHsDataMF& data, const char* pszUtf8Path, const HsTmdSav
 	if (!pszUtf8Path || *pszUtf8Path == '\0'
 		|| (option.nCompress != HS_TMD_COMPRESS_NONE && option.nCompress != HS_TMD_COMPRESS_NIFSQ8
 			&& option.nCompress != HS_TMD_COMPRESS_BLOSC2))
+	{
+		return EHsSaveResult::BadArgument;
+	}
+	// BLOSC2 は Mk3 で書く。Mk3 はほかの圧縮では使えない
+	const bool	bMk3	= option.nCompress == HS_TMD_COMPRESS_BLOSC2 && !option.bBlosc2V1;
+	if (option.eMagic == EHsTmdMagic::Mk3 && !bMk3)
 	{
 		return EHsSaveResult::BadArgument;
 	}
@@ -726,7 +920,9 @@ EHsSaveResult HsSaveTmd(CHsDataMF& data, const char* pszUtf8Path, const HsTmdSav
 		SavePlan	plan;
 		if (data.IsGrouped())
 		{
-			const EPlan	ePlan	= bBlosc && range.nStep == 1 ? MakeGroupPlan(data, sel, range, plan) : EPlan::Expand;
+			// 試験用の版1は疎な表を持てない
+			const EPlan	ePlan	= bBlosc && range.nStep == 1 && !(option.bBlosc2V1 && data.IsSparse())
+				? MakeGroupPlan(data, sel, range, plan, true) : EPlan::Expand;
 			if (ePlan == EPlan::NoMemory)
 			{
 				return EHsSaveResult::NoMemory;
@@ -739,7 +935,7 @@ EHsSaveResult HsSaveTmd(CHsDataMF& data, const char* pszUtf8Path, const HsTmdSav
 
 		// ファイルヘッダーの作成===================================================================
 		HSS_TMD_HEADER	header	= data.GetFileHeader();
-		const bool		bUtf8	= option.eMagic == EHsTmdMagic::Mk2;
+		const bool		bUtf8	= bMk3 || HsIsUtf8Tmd(option.eMagic);
 		std::memcpy(header.szMagic, bUtf8 ? HS_TMD_MAGIC_MK2 : HS_TMD_MAGIC_MK1, sizeof(header.szMagic));
 		header.nType		= option.nCompress;
 		header.fSmpRate		= data.GetRate() / static_cast<float>(range.nStep);
@@ -760,6 +956,7 @@ EHsSaveResult HsSaveTmd(CHsDataMF& data, const char* pszUtf8Path, const HsTmdSav
 			// 普通の表は、範囲と間引きを反映した1つのグループ
 			GroupPlan	group;
 			group.axis.m_nRows		= CountRows(range);
+			group.nStored			= group.axis.m_nRows;
 			group.axis.m_dSmpRate	= header.fSmpRate;
 			group.axis.m_nRateType	= header.cSmpRateType;
 			group.pTop				= data.GetRawData() + range.nStart * data.GetStepSize();
@@ -777,7 +974,10 @@ EHsSaveResult HsSaveTmd(CHsDataMF& data, const char* pszUtf8Path, const HsTmdSav
 		ShiftStartTime(data, range.nStart, strTime);
 		FieldWriter	writer;
 		writer.bUtf8 = bUtf8;
-		BuildStrings(data, strTime, header, writer);
+		if (!bMk3)
+		{
+			BuildStrings(data, strTime, header, writer);
+		}
 
 		// 一時ファイルに書き出す===================================================================
 		CHsSafeFile	safe;
@@ -791,12 +991,21 @@ EHsSaveResult HsSaveTmd(CHsDataMF& data, const char* pszUtf8Path, const HsTmdSav
 			data.SetChannelSave(sel.anForced[i], true);
 		}
 		// ファイルヘッダー-------------------------------------------------------------------------
-		if (!Write(safe.File(), &header, sizeof(header)))
+		if (bMk3)
+		{
+			const int64_t		nSteps	= data.IsGrouped() ? plan.nSteps : CountRows(range);
+			const EHsSaveResult	eLead	= WriteLead3(data, sel, header, nSteps, strTime, writer, safe.File());
+			if (eLead != EHsSaveResult::Ok)
+			{
+				return eLead;
+			}
+		}
+		else if (!Write(safe.File(), &header, sizeof(header)))
 		{
 			return EHsSaveResult::WriteError;
 		}
 		// データ情報-------------------------------------------------------------------------------
-		for (int64_t i = 0; i < sel.anChannel.GetSize(); ++i)
+		for (int64_t i = 0; !bMk3 && i < sel.anChannel.GetSize(); ++i)
 		{
 			const int				nCh		= sel.anChannel[i];
 			const HSS_TMD_DATAINFO	info	= BuildInfo(data.GetChannel(nCh), nCh, writer);
@@ -878,11 +1087,20 @@ bool HsCheckTmdText(const CHsDataMF& data, EHsTmdMagic eMagic, CHsArray<HsTmdTex
 {
 	aIssue.RemoveAll();
 	FieldWriter		writer;
-	writer.bUtf8	= eMagic == EHsTmdMagic::Mk2;
+	writer.bUtf8	= HsIsUtf8Tmd(eMagic);
 	writer.pIssue	= &aIssue;
+	const bool	bMk3	= eMagic == EHsTmdMagic::Mk3;
 	// ファイルヘッダーの文字列---------------------------------------------------------------------
-	HSS_TMD_HEADER	header	= data.GetFileHeader();
-	BuildStrings(data, data.GetStartTimeText(), header, writer);
+	if (bMk3)
+	{
+		HSS_TMD3_HEADER	header	= {};
+		BuildStrings(data, data.GetStartTimeText(), header, writer);
+	}
+	else
+	{
+		HSS_TMD_HEADER	header	= data.GetFileHeader();
+		BuildStrings(data, data.GetStartTimeText(), header, writer);
+	}
 	// チャンネルの文字列---------------------------------------------------------------------------
 	Selection	sel;
 	if (!Select(data, sel))
@@ -891,7 +1109,15 @@ bool HsCheckTmdText(const CHsDataMF& data, EHsTmdMagic eMagic, CHsArray<HsTmdTex
 	}
 	for (int64_t i = 0; i < sel.anChannel.GetSize(); ++i)
 	{
-		BuildInfo(data.GetChannel(sel.anChannel[i]), sel.anChannel[i], writer);
+		const int	nCh	= sel.anChannel[i];
+		if (bMk3)
+		{
+			BuildChannel3(data.GetChannel(nCh), nCh, writer);
+		}
+		else
+		{
+			BuildInfo(data.GetChannel(nCh), nCh, writer);
+		}
 	}
 	return !writer.bNoMemory;
 }

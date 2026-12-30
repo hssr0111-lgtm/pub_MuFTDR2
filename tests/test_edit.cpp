@@ -7,8 +7,11 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstring>
+#include <iterator>
 #include <map>
 #include <system_error>
+#include <vector>
 
 #include "core/HsAnalTable.h"
 #include "core/HsAutoLine.h"
@@ -17,6 +20,7 @@
 #include "lib/HsMeas/HsSaveTmd.h"
 #include "lib/base/HsConv.h"
 #include "HsTest.h"
+#include "HsTestAutoLine.h"
 #include "HsTestGolden.h"
 #include "HsTestTmd.h"
 
@@ -554,6 +558,66 @@ namespace
 		// 未選択の1条件の保存----------------------------------------------------------------------
 		HS_CHECK(HsSaveAutoLineCond(str.c_str(), data, false, none));
 		HS_CHECK(HsLoadAutoLineCond(str.c_str(), data, false, cond) && cond.nItem == -1);
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	TestAutoLineContinue
+	// [機能]	継続条件が2以上の検索で、続かずに戻った山があっても、後の線が抜けないことを確かめる
+	// [引数]	dir	: 一時ファイルを作るフォルダー
+	// [戻値]	なし
+	// [備考]	乱数のデータでは、素朴な手順の結果と比べる
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	void TestAutoLineContinue(const fs::path& dir)
+	{
+		// 1点だけの山(2)の後に、3点続く山(5～7)と谷がある-------------------------------------------
+		const uint16_t	anValue[]	= { 0, 0, 9, 0, 0, 9, 9, 9, 0, 0, 0, 9, 0, 9, 9, 0 };
+		CHsDataMF	data;
+		HS_CHECK(HsTestLoadU16(data, dir, { HsTestInfo("A") }, std::vector<uint16_t>(std::begin(anValue), std::end(anValue))));
+		for (const auto& [nCond, pszWant] : { std::pair<int, const char*>{ HS_AUTOLINE_ABOVE, "5,13" },
+			{ HS_AUTOLINE_BELOW, "3,8" }, { HS_AUTOLINE_CROSS, "5,8,13" } })
+		{
+			HsAutoLineCond	cond;
+			cond.nItem		= 0;
+			cond.nCond		= nCond;
+			cond.dThreshold	= 5.0;
+			cond.nContinue	= 2;
+			CHsReadLine		lines;
+			HS_CHECK(HsAutoLineSearch(data, cond, 0, true, lines) == EHsAutoLineResult::Ok && Positions(lines) == pszWant);
+		}
+		// 乱数のデータ-----------------------------------------------------------------------------
+		uint32_t	x	= 2463534242u;
+		const auto	Random	= [&x](uint32_t n)
+		{
+			x ^= x << 13;
+			x ^= x >> 17;
+			x ^= x << 5;
+			return static_cast<int>(x % n);
+		};
+		for (int r = 0; r < 300; ++r)
+		{
+			CHsDataMF	noise;
+			std::vector<uint16_t>	values(60);
+			for (uint16_t& v : values)
+			{
+				v = static_cast<uint16_t>(Random(4));
+			}
+			HS_CHECK(HsTestLoadU16(noise, dir, { HsTestInfo("A") }, values));
+			CHsAutoLineCondArray	aCond;
+			for (int i = 0; i <= r % 2; ++i)
+			{
+				HsAutoLineCond	cond;
+				cond.nItem		= 0;
+				cond.nCond		= Random(3);
+				cond.dThreshold	= 1.0 + 0.5 * Random(3);
+				cond.nContinue	= static_cast<uint32_t>(1 + Random(4));
+				cond.nSearchNum	= Random(3) == 0 ? 3 : 0;
+				aCond.Add(cond);
+			}
+			CHsReadLine	before, lines;
+			const int	nFrom	= Random(5);
+			HS_CHECK(HsAutoLineSearchMulti(noise, aCond, nFrom, true, lines) == EHsAutoLineResult::Ok);
+			HS_CHECK(HsTestCross(noise, aCond, nFrom, true, before, lines));
+		}
 	}
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -1124,9 +1188,16 @@ namespace
 				else				x.dBand		= Num(c[4]);
 				x.nSearchNum	= std::stoi(c[6]);
 				x.bAdd			= c[7] == "1";
-				const int64_t	nFrom	= std::stoll(c[5]);
+				const int64_t		nFrom	= std::stoll(c[5]);
+				const CHsReadLine	before	= lines;
 				HS_CHECK((cmd == "auto" ? HsAutoLineSearch(data, x, nFrom, bDelay, lines)
 					: HsAutoLineSearchValue(data, x, nFrom, bDelay, lines)) == EHsAutoLineResult::Ok);
+				if (cmd == "auto")
+				{
+					CHsAutoLineCondArray	one;
+					one.Add(x);
+					HS_CHECK(HsTestCross(data, one, nFrom, bDelay, before, lines));
+				}
 				if (const Row* r = Result("ret"))
 				{
 					const bool	bValid	= x.nItem >= 0 && x.nItem < data.GetChannels();
@@ -1149,7 +1220,9 @@ namespace
 			else if (cmd == "multi_run")
 			{
 				// multi_run: 複数条件の実行--------------------------------------------------------
+				const CHsReadLine	before	= lines;
 				HS_CHECK(HsAutoLineSearchMulti(data, aMulti, std::stoll(c[1]), bDelay, lines) == EHsAutoLineResult::Ok);
+				HS_CHECK(HsTestCross(data, aMulti, std::stoll(c[1]), bDelay, before, lines));
 				aMulti.RemoveAll();
 				CheckLines();
 			}
@@ -1217,6 +1290,57 @@ namespace
 				// affix と flag は何もしない。それ以外は失敗
 				HS_CHECK(false);
 				std::printf("  %s: unknown command %s\n", name.c_str(), cmd.c_str());
+			}
+		}
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	TestRowValues
+	// [機能]	番号で指定した行の読み書きが、1行ずつの GetValue と SetValue に全ビット同じかを、全部の型で調べる
+	// [引数]	なし
+	// [戻値]	なし
+	// [備考]	係数が無限大の設定と、変換できない値(非数、範囲外)を含む
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	void TestRowValues()
+	{
+		constexpr int64_t	STRIDE	= 16;
+		constexpr int64_t	ROWS	= 200;
+		const int64_t		anRow[]	= { 0, 3, 4, 4, 10, 77, 199 };
+		const int64_t		nCount	= static_cast<int64_t>(std::size(anRow));
+		// 元の表。どの bit の並びも読む
+		std::vector<uint8_t>	table(STRIDE * ROWS);
+		for (size_t i = 0; i < table.size(); ++i)
+		{
+			table[i] = static_cast<uint8_t>((i * 2654435761u) >> 13);
+		}
+		const double	adWrite[]	= { 0.0, 1.0, -2.75, 60000.5, 1.0e30, std::nan(""), -1.0e6 };
+		for (int nType = HS_TMD_TYPE_U16; nType <= HS_TMD_TYPE_TIME2; ++nType)
+		{
+			for (const float fSlope : { 0.25f, 0.0f })		// 0 では、書くときに 0 で割る
+			{
+				HSS_TMD_DATAINFO	info	= HsTestInfo("A");
+				info.cDataType	= static_cast<int8_t>(nType);
+				info.fSlope		= fSlope;
+				CHsScaleData	scale(info, false);
+				if (scale.GetDataSize() == 0)
+				{
+					continue;
+				}
+				scale.SetOffsetInStep(5);
+				scale.SetOffsetInData(3);
+				double	adOne[std::size(anRow)];
+				double	adMany[std::size(anRow)];
+				std::vector<uint8_t>	one		= table;
+				std::vector<uint8_t>	many	= table;
+				for (int64_t k = 0; k < nCount; ++k)
+				{
+					adOne[k] = scale.GetValue(table.data() + anRow[k] * STRIDE);
+					scale.SetValue(one.data() + anRow[k] * STRIDE, adWrite[k]);
+				}
+				scale.GetValuesAt(table.data(), STRIDE, anRow, nCount, adMany);
+				scale.SetValuesAt(many.data(), STRIDE, anRow, nCount, adWrite);
+				HS_CHECK(std::memcmp(adOne, adMany, sizeof(adOne)) == 0);
+				HS_CHECK(one == many);
 			}
 		}
 	}
@@ -1313,11 +1437,13 @@ int main()
 {
 	const fs::path	dir	= fs::temp_directory_path() / HsTestTempName(u8"hs_edit_test_");
 	fs::create_directories(dir);
+	TestRowValues();
 	TestEditFailures(dir);
 	TestDeleteRange(dir);
 	TestDelayDelete(dir);
 	TestShiftChannel(dir);
 	TestCondFiles(dir);
+	TestAutoLineContinue(dir);
 	TestAutoLineSpeed(dir);
 	TestGolden(dir);
 	std::error_code	ec;

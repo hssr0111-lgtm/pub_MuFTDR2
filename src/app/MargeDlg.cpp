@@ -350,6 +350,7 @@ void CMargeDlg::OnFile()
 		{
 			wxBusyCursor	cursor;
 			CProgressBox	progress(this, U("周波数の変換中"), wxString(), &CUiHost::OnEditProgress);
+			progress.ApproveExpand();	// 上で確認した
 			eResult = CHsDataEdit::ChangeFreq(add, m_org.GetSmpRateHz(), &progress);
 		}
 		if (eResult != EHsEditResult::Ok)

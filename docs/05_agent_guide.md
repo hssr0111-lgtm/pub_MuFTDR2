@@ -50,7 +50,7 @@
 - `lib`、`core`、`import`、`doc` で、wxWidgets を使わない。画面に知らせたいときは `IHsProgress` か `IDocListener`。
 - 計算の関数は、データの写しに計算し、成功したら入れ替える。中止で元のデータを変えない。
 - 複数のスレッドで計算するときも、結果はスレッド数によらず同じにする。スレッドは `HsParallelInvoke` を使う。
-- データの値を直接触るのは、`HsDataMF`、`HsDataEdit`、`HsSaveTmd`、`HsDecimate`、`HsBatch`。ほかは `GetData` と `ReadValues` を通す。
+- データの値を直接触るのは、`HsDataMF`、`HsDataEdit`、`HsGroupEdit`、`HsSaveTmd`、`HsDecimate`、`HsBatch`。ほかは `GetData` と `ReadValues` を通す。
 - 新しい処理は、周波数の違うデータ（`IsGrouped()`）でも動くようにする。元の点で計算できなければ、`AskExpandGroups` で確認してから引き伸ばす。
 - 機器や会社に固有の設定は、`.cfg` に書く。コードに埋め込まない。
 
@@ -87,7 +87,7 @@ make test-linux-dbg
 | 変更 | 直す所 |
 |---|---|
 | 計算式の関数を加える | `lib/HsFuncParser/HsFuncParserFunc.cpp` に関数を書き、最後の表に加える。`tests/test_formula.cpp`。`docs/02_calculation.md` |
-| フィルターを加える | `HsFilter.h` の `EHsFilterType`、`HsFilter.cpp`、`app/AnalysisDlgs.cpp` の `CFilterDlg`。`docs/03_filtering.md` |
+| フィルターを加える | `HsFilter.h` の `EHsFilterType`、`HsFilter.cpp`、`core/HsFilterList.cpp` の `TYPE_NAMES`、`app/AnalysisDlgs.cpp` の `CFilterDlg`。`docs/03_filtering.md` |
 | メニューの操作を加える | `CommandIds.h`、`MainFrameCommand.cpp` の表、`MainFrameMenu.cpp`、`CommandBar.cpp`（説明文とアイコン） |
 | 読込みの形式を加える | [src/README.md](../src/README.md) の「プラグインを加える手順」。`docs/07_import_settings.md` |
 | 設定の項目を加える | `AppSettings` |

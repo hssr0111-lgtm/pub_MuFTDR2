@@ -35,6 +35,7 @@
 #include <wx/msw/wrapwin.h>
 #endif
 
+#include "core/HsChartScale.h"
 #include "lib/HsMisc/BalloonTip.h"
 #include "Dialogs.h"
 #include "HsTest.h"
@@ -1076,7 +1077,9 @@ namespace
 		double	dFrom = 0.0, dTo = 0.0, dTick = 0.0;
 		HS_CHECK(grid.GetCellValue(1, FROM).ToCDouble(&dFrom) && grid.GetCellValue(1, TO).ToCDouble(&dTo)
 			&& grid.GetCellValue(1, TICK).ToCDouble(&dTick));
-		HS_CHECK(dFrom == data.GetChannel(0).GetZero() && dTo == data.GetChannel(0).GetFull() && dTick == dTo - dFrom);
+		CHsLineChartCfg	want;
+		want.SetChannelRange(data.GetChannel(0));
+		HS_CHECK(dFrom == want.m_dFrom && dTo == want.m_dTo && dTick == want.m_dTick);
 		HS_CHECK(grid.GetCellValue(1, DISP).empty());
 		grid.SetCellValue(1, DISP, "1");
 		CellEvent(grid, wxEVT_GRID_CELL_CHANGED, 1, DISP);
@@ -1094,6 +1097,24 @@ namespace
 		ButtonEvent(dlg, D::ID_ALL_RANGE);
 		HS_CHECK(Text(D::ID_FROM)->GetValue().ToCDouble(&d) && d == 0.0);
 		HS_CHECK(Text(D::ID_TO)->GetValue().ToCDouble(&d) && d == 100.0);
+
+		// 「オートスケール」は、表示する線を画面の時間軸の範囲に合わせて適用する-------------------
+		Text(D::ID_TO)->SetValue("50");
+		CHsLineChartCfgArray	want60	= frame.GetDoc().GetCfg();
+		for (int i = 1; i <= HS_CHART_SERIES; ++i)
+		{
+			want60[i].m_nChannel	= i == 2 ? 0 : want60[i].m_nChannel;
+		}
+		HS_CHECK(HsAutoScale(want60, data, 0, data.GetPos(want60[HS_CHART_X].m_nChannel, 50.0)));
+		ButtonEvent(dlg, D::ID_AUTOSCALE);
+		for (int i = 1; i <= 2; ++i)
+		{
+			HS_CHECK(target.cfg[i].m_dFrom == want60[i].m_dFrom && target.cfg[i].m_dTo == want60[i].m_dTo
+				&& target.cfg[i].m_dTick == want60[i].m_dTick);
+			HS_CHECK(grid.GetCellValue(i - 1, TO).ToCDouble(&dTo) && dTo == want60[i].m_dTo);
+		}
+		HS_CHECK(target.cfg[HS_CHART_X].m_dTo == 50.0);
+		ButtonEvent(dlg, D::ID_ALL_RANGE);
 
 		// 「横軸固定」なら、読込でX軸を変えない----------------------------------------------------
 		const wxString	strCfg	= ToWx(s_dir / "lock.cfg");
@@ -1192,7 +1213,9 @@ namespace
 		// オートスケール。選んだ系列だけ===========================================================
 		bool	abSelect[HS_CHART_SERIES]	= {};
 		abSelect[0] = true;
+		doc.SetRange(0, 300);		// 全体では、読込の直後と同じ範囲になる
 		frame.AutoScale(abSelect);
+		doc.SetRange(0, 9999);
 		HS_CHECK(doc.GetCfg()[1].m_dTo != 1000.0 || doc.GetCfg()[1].m_dFrom != 0.0);
 		HS_CHECK(doc.GetCfg()[2].m_dTo == 1000.0 && !doc.GetCfg().m_bLockScale);
 		{

@@ -89,6 +89,8 @@ public:
 	void	SetNumber(double dValue);
 	//	数値でない文字列は 0(旧版の strtod)
 	double	GetNumber() const;
+	//	欄が dShown を表示したままなら、桁を丸めた表示ではなく dShown を範囲に入れて返す
+	double	GetNumber(double dShown) const;
 	// GetNumber を int の範囲に収めて整数にする
 	int		GetInt() const;
 

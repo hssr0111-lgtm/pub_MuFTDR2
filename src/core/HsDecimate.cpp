@@ -68,7 +68,9 @@ namespace
 	//-----------------------------------------------------------------------------------------------------------------
 	struct Source
 	{
-		const uint8_t*	pData;			// 先頭ステップの中の、このチャンネルの値
+		const uint8_t*	pData;			// 先頭ステップの中の、このチャンネルの値(疎な表では使わない)
+		const CHsDataGroup*	pSparse;	// 疎な表。密なら nullptr
+		uint32_t		dwOffset;		// 1ステップの中の、このチャンネルの値の位置
 		int64_t			nStride;		// 1ステップの大きさ [byte]
 		int64_t			nColumnStart;	// nStart
 		int64_t			nCount;			// nEnd - nStart
@@ -80,6 +82,12 @@ namespace
 		int64_t			nTailStep;		// nTailStart 以降で読むステップ
 		double			dMinLimit;		// 有効範囲の下限(この値は含まない)
 		double			dMaxLimit;		// 有効範囲の上限(この値は含まない)
+
+		// ステップの値の位置
+		const uint8_t*	At(int64_t nStep) const
+		{
+			return pSparse ? pSparse->RowTop(nStep) + dwOffset : pData + nStep * nStride;
+		}
 	};
 
 	//-----------------------------------------------------------------------------------------------------------------
@@ -175,7 +183,7 @@ namespace
 	//			read	: 値を読む関数オブジェクト
 	//			pOut	: 出力先(src.nColumns 個)
 	// [戻値]	なし
-	// [備考]	型ごとに展開し、内側のループに型の判定を入れない
+	// [備考]	型ごとに展開し、内側のループに型の判定を入れない。疎な表の欠測の塊は、欠測の値が有効範囲の外なら飛ばす
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	template <class READER>
 	void Scan(const Source& src, const READER& read, HsPlotColumn* pOut)
@@ -184,6 +192,12 @@ namespace
 		const int64_t	nQuot	= src.nCount / src.nColumns;
 		const int64_t	nRem	= src.nCount % src.nColumns;
 		int64_t			nNext	= src.nColumnStart;
+		bool			bSkip	= false;		// true:欠測の塊は数えなくてよい
+		if (src.pSparse)
+		{
+			const double	dBlank	= read(src.pSparse->GetBlankRow() + src.dwOffset);
+			bSkip = !(dBlank > src.dMinLimit && dBlank < src.dMaxLimit);
+		}
 		for (int i = 0; i < src.nColumns; ++i)
 		{
 			const int64_t	nFirst	= nNext;
@@ -195,7 +209,7 @@ namespace
 			const int64_t	nHead	= std::min(nNext, src.nHeadEnd) - nFirst;
 			if (nHead > 0)
 			{
-				acc.Add(read(src.pData + src.nHeadStep * src.nStride), nHead, src.dMinLimit, src.dMaxLimit);
+				acc.Add(read(src.At(src.nHeadStep)), nHead, src.dMinLimit, src.dMaxLimit);
 			}
 			// 列の残りを、丸めのない区間(nMid)と末尾側の端に丸められる区間(nTail)に分ける----------
 			const int64_t	nTail	= nNext - std::max(nFirst, src.nTailStart);
@@ -204,7 +218,6 @@ namespace
 			if (nMid > 0)
 			{
 				// 集計の途中の値はローカル変数に写して、内側のループで更新する
-				const uint8_t*	p		= src.pData + (nMidTop + src.nDelay) * src.nStride;
 				const int64_t	nStride	= src.nStride;
 				const double	dLo		= src.dMinLimit;
 				const double	dHi		= src.dMaxLimit;
@@ -212,16 +225,33 @@ namespace
 				double			dMax	= acc.dMax;
 				double			dSum	= acc.dSum;
 				int64_t			nValid	= acc.nValid;
-				for (int64_t j = 0; j < nMid; ++j, p += nStride)
+				const int64_t	nMidEnd	= nMidTop + src.nDelay + nMid;
+				// 密な表は1回で、疎な表は並んでいる行ごとに調べる
+				for (int64_t nRow = nMidTop + src.nDelay; nRow < nMidEnd; )
 				{
-					const double	dValue	= read(p);
-					if (dValue > dLo && dValue < dHi)
+					int64_t	nRun	= nMidEnd - nRow;
+					if (src.pSparse)
 					{
-						dMin	= dValue < dMin ? dValue : dMin;
-						dMax	= dValue > dMax ? dValue : dMax;
-						dSum	+= dValue;
-						++nValid;
+						nRun = std::min(nRun, src.pSparse->RunLength(nRow, nRun));
+						if (bSkip && src.pSparse->IsBlank(nRow))
+						{
+							nRow += nRun;
+							continue;
+						}
 					}
+					const uint8_t*	p	= src.At(nRow);
+					for (int64_t j = 0; j < nRun; ++j, p += nStride)
+					{
+						const double	dValue	= read(p);
+						if (dValue > dLo && dValue < dHi)
+						{
+							dMin	= dValue < dMin ? dValue : dMin;
+							dMax	= dValue > dMax ? dValue : dMax;
+							dSum	+= dValue;
+							++nValid;
+						}
+					}
+					nRow += nRun;
 				}
 				acc.dMin	= dMin;
 				acc.dMax	= dMax;
@@ -231,7 +261,7 @@ namespace
 			// 末尾側の端に丸められる区間-----------------------------------------------------------
 			if (nTail > 0)
 			{
-				acc.Add(read(src.pData + src.nTailStep * src.nStride), nTail, src.dMinLimit, src.dMaxLimit);
+				acc.Add(read(src.At(src.nTailStep)), nTail, src.dMinLimit, src.dMaxLimit);
 			}
 
 			// 列の結果。有効な点がなければ、すべて 0 にする----------------------------------------
@@ -268,6 +298,13 @@ namespace
 		const int64_t		nRem	= nCount % nColumns;
 		int64_t				nNext	= nStart;
 		int64_t				nRow	= group.RowFrom(nStart + nDelay);
+		// 疎な表の欠測の行の値が数えないものなら、欠測の塊は飛ばす
+		bool				bSkip	= false;
+		if (group.IsSparse())
+		{
+			const double	dBlank	= channel.GetValue(group.GetBlankRow());
+			bSkip = !(dBlank > dLo && dBlank < dHi);
+		}
 		for (int i = 0; i < nColumns; ++i)
 		{
 			const int64_t	n	= static_cast<int64_t>(i) + 1;
@@ -281,6 +318,11 @@ namespace
 			Accum	acc;
 			for (; nRow < nRowEnd; ++nRow)
 			{
+				if (bSkip && group.IsBlank(nRow))
+				{
+					nRow = std::min(nRowEnd, nRow + group.RunLength(nRow)) - 1;
+					continue;
+				}
 				if (nLimitCh >= 0
 					&& pLimit->IsLimited(data, nLimitCh, std::max<int64_t>(group.RowStart(nRow) - nDelay, 0), bCorrect))
 				{
@@ -348,7 +390,10 @@ bool HsDecimate(const CHsDataMF& data, int nCh, int64_t nStart, int64_t nEnd, in
 	Source	src;
 	// グループがあれば、共通の時間軸のグループの表を読む
 	const CHsDataGroup*	pGroup	= data.IsGrouped() ? &data.GetGroup(data.GetChannelGroup(nCh)) : nullptr;
-	src.pData			= (pGroup ? pGroup->m_abData.GetData() : data.GetRawData()) + channel.GetOffsetInStep();
+	src.pSparse			= (pGroup && pGroup->IsSparse()) ? pGroup : data.GetViewGroup();
+	src.dwOffset		= channel.GetOffsetInStep();
+	src.pData			= src.pSparse ? nullptr
+		: (pGroup ? pGroup->m_abData.GetData() : data.GetRawData()) + channel.GetOffsetInStep();
 	src.nStride			= pGroup ? pGroup->m_dwStepSize : data.GetStepSize();
 	src.nColumnStart	= nStart;
 	src.nCount			= nEnd - nStart;

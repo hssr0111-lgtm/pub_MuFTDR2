@@ -42,6 +42,33 @@ namespace
 	}
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	ToInfo
+	// [機能]	TMD_MK3 のチャンネルの、数値の欄と予約領域を写したデータ情報を作る
+	// [引数]	channel	: TMD_MK3 のチャンネル
+	// [戻値]	データ情報。文字列の欄は空
+	// [備考]	なし
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	HSS_TMD_DATAINFO ToInfo(const HSS_TMD3_CHANNEL& channel)
+	{
+		HSS_TMD_DATAINFO	info	= {};
+		std::memcpy(info.szReserve1, channel.szReserve1, sizeof(info.szReserve1));
+		std::memcpy(info.szReserve2, channel.szReserve2, sizeof(info.szReserve2));
+		info.cDataType	= channel.cDataType;
+		info.fSlope		= channel.fSlope;
+		info.fOffset	= channel.fOffset;
+		info.fMin		= channel.fMin;
+		info.fMax		= channel.fMax;
+		info.fZero		= channel.fZero;
+		info.fFull		= channel.fFull;
+		info.cDigit		= channel.cDigit;
+		info.fDelay		= channel.fDelay;
+		info.fFilter	= channel.fFilter;
+		info.fMinLimit	= channel.fMinLimit;
+		info.fMaxLimit	= channel.fMaxLimit;
+		return info;
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	// [関数]	Load
 	// [機能]	位置合わせされていない byte 列から、TYPE の値を1つ読む
 	// [引数]	p	: 読み出す位置
@@ -157,6 +184,25 @@ CHsScaleData::CHsScaleData(const HSS_TMD_DATAINFO& info, bool bUtf8)
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CHsScaleData::CHsScaleData
+// [機能]	TMD_MK3 のチャンネルからチャンネルを作る
+// [引数]	channel	: TMD_MK3 のチャンネル
+// [戻値]	なし
+// [備考]	欄の内容(GetSourceInfo)は、文字列を空にして持つ
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+CHsScaleData::CHsScaleData(const HSS_TMD3_CHANNEL& channel)
+	: CHsScaleData(ToInfo(channel), true)
+{
+	m_strDeviceName	= FieldToString(channel.szDeviceName, sizeof(channel.szDeviceName), true);
+	m_strTagName	= FieldToString(channel.szTagName, sizeof(channel.szTagName), true);
+	m_strDataName	= FieldToString(channel.szDataName, sizeof(channel.szDataName), true);
+	m_strUnit		= FieldToString(channel.szUnit, sizeof(channel.szUnit), true);
+	m_strMeasUnit	= FieldToString(channel.szMeasUnit, sizeof(channel.szMeasUnit), true);
+	m_strDataName.Trim();
+	m_strUnit.Trim();
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 // [関数]	CHsScaleData::Calc
 // [機能]	換算の係数を計算し、有効範囲を整える
 // [引数]	なし
@@ -236,6 +282,29 @@ int CHsScaleData::GetDataSize() const
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CHsScaleData::ChangeToReal
+// [機能]	整数の型を、工学値をそのまま記録する実数の型にする
+// [引数]	なし
+// [戻値]	なし
+// [備考]	桁落ちしないように、16bitまでは R32、32bitは R64 にする。換算は A = 1、B = 0 になる。
+//			TAG、名称、単位、工学値の上下限、遅れ、有効範囲は変えない。記録値と行の中の位置は、呼ぶ側で直す
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CHsScaleData::ChangeToReal()
+{
+	if (!IsInteger())
+	{
+		return;
+	}
+	m_nDataType		= GetDataSize() > 2 ? HS_TMD_TYPE_R64 : HS_TMD_TYPE_R32;
+	m_nValidBits	= 0;
+	m_fSlope		= 1.0f;
+	m_fOffset		= 0.0f;
+	m_fMin			= m_fZero;
+	m_fMax			= m_fFull;
+	Calc();
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 // [関数]	CHsScaleData::GetValue
 // [機能]	1ステップの中から自分の値を読んで、工学値にする
 // [引数]	pStep	: 1ステップの先頭
@@ -266,24 +335,23 @@ double CHsScaleData::GetValue(const uint8_t* pStep) const
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-// [関数]	CHsScaleData::GetValues
-// [機能]	連続するステップの自分の値を読んで、工学値にする
-// [引数]	pStep	: 最初のステップの先頭
-//			nStride	: 1ステップの大きさ [byte]
-//			nCount	: ステップ数
+// [関数]	CHsScaleData::ReadRows
+// [機能]	複数の行の自分の値を読んで、工学値にする
+// [引数]	nCount	: 行数
 //			pOut	: 値の格納先(nCount 個)
+//			At		: 番号から、行の先頭を返す関数
 // [戻値]	なし
 // [備考]	結果は GetValue と全部の bit が同じ。型の判定を繰り返しの外に出して速くする
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-void CHsScaleData::GetValues(const uint8_t* pStep, int64_t nStride, int64_t nCount, double* pOut) const
+template <class AT>
+void CHsScaleData::ReadRows(int64_t nCount, double* pOut, AT At) const
 {
-	// nStride おきに、read の値を並べる
-	const auto	Fill	= [pStep, nStride, nCount, pOut, this](auto read)
+	// read の値を並べる
+	const auto	Fill	= [nCount, pOut, At, nTop = m_dwOffsetInStep](auto read)
 	{
-		const uint8_t*	p	= pStep + m_dwOffsetInStep;
-		for (int64_t i = 0; i < nCount; ++i, p += nStride)
+		for (int64_t i = 0; i < nCount; ++i)
 		{
-			pOut[i] = read(p);
+			pOut[i] = read(At(i) + nTop);
 		}
 	};
 	// 係数が非数や無限大のときは、非数の bit が計算の書き方で変わらないように、GetValue で読む
@@ -291,7 +359,7 @@ void CHsScaleData::GetValues(const uint8_t* pStep, int64_t nStride, int64_t nCou
 	{
 		for (int64_t i = 0; i < nCount; ++i)
 		{
-			pOut[i] = GetValue(pStep + i * nStride);
+			pOut[i] = GetValue(At(i));
 		}
 		return;
 	}
@@ -315,6 +383,76 @@ void CHsScaleData::GetValues(const uint8_t* pStep, int64_t nStride, int64_t nCou
 	case HS_TMD_TYPE_TIME:	Fill([](const uint8_t* p) { return static_cast<double>(Load<uint32_t>(p)); });	break;
 	case HS_TMD_TYPE_TIME2:	Fill([](const uint8_t* p) { return Load<double>(p); });							break;
 	default:				Fill([](const uint8_t*) { return 0.0; });										break;
+	}
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CHsScaleData::GetValues
+// [機能]	連続するステップの自分の値を読んで、工学値にする
+// [引数]	pStep	: 最初のステップの先頭
+//			nStride	: 1ステップの大きさ [byte]
+//			nCount	: ステップ数
+//			pOut	: 値の格納先(nCount 個)
+// [戻値]	なし
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CHsScaleData::GetValues(const uint8_t* pStep, int64_t nStride, int64_t nCount, double* pOut) const
+{
+	ReadRows(nCount, pOut, [=](int64_t i) { return pStep + i * nStride; });
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CHsScaleData::GetValuesAt
+// [機能]	番号で指定した行の自分の値を読んで、工学値にする
+// [引数]	pTop	: 行 0 の先頭
+//			nStride	: 1行の大きさ [byte]
+//			pRow	: 行の番号(nCount 個)
+//			nCount	: 行数
+//			pOut	: 値の格納先(nCount 個)
+// [戻値]	なし
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CHsScaleData::GetValuesAt(const uint8_t* pTop, int64_t nStride, const int64_t* pRow, int64_t nCount, double* pOut) const
+{
+	ReadRows(nCount, pOut, [=](int64_t i) { return pTop + pRow[i] * nStride; });
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CHsScaleData::SetValuesAt
+// [機能]	工学値を記録値にして、番号で指定した行に書く
+// [引数]	pTop	: 行 0 の先頭
+//			nStride	: 1行の大きさ [byte]
+//			pRow	: 行の番号(nCount 個)
+//			nCount	: 行数
+//			pValue	: 工学値(nCount 個)
+// [戻値]	なし
+// [備考]	結果は SetValue と同じ。よく使う整数型と実数型だけ、型の判定を繰り返しの外に出す
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CHsScaleData::SetValuesAt(uint8_t* pTop, int64_t nStride, const int64_t* pRow, int64_t nCount, const double* pValue) const
+{
+	const auto	Fill	= [=, nTop = m_dwOffsetInStep](auto cast)
+	{
+		for (int64_t i = 0; i < nCount; ++i)
+		{
+			Store(pTop + pRow[i] * nStride + nTop, cast(pValue[i]));
+		}
+	};
+	const double	dA	= m_dScaleA;
+	const double	dB	= m_dScaleB;
+	switch (m_nDataType)
+	{
+	case HS_TMD_TYPE_U16:
+	case HS_TMD_TYPE_S16:	Fill([=](double d) { return static_cast<uint16_t>(HsFtol((d - dB) / dA)); });	break;
+	case HS_TMD_TYPE_U32:
+	case HS_TMD_TYPE_S32:	Fill([=](double d) { return static_cast<uint32_t>(HsFtol((d - dB) / dA)); });	break;
+	case HS_TMD_TYPE_R32:	Fill([](double d) { return static_cast<float>(d); });							break;
+	case HS_TMD_TYPE_R64:	Fill([](double d) { return d; });												break;
+	default:
+		for (int64_t i = 0; i < nCount; ++i)
+		{
+			SetValue(pTop + pRow[i] * nStride, pValue[i]);
+		}
+		break;
 	}
 }
 

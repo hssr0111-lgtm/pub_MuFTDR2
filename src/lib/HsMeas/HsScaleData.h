@@ -50,6 +50,7 @@ public:
 	// 既定値のチャンネルを作る
 	CHsScaleData();
 	CHsScaleData(const HSS_TMD_DATAINFO& info, bool bUtf8);		// bUtf8 が false なら文字列は Shift_JIS
+	explicit CHsScaleData(const HSS_TMD3_CHANNEL& channel);		// TMD_MK3。文字列は UTF-8
 
 	const CHsString&	GetDeviceName() const		{ return m_strDeviceName;	}
 	const CHsString&	GetTagName() const			{ return m_strTagName;		}
@@ -103,6 +104,10 @@ public:
 
 	// true:接点の型
 	bool		IsBitData() const;
+	// true:整数の型(接点と時刻を除く)
+	bool		IsInteger() const					{ return m_nDataType >= HS_TMD_TYPE_U16 && m_nDataType <= HS_TMD_TYPE_S8;	}
+	//	整数の型を、工学値をそのまま記録する実数の型にする。16bitまでは R32、32bitは R64。整数でなければ何もしない
+	void		ChangeToReal();
 	int			GetDataSize() const;				// 1語のbyte数。未知の型は 0
 	int			GetBitCount() const					{ return IsBitData() ? GetDataSize() * 8 : 0;	}
 
@@ -119,6 +124,9 @@ public:
 	double		GetValue(const uint8_t* pStep) const;
 	//	nStride byte おきの nCount ステップ分を読む。pOut[i] は GetValue(pStep + i * nStride) と同じ
 	void		GetValues(const uint8_t* pStep, int64_t nStride, int64_t nCount, double* pOut) const;
+	//	pTop から nStride byte おきの行のうち、pRow の nCount 行を読み書きする。結果は1行ずつの GetValue、SetValue と同じ
+	void		GetValuesAt(const uint8_t* pTop, int64_t nStride, const int64_t* pRow, int64_t nCount, double* pOut) const;
+	void		SetValuesAt(uint8_t* pTop, int64_t nStride, const int64_t* pRow, int64_t nCount, const double* pValue) const;
 	//	接点の型で、自分のbitを読み書きする(換算しない)。語の中の位置は GetValue と同じ
 	bool		GetBit(const uint8_t* pStep) const;
 	void		SetBit(uint8_t* pStep, bool bOn) const	{ SetValue(pStep, bOn ? 1.0 : 0.0);	}
@@ -127,6 +135,9 @@ public:
 	bool		IsValidValue(double dValue) const	{ return dValue > m_fMinLimit && dValue < m_fMaxLimit;	}
 
 private:
+	// i 番目の行の先頭を At(i) として、nCount 行を読む。GetValues と GetValuesAt の本体
+	template <class AT>
+	void		ReadRows(int64_t nCount, double* pOut, AT At) const;
 	void		Calc();	// 換算の係数を計算し直す
 
 	CHsString	m_strDeviceName;	// 装置名

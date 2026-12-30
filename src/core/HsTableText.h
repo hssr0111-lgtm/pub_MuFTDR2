@@ -66,11 +66,15 @@ enum class EHsChannelItem
 	Offset,			// オフセット
 	Digit,			// 小数点以下の桁数
 	Delay,			// 遅れ時間
+	Rate,			// 計測周波数(新版だけ)
+	Steps,			// データ数(新版だけ)
 	Count,			// 列の数
 };
 
 //	旧版の計測周波数の単位("nsec." "μsec." …)。データがなければ空
 CHsString	HsSampleRateUnit(const CHsDataMF& data);
+//	周波数ごとのチャンネル数「100Hz：3ch、40Hz：12ch」。周波数が1つだけなら空
+CHsString	HsRateSummary(const CHsDataMF& data);
 //	データにないタグは除く
 void		HsTagsToChannels(const CHsDataMF& data, const CHsStringArray& aTags, CHsIntArray& aChannels);
 //	数値表示の設定(.dvc)。形式が違うファイルは false で、aTags は変えない

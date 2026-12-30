@@ -33,7 +33,8 @@ enum class EHsSaveResult
 //---------------------------------------------------------------------------------------------------------------------
 struct HsTmdSaveOption
 {
-	EHsTmdMagic	eMagic		= EHsTmdMagic::Mk1;			// Mk1 は Shift_JIS、Mk2 は UTF-8
+	EHsTmdMagic	eMagic		= EHsTmdMagic::Mk1;			// Mk1 は Shift_JIS、Mk2 は UTF-8。BLOSC2 はいつも Mk3 で、
+														// ほかの圧縮の Mk3 は BadArgument
 	int32_t		nCompress	= HS_TMD_COMPRESS_NONE;		// 圧縮の方式 (HS_TMD_COMPRESS_xxx)
 	int64_t		nStart		= 0;						// 0 未満は 0
 	int64_t		nEnd		= 0;						// 含まない。0 以下とデータ数の超過はデータ数
@@ -41,6 +42,8 @@ struct HsTmdSaveOption
 	EHsBlosc2Delta	eDelta	= EHsBlosc2Delta::Auto;		// BLOSC2 の差分の選び方
 	int			nThreads	= 0;						// BLOSC2 の圧縮のスレッド数。0 は論理コア数
 	double*		pdCodecSec	= nullptr;					// BLOSC2 の圧縮の時間 [秒] の出力先
+	bool		bBlosc2V1	= false;					// 試験用。true:BLOSC2 を前の版の形(eMagic のヘッダー、
+														// データ部の版1)で書く
 };
 
 //	失敗と中止では pszUtf8Path のファイルを変えない。data の内容は、旧版と同じく、

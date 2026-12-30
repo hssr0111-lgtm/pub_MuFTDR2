@@ -2374,7 +2374,7 @@ namespace
 		const std::pair<EHsHistory, const char*>	aHistory[]	=
 		{
 			{ HISTORY_CFG, "a.cfg" }, { HISTORY_GDL, "a.gdl" }, { HISTORY_FCF, "a.fcf" }, { HISTORY_GRP, "a.grp" },
-			{ HISTORY_ARC, "bad.cfg" }, { HISTORY_DVC, "bad.cfg" },
+			{ HISTORY_ARC, "bad.cfg" }, { HISTORY_DVC, "bad.cfg" }, { HISTORY_FLC, "bad.cfg" },
 		};
 		for (const auto& [eKind, pszName] : aHistory)
 		{

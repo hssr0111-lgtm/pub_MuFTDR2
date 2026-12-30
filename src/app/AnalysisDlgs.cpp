@@ -27,6 +27,7 @@
 #include "SelectTagDlg.h"
 #include "UiHost.h"
 #include "WxText.h"
+#include "core/HsFilterList.h"
 #include "core/HsTableText.h"
 #include "lib/HsMeas/HsValueText.h"
 
@@ -1056,14 +1057,10 @@ CFilterDlg::CFilterDlg(wxWindow* pParent, const CHsDataMF& data, const HsFilterS
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 void CFilterDlg::CreateTypeRow(wxBoxSizer* pBody)
 {
-	const char* const	apszType[]	=
-	{
-		"移動平均", "中央値平均", "FFT(ローパス)", "FFT(ハイパス)", "FFT(バンドパス)", "微分", "積分"
-	};
 	wxArrayString	astrType;
-	for (const char* psz : apszType)
+	for (int i = 0; i < HS_FILTER_TYPES; ++i)
 	{
-		astrType.Add(U(psz));
+		astrType.Add(U(HsFilterTypeName(static_cast<EHsFilterType>(i))));
 	}
 	wxBoxSizer*	pRow	= NewFilterRow(this, pBody, 0);
 	PutFilterItem(this, pRow, HsNewLabel(this, "種類", 22));
@@ -1185,7 +1182,7 @@ void CFilterDlg::BindEvents()
 	Bind(wxEVT_BUTTON, [this](wxCommandEvent& event)
 	{
 		ReadValues();
-		m_setting.nChannel	= m_pItem->GetSelection();
+		m_setting.nChannel	= GetSourceChannel();
 		m_setting.bAllRange	= m_pAll->GetValue();
 		event.Skip();
 	}, wxID_OK);
@@ -1200,7 +1197,7 @@ void CFilterDlg::BindEvents()
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 void CFilterDlg::OnSelectItem(wxCommandEvent&)
 {
-	CSelectTagDlg	dlg(this, m_data, m_pItem->GetSelection());
+	CSelectTagDlg	dlg(this, m_data, GetSourceChannel());
 	if (HsUi().ShowModal(dlg) == wxID_OK)
 	{
 		m_pItem->SetSelection(dlg.GetChannel());
@@ -1220,6 +1217,75 @@ void CFilterDlg::OnSelectItem(wxCommandEvent&)
 wxString CFilterDlg::GetNewTag() const
 {
 	return m_pTag->GetValue();
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CFilterDlg::UseForList
+// [機能]	フィルター設定の条件の入力に使う画面にする
+// [引数]	aCond	: フィルター設定の条件
+//			nCount	: この条件より前にある条件の数
+//			pEdit	: 画面に表示する条件。nullptr なら初期値のまま
+// [戻値]	なし
+// [備考]	条件はいつも全域にかけるので、「全域適用」を隠す
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CFilterDlg::UseForList(const CHsFilterCondArray& aCond, int64_t nCount, const HsFilterCond* pEdit)
+{
+	m_pAll->Hide();
+	// 前の条件の結果を、項目の後ろに加える---------------------------------------------------------
+	for (int64_t i = 0; i < nCount; ++i)
+	{
+		const HsFilterCond&	cond	= aCond[i];
+		const wxString		strTag	= ToWx(cond.strTag);
+		if (m_data.Tag2Index(cond.strTag) >= 0 || m_astrExtra.Index(strTag) != wxNOT_FOUND)
+		{
+			continue;
+		}
+		const int	nExtra	= m_astrExtra.Index(ToWx(cond.strSource));
+		m_anExtra.Add(nExtra != wxNOT_FOUND ? m_anExtra[static_cast<size_t>(nExtra)] : m_data.Tag2Index(cond.strSource));
+		m_astrExtra.Add(strTag);
+		m_pItem->Append(U("前の条件の結果") + "(" + strTag + ")");
+	}
+	// 条件の内容を表示する-------------------------------------------------------------------------
+	if (pEdit)
+	{
+		const int	nExtra	= m_astrExtra.Index(ToWx(pEdit->strSource));
+		if (nExtra != wxNOT_FOUND)
+		{
+			m_pItem->SetSelection(m_data.GetChannels() + nExtra);
+		}
+		ShowValues();
+		OnItem();
+		m_pTag->ChangeValue(ToWx(pEdit->strTag));
+	}
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CFilterDlg::GetSourceChannel
+// [機能]	選んでいる項目の、元になるチャンネルの番号を返す
+// [引数]	なし
+// [戻値]	番号。前の条件の結果なら、その元のチャンネル。わからなければ -1
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+int CFilterDlg::GetSourceChannel() const
+{
+	const int	nSel	= m_pItem->GetSelection();
+	const int	nExtra	= nSel - m_data.GetChannels();
+	return nExtra >= 0 ? m_anExtra[static_cast<size_t>(nExtra)] : nSel;
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CFilterDlg::GetSourceTag
+// [機能]	選んでいる項目のタグ名を返す
+// [引数]	なし
+// [戻値]	タグ名。選んでいなければ空
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+wxString CFilterDlg::GetSourceTag() const
+{
+	const int	nSel	= m_pItem->GetSelection();
+	const int	nExtra	= nSel - m_data.GetChannels();
+	return nExtra >= 0 ? m_astrExtra[static_cast<size_t>(nExtra)]
+		: nSel >= 0 ? ToWx(m_data.GetChannel(nSel).GetTagName()) : wxString();
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -1272,7 +1338,9 @@ void CFilterDlg::ReadValues()
 	{
 		if (i == 0 || m_setting.eType == EHsFilterType::BandPass)
 		{
-			m_setting.adValue[i] = m_apValue[i]->GetNumber();
+			// 初期値のままなら、決めていないことにする。別のデータでは、その周波数の初期値を出す
+			const double	dValue	= m_apValue[i]->GetNumber();
+			m_setting.aadValue[static_cast<int>(m_setting.eType)][i] = dValue == m_adInitial[i] ? 0.0 : dValue;
 		}
 	}
 }
@@ -1295,12 +1363,14 @@ void CFilterDlg::ShowValues()
 		m_apValue[0]->SetNumber(m_setting.nAvgCount);
 		return;
 	}
-	// その他は正の実数
+	// その他は正の実数。決めていない値は、項目の周波数に合う初期値にする
+	m_setting.nChannel = GetSourceChannel();
 	for (int i = 0; i < 2; ++i)
 	{
+		m_adInitial[i] = HsDefaultFilterValue(m_setting.eType, i, HsChannelRateHz(m_data, m_setting.nChannel));
 		m_apValue[i]->SetDecimal(-1);
 		m_apValue[i]->SetRange(DBL_EPSILON, DBL_MAX);
-		m_apValue[i]->SetNumber(m_setting.adValue[i]);
+		m_apValue[i]->SetNumber(m_setting.GetValue(m_data, i));
 	}
 }
 
@@ -1326,9 +1396,14 @@ void CFilterDlg::OnItem()
 		strName	= ToWx(channel.GetDataName()) + U("-平滑化");		// 旧版は、結果の名称に使わない
 		m_pTag->ChangeValue(ToWx(HsDefaultFilterTag(channel)));
 	}
+	else if (nCh >= m_data.GetChannels())		// 前の条件の結果
+	{
+		strTag = GetSourceTag();
+		m_pTag->ChangeValue(strTag + "_FLT");
+	}
 	m_pSource->SetLabelText(strTag);
 	m_pName->ChangeValue(strName);
-	m_pOk->Enable(bValid && !bBit);
+	m_pOk->Enable(nCh >= 0 && !bBit);
 }
 
 //---------------------------------------------------------------------------------------------------------------------
@@ -1624,7 +1699,7 @@ void CHist2DDlg::ShowControls()
 // [機能]	欄の値を範囲に収めて取り込む
 // [引数]	nAxis	: 0:X軸、1:Y軸
 // [戻値]	なし
-// [備考]	なし
+// [備考]	触っていない欄は、今の値を保つ。ビン数から決めた幅を表示の桁で読み直すと、ビン数が増えるため
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 void CHist2DDlg::ReadAxis(int nAxis)
 {
@@ -1632,12 +1707,12 @@ void CHist2DDlg::ReadAxis(int nAxis)
 	SControls&		ctrl	= m_aCtrl[nAxis];
 	axis.nChannel	= ctrl.pItem->GetSelection();
 	ctrl.pFrom->SetRange(-DBL_MAX, axis.dTo);
-	axis.dFrom		= ctrl.pFrom->GetNumber();
+	axis.dFrom		= ctrl.pFrom->GetNumber(axis.dFrom);
 	ctrl.pTo->SetRange(axis.dFrom, DBL_MAX);
-	axis.dTo		= ctrl.pTo->GetNumber();
+	axis.dTo		= ctrl.pTo->GetNumber(axis.dTo);
 	ctrl.pFrom->SetRange(-DBL_MAX, axis.dTo);		// 次の入力の検査は、今の上限で行う
 	ctrl.pTick->SetRange(DBL_EPSILON, axis.dTo - axis.dFrom);
-	axis.dTick		= ctrl.pTick->GetNumber();
+	axis.dTick		= ctrl.pTick->GetNumber(axis.dTick);
 	ctrl.pBins->SetRange(1, INT_MAX);
 	axis.nBins		= ctrl.pBins->GetInt();
 }
@@ -1701,7 +1776,7 @@ void CHist2DDlg::Validate2D()
 // [機能]	軸の項目ごとに、解析の範囲の最小と最大を調べて表示する
 // [引数]	なし
 // [戻値]	なし
-// [備考]	遅れの補正をした値を使う
+// [備考]	遅れの補正をした値を使う。集計と同じく無効な点は除き、有効な点がなければ表示を消す
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 void CHist2DDlg::CheckRange()
 {
@@ -1716,15 +1791,23 @@ void CHist2DDlg::CheckRange()
 			ctrl.pMax->SetLabel(wxString());
 			continue;
 		}
-		// 範囲の全部の点を調べる
+		// 範囲の有効な点を調べる
 		double	dMin	= DBL_MAX;
 		double	dMax	= -DBL_MAX;
 		for (int64_t i = m_nStart; i < m_nEnd; ++i)
 		{
 			double	dV	= 0.0;
-			m_data.GetData(nCh, i, dV, true);
-			dMin	= std::min(dMin, dV);
-			dMax	= std::max(dMax, dV);
+			if (m_data.GetData(nCh, i, dV, true))
+			{
+				dMin	= std::min(dMin, dV);
+				dMax	= std::max(dMax, dV);
+			}
+		}
+		if (dMin > dMax)
+		{
+			ctrl.pMin->SetLabel(wxString());
+			ctrl.pMax->SetLabel(wxString());
+			continue;
 		}
 		// 項目の小数点の桁で表示する
 		const int	nDigit	= m_data.GetChannel(nCh).GetDigit();

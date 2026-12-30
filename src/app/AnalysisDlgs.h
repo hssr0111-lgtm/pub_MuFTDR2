@@ -259,6 +259,10 @@ public:
 	const HsFilterSetting&	GetSetting() const	{ return m_setting;	}
 	// 結果のチャンネルのタグ名
 	wxString				GetNewTag() const;
+	// 対象のタグ名
+	wxString				GetSourceTag() const;
+	//	フィルター設定の条件の入力に使う。aCond の nCount 個目までの結果も対象に選べる。pEdit があれば、その内容を表示する
+	void					UseForList(const CHsFilterCondArray& aCond, int64_t nCount, const HsFilterCond* pEdit);
 
 private:
 	// 画面の部品を、行ごとに作る
@@ -278,9 +282,14 @@ private:
 	void			ReadValues();
 	// 表示している種類の値を欄に表示する
 	void			ShowValues();
+	// 選んでいる項目の、元になるチャンネルの番号
+	int				GetSourceChannel() const;
 
 	const CHsDataMF&	m_data;					// 対象のデータ
 	HsFilterSetting		m_setting;				// 画面の設定内容
+	wxArrayString		m_astrExtra;			// まだデータにない、前の条件の結果のタグ。項目の後ろに並べる
+	wxArrayInt			m_anExtra;				// 同じく、元になるチャンネルの番号。わからなければ -1
+	double				m_adInitial[2]	= {};	// 表示している値の初期値
 	wxChoice*			m_pType		= nullptr;	// フィルターの種類
 	wxCheckBox*			m_pAll		= nullptr;	// 全域適用
 	wxStaticText*		m_apLabel[2]	= {};	// 値の欄の見出し。2つ目は FFT(バンドパス)だけ

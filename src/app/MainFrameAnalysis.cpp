@@ -8,11 +8,13 @@
 
 #include <algorithm>
 
+#include <wx/filefn.h>
 #include <wx/stopwatch.h>
 #include <wx/utils.h>
 
 #include "AnalysisDlgs.h"
 #include "Dialogs.h"
+#include "FilterListDlg.h"
 #include "Progress.h"
 #include "UiHost.h"
 #include "WxText.h"
@@ -116,7 +118,12 @@ void CMainFrame::RunFormula()
 		CProgressBox	progress(this, U("演算処理"), wxString(), &CUiHost::OnAnalProgress);
 		eResult = m_doc.RunFormula(nStart, nEnd, &progress);
 	}
-	if (eResult != EHsCalcResult::Ok)		// 旧版は、中止も失敗として知らせる
+	if (eResult == EHsCalcResult::Canceled)		// 旧版は、中止も失敗として知らせる
+	{
+		SetStatusText(U("演算処理を中止しました"), STATUS_MESSAGE);
+		return;
+	}
+	if (eResult != EHsCalcResult::Ok)
 	{
 		wxString		strText	= U("演算処理に失敗しました\n演算式、データを確認して下さい");
 		const CHsString&	strError	= anal.formula.GetErrorText();
@@ -534,8 +541,8 @@ void CMainFrame::OnFilter()
 	param.nStart	= setting.bAllRange ? 0 : m_doc.GetStart();
 	param.nEnd		= setting.bAllRange ? 0 : m_doc.GetEnd();		// 0 は最後まで
 	param.nAvgCount	= setting.nAvgCount;
-	param.dValue1	= setting.adValue[0];
-	param.dValue2	= setting.adValue[1];
+	param.dValue1	= setting.GetValue(data, 0);
+	param.dValue2	= setting.GetValue(data, 1);
 	// 実行-----------------------------------------------------------------------------------------
 	EHsAnalResult	eResult;
 	{
@@ -544,11 +551,164 @@ void CMainFrame::OnFilter()
 		CProgressBox	progress(this, U("フィルタリング処理中"), U("演算中"), &CUiHost::OnAnalProgress);
 		eResult = m_doc.ApplyFilter(param, tag, &progress);
 	}
-	// 旧版は、条件が使えないときは何も表示しない
 	if (eResult == EHsAnalResult::NoMemory)
 	{
 		HsUi().Message(this, U("メモリが足りません。"), wxICON_EXCLAMATION);
 	}
+	else if (eResult != EHsAnalResult::Ok && eResult != EHsAnalResult::Canceled)		// 旧版は何も表示しない
+	{
+		HsUi().Message(this, U("この条件ではフィルターをかけられません。"), wxICON_EXCLAMATION);
+	}
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMainFrame::LoadFilterList
+// [機能]	フィルター設定を読み込み、履歴に加える
+// [引数]	strPath	: ファイルのパス
+// [戻値]	true:成功、false:読めない
+// [備考]	読めないときは知らせて、今の条件を残す
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+bool CMainFrame::LoadFilterList(const wxString& strPath)
+{
+	CHsString	strReason;
+	if (!HsLoadFilterList(strPath.utf8_str(), m_doc.Anal().filterList, &strReason))
+	{
+		HsUi().Message(this, U("フィルター設定を読めません。") + ToWx(strReason) + "\n" + strPath, wxICON_EXCLAMATION);
+		return false;
+	}
+	m_doc.Anal().strFilterPath = strPath.utf8_str().data();
+	AddHistory(HISTORY_FLC, strPath);
+	SaveFilterList();
+	return true;
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMainFrame::RestoreFilterList
+// [機能]	前回のフィルターの条件と、実行の指定を戻す
+// [引数]	なし
+// [戻値]	なし
+// [備考]	条件は、設定ファイルと同じ場所の .flc に入っている。なければ空のまま
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CMainFrame::RestoreFilterList()
+{
+	CAnalysisState&	anal	= m_doc.Anal();
+	const wxString	strPath	= m_settings.GetFilterListPath();
+	if (!strPath.empty() && wxFileExists(strPath) && HsLoadFilterList(strPath.utf8_str(), anal.filterList))
+	{
+		anal.strFilterPath	= m_settings.m_strFilterFile.utf8_str().data();
+		anal.bFilterAuto	= m_settings.m_bFilterAuto;
+		anal.bFilterLoad	= m_settings.m_bFilterLoad;
+	}
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMainFrame::SaveFilterList
+// [機能]	フィルターの条件と実行の指定を、次の起動のために保存する
+// [引数]	なし
+// [戻値]	なし
+// [備考]	条件がなければファイルを消す。書けない場所では何もしない
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CMainFrame::SaveFilterList()
+{
+	const CAnalysisState&	anal	= m_doc.Anal();
+	const wxString			strPath	= m_settings.GetFilterListPath();
+	if (strPath.empty())
+	{
+		return;
+	}
+	if (!anal.filterList.IsEmpty())
+	{
+		HsSaveFilterList(strPath.utf8_str(), anal.filterList);
+	}
+	else if (wxFileExists(strPath))
+	{
+		wxRemoveFile(strPath);
+	}
+	m_settings.m_strFilterFile	= ToWx(anal.strFilterPath);
+	m_settings.m_bFilterAuto	= anal.bFilterAuto;
+	m_settings.m_bFilterLoad	= anal.bFilterLoad;
+	m_settings.Save();
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMainFrame::ToggleFilterOnLoad
+// [機能]	「読み込み時に自動実行」を切り替えて、保存する
+// [引数]	なし
+// [戻値]	なし
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CMainFrame::ToggleFilterOnLoad()
+{
+	m_doc.Anal().bFilterLoad = !m_doc.Anal().bFilterLoad;
+	SaveFilterList();
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMainFrame::OnOpenFilterList
+// [機能]	「フィルター設定を開く」のイベント
+// [引数]	なし
+// [戻値]	なし
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CMainFrame::OnOpenFilterList()
+{
+	const wxString	strPath	= HsAskFile(this, "フィルター設定ファイルを開く", FLC_FILTER, DataDir(), false, "flc");
+	if (!strPath.empty())
+	{
+		LoadFilterList(strPath);
+	}
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMainFrame::OnSetupFilterList
+// [機能]	「フィルター設定を編集」のイベント。OK時に実行する設定なら、フィルターをかける
+// [引数]	なし
+// [戻値]	なし
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CMainFrame::OnSetupFilterList()
+{
+	CFilterListDlg	dlg(this, m_doc.Anal(), m_doc.GetData(), m_settings, DataDir());
+	const bool		bOk	= HsUi().ShowModal(dlg) == wxID_OK;
+	RefreshHistoryMenus();		// 画面の中で読み書きしたファイル
+	if (!bOk)
+	{
+		return;
+	}
+	dlg.Apply(m_doc.Anal());
+	SaveFilterList();
+	if (m_doc.Anal().bFilterAuto)
+	{
+		RunFilterList();
+	}
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMainFrame::RunFilterList
+// [機能]	フィルター設定の条件を、上から順にデータの全体にかける
+// [引数]	なし
+// [戻値]	なし
+// [備考]	かけられない条件は飛ばして続け、最後にまとめて知らせる
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CMainFrame::RunFilterList()
+{
+	if (m_bBusy || !m_doc.HasData() || m_doc.Anal().filterList.IsEmpty())
+	{
+		return;
+	}
+	CHsString	strError;
+	wxStopWatch	watch;
+	{
+		CBusyFlag		busy(m_bBusy);
+		wxBusyCursor	cursor;
+		CProgressBox	progress(this, U("フィルタリング処理中"), U("演算中"), &CUiHost::OnAnalProgress);
+		m_doc.RunFilterList(&progress, strError);
+	}
+	if (!strError.IsEmpty())
+	{
+		HsUi().Message(this, U("かけられないフィルターがありました") + "\n\n" + ToWx(strError), wxICON_EXCLAMATION);
+	}
+	SetStatusText(wxString::Format(U("フィルター所要時間=%gsec."), watch.Time() / 1000.0), STATUS_MESSAGE);
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++

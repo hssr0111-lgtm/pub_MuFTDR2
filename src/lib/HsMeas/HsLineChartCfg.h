@@ -42,6 +42,11 @@ public:
 	uint32_t	m_dwColor		= 0xFFFFFF;	// 0xRRGGBB
 	int			m_nLineWidth	= 1;		// 0.1mm単位
 	int			m_nDigit		= 1;		// 凡例の小数点桁。負は指定なし
+
+	//	軸の範囲と目盛りの間隔を、データの最小、最大に合うきりのよい値にする
+	bool		FitRange(double dMin, double dMax, int nDigit);
+	//	軸の範囲、目盛りの間隔、桁を、チャンネルの 0% と 100% の値から決める
+	void		SetChannelRange(const CHsScaleData& channel);
 };
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -64,9 +69,9 @@ public:
 	bool		LoadFile(const char* pszUtf8Path, const CHsDataMF& data);
 	bool		SaveFile(const char* pszUtf8Path, const CHsDataMF& data) const;
 
-	//	データの最小、最大から軸の範囲を求める(旧版の式)。求められない側は変えない。
-	//	下限は、最小値が負のときに最小値より上になることがある
-	static bool	CalcAutoRange(double dMin, double dMax, double& dFrom, double& dTo);
+	//	データの最小、最大から、きりのよい軸の範囲と目盛りの間隔を求める。
+	//	値が使えなければ false を返し、格納先は変えない
+	static bool	CalcAutoRange(double dMin, double dMax, double& dFrom, double& dTo, double& dTick, double dMinTick = 0.0);
 
 	uint32_t	m_dwColorBG			= 0xFFFFFF;			// 背景の色 0xRRGGBB
 	uint32_t	m_dwColorText		= 0x000000;			// 文字の色 0xRRGGBB

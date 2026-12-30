@@ -25,6 +25,7 @@ enum EHsHistory
 	HISTORY_ARM,		// 自動追加(連続)の条件(.arc)
 	HISTORY_ARN,		// 自動追加(指定値)の条件(.arn)
 	HISTORY_GRP,		// 詳細グラフの設定(.grp)
+	HISTORY_FLC,		// フィルター設定(.flc)
 	HISTORY_COUNT,		// 種類の数
 };
 
@@ -52,6 +53,9 @@ public:
 	//	ファイル選択の最初のフォルダー。データのフォルダー、最後に読んだフォルダー、EXEのフォルダーの順
 	wxString				DefaultDir(const wxString& strDataPath) const;
 
+	//	フィルターの条件を残すファイル。INIと同じ場所の「INIの名前_filter.flc」。INIを使わなければ空
+	wxString				GetFilterListPath() const;
+
 	// 保存してあるウィンドウの位置と大きさを取り出す。読めなければ false
 	bool					GetWindowPos(wxRect& rect, bool& bMaximized) const;
 	// ウィンドウの位置と大きさを覚える。保存は Save でする
@@ -71,6 +75,9 @@ public:
 	int						m_nFontSize		= 90;			// 画面の文字の大きさ(1/10ポイント)
 	int						m_nPrintFontSize	= 110;		// 印刷の文字の大きさ
 	int						m_nClipFontSize		= 200;		// 図のコピーの文字の大きさ
+	wxString				m_strFilterFile;				// フィルター設定で最後に読み書きしたファイル
+	bool					m_bFilterAuto	= false;		// フィルター設定の画面のOKで実行
+	bool					m_bFilterLoad	= false;		// 読み込み時に、フィルター設定を自動で実行
 	int						m_nSelectTagMode	= 1;		// データ選択の項目名表示
 	int						m_nSelectTagColumns	= 5;		// データ選択の列数
 	wxString				m_strTimeZone		= "+09:00";	// UTC で記録されたデータを直す時間帯

@@ -26,8 +26,6 @@ add_library(hs_lib STATIC
 	HsFuncParser/HsFuncParserTables.h
 	HsGraph/HsExtGraph.cpp
 	HsGraph/HsExtGraph.h
-	HsMath/HsFftSg.cpp
-	HsMath/HsFftSg.h
 	HsMath/HsMathVC6.cpp
 	HsMath/HsMathVC6.h
 	HsMeas/HsAnalResult.h
@@ -35,12 +33,16 @@ add_library(hs_lib STATIC
 	HsMeas/HsBlosc2.h
 	HsMeas/HsDataEdit.cpp
 	HsMeas/HsDataEdit.h
+	HsMeas/HsGroupEdit.cpp
+	HsMeas/HsGroupEdit.h
 	HsMeas/HsDataGroup.cpp
 	HsMeas/HsDataGroup.h
 	HsMeas/HsDataMF.cpp
 	HsMeas/HsDataMF.h
 	HsMeas/HsDateTime.cpp
 	HsMeas/HsDateTime.h
+	HsMeas/HsFftBand.cpp
+	HsMeas/HsFftBand.h
 	HsMeas/HsFilter.cpp
 	HsMeas/HsFilter.h
 	HsMeas/HsFormulaAnal.cpp
@@ -86,6 +88,8 @@ else()
 endif()
 # #include は src からのパスで書く
 target_include_directories(hs_lib PUBLIC ${PROJECT_SOURCE_DIR}/src)
+# PocketFFT(取り込んだヘッダー1つ)
+target_include_directories(hs_lib SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/pocketfft)
 
 # 詳細グラフの既定の設定(.grp)をEXEに内蔵する
 set(HS_GRP_NAMES default.grp default_ext2.grp)
