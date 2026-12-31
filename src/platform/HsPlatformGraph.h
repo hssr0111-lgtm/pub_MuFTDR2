@@ -87,6 +87,8 @@ public:
 	CHsPlatformGraphFont& operator=(const CHsPlatformGraphFont&) = delete;
 
 	void		GetMetrics(wxDC& dc, int& nHeight, int& nMaxWidth) const;	// 文字の高さと最大幅を返す
+	//	文字の大きさ(内側の余白を除く高さ)と、上端から基準線までの長さを返す
+	void		GetBaseline(wxDC& dc, int& nEm, int& nAscent) const;
 	wxSize		GetExtent(wxDC& dc, const wxString& str) const;				// 文字列の描画の大きさを返す
 	//	(x, y) は eAlign と bBottom で決まる基準点。rcClip の外は描かない
 	void		Draw(wxDC& dc, int x, int y, const wxString& str, EHsExtAlignX eAlign, bool bBottom,
@@ -129,6 +131,9 @@ public:
 
 //	sizeFrame (0.01mm) の図を、解像度 nDpi の座標で描いて作る。ヘッダーの寸法は旧版と同じに書き換える
 bool	HsPlatformCreatePicture(const wxSize& sizeFrame, int nDpi, IHsPicturePainter& painter, CHsGraphPicture& picture);
+
+//	大きさ size (nDpi の座標)の図を SVG にする。失敗は false で、abSvg は空
+bool	HsPlatformCreateSvg(const wxSize& size, int nDpi, IHsPicturePainter& painter, CHsByteArray& abSvg);
 
 //	EMF をクリップボードへ入れられるハンドル(HENHMETAFILE)にする。EMF がなければ nullptr。
 //	クリップボードに渡さなかったハンドルは HsPlatformDeletePictureHandle で破棄する

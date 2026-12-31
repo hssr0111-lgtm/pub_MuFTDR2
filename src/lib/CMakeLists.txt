@@ -41,6 +41,10 @@ add_library(hs_lib STATIC
 	HsMeas/HsDataMF.h
 	HsMeas/HsDateTime.cpp
 	HsMeas/HsDateTime.h
+	HsMeas/HsEpicenter.cpp
+	HsMeas/HsEpicenter.h
+	HsMeas/HsExtInfo.cpp
+	HsMeas/HsExtInfo.h
 	HsMeas/HsFftBand.cpp
 	HsMeas/HsFftBand.h
 	HsMeas/HsFilter.cpp

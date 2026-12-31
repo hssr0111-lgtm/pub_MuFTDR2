@@ -348,6 +348,7 @@ CResultView::CResultView(wxWindow* pParent, const CMuFTDRDoc& doc, const bool& b
 	AddPage("標準偏差", CTableGrid::KEEP_WIDTHS);
 	AddPage("データ読み取り", CTableGrid::KEEP_WIDTHS);
 	AddPage("2次元頻度", CTableGrid::NO_SELECT | CTableGrid::DEFAULT_DATA_WIDTH);
+	AddPage("イベント一覧", CTableGrid::AUTO_HEADER_ROWS | CTableGrid::KEEP_WIDTHS);
 	UpdateTables();
 }
 
@@ -431,6 +432,13 @@ CHsTableText* CResultView::CreateTable(int nPage) const
 	if (nPage == RESULT_READ_LINE)
 	{
 		CHsReadLineTable*	pTable	= new CHsReadLineTable(data, m_doc.GetLines(), bDelay, m_bHorizontal);
+		pTable->SetDateTime(m_style);
+		return pTable;
+	}
+	// イベント一覧=================================================================================
+	if (nPage == RESULT_EVENT)
+	{
+		CHsEventTable*	pTable	= new CHsEventTable(data, anal.event);
 		pTable->SetDateTime(m_style);
 		return pTable;
 	}

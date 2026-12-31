@@ -18,6 +18,7 @@
 #include <wx/app.h>
 #include <wx/bitmap.h>
 #include <wx/button.h>
+#include <wx/checkbox.h>
 #include <wx/choice.h>
 #include <wx/dcmemory.h>
 #include <wx/frame.h>
@@ -787,6 +788,8 @@ namespace
 		Try(layers, 1, D::LAYER_TO, { "1e999" });
 		Try(layers, 0, D::LAYER_INC, { "abc" });
 		Try(layers, 1, D::LAYER_MINOR, { "-1", "32768", "1.5" });
+		Try(layers, 1, D::LAYER_FORMAT, { "", "x" });
+		Try(layers, 0, D::LAYER_DECIMAL, { "16", "-1", "1.5", "" });
 		const auto	Col	= [&](int nField) { return dlg.GetSeriesColumn(nField); };
 		Try(series, 1, Col(D::SERIES_LINE), { "-2", "1.5", "99999999999" });
 		Try(series, 1, Col(D::SERIES_LAYER), { "0", "100", "x" });
@@ -809,6 +812,67 @@ namespace
 		series.SetCellValue(1, Col(D::SERIES_SLOPE), "0");
 		HS_CHECK(Ok(dlg));
 		s_ui.astrMessage.clear();
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	TestPaperDefault
+	// [機能]	用紙の選択と「既定に戻す」を確かめる
+	// [引数]	frame	: 親ウィンドウ
+	//			data	: データ
+	// [戻値]	なし
+	// [備考]	なし
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	void TestPaperDefault(wxFrame& frame, const CHsDataMF& data)
+	{
+		const SGraphs	builtin	= Builtin(HS_EXT_VIEW_NORMAL);
+		// どの用紙でもない大きさは「そのまま」で、触らなければ変わらない----------------------------
+		SGraphs	g	= builtin;
+		g.graph.m_nWidth = 1200;
+		D		dlg(&frame, data, g.graph, HS_EXT_VIEW_NORMAL, g.nUnit, 0, s_target);
+		wxChoice&	paper	= *static_cast<wxChoice*>(dlg.FindWindow(D::ID_PAPER));
+		HS_CHECK(paper.GetCount() == HS_EXT_PAPERS + 1 && paper.GetSelection() == HS_EXT_PAPERS);
+		HS_CHECK(Ok(dlg) && dlg.GetGraph().m_nWidth == 1200);
+		// 用紙を選ぶ-------------------------------------------------------------------------------
+		for (int i = HS_EXT_PAPERS - 1; i >= 0; --i)
+		{
+			paper.SetSelection(i);
+			wxCommandEvent	event(wxEVT_CHOICE, D::ID_PAPER);
+			event.SetEventObject(&paper);
+			paper.GetEventHandler()->ProcessEvent(event);
+			HS_CHECK(Ok(dlg) && dlg.GetGraph().GetPaper() == i && paper.GetSelection() == i);
+		}
+		HS_CHECK(paper.GetCount() == HS_EXT_PAPERS);
+		// 縦軸の項目名をそろえる-------------------------------------------------------------------
+		wxCheckBox&	align	= *static_cast<wxCheckBox*>(dlg.FindWindow(D::ID_ALIGN_TITLES));
+		HS_CHECK(align.IsChecked());
+		align.SetValue(false);
+		wxCommandEvent	check(wxEVT_CHECKBOX, D::ID_ALIGN_TITLES);
+		check.SetEventObject(&align);
+		align.GetEventHandler()->ProcessEvent(check);
+		HS_CHECK(Ok(dlg) && !dlg.GetGraph().m_bAlignYTitles);
+		// 既定に戻す-------------------------------------------------------------------------------
+		SGraphs	other	= Builtin(HS_EXT_VIEW_READLINE);
+		other.graph.m_aSeries.SetSize(1);
+		other.graph.m_axisX.dTo = 10.0;
+		D		dlg2(&frame, data, other.graph, HS_EXT_VIEW_NORMAL, HS_TMD_TIME_SEC, 0, s_target);
+		Button(dlg2, D::ID_DEFAULT);
+		HS_CHECK(dlg2.GetTimeMode() == builtin.nUnit && Unit(dlg2).GetSelection() == 4);
+		HS_CHECK(Series(dlg2).GetNumberRows() == builtin.graph.m_aSeries.GetSize());
+		HS_CHECK(Ok(dlg2) && Saved(dlg2.GetGraph(), dlg2.GetTimeMode()) == Saved(builtin.graph, builtin.nUnit));
+		// 数値の形式と小数桁-----------------------------------------------------------------------
+		wxGrid&	layers	= Layers(dlg2);
+		HS_CHECK(layers.GetCellValue(0, D::LAYER_FORMAT) == wxString::FromUTF8("標準"));
+		HS_CHECK(layers.GetCellValue(1, D::LAYER_FORMAT) == wxString::FromUTF8("桁をそろえる"));
+		HS_CHECK(layers.GetCellValue(1, D::LAYER_DECIMAL) == wxString::FromUTF8("自動"));
+		layers.SetCellValue(0, D::LAYER_FORMAT, wxString::FromUTF8("指数"));
+		layers.SetCellValue(0, D::LAYER_DECIMAL, "15");
+		layers.SetCellValue(1, D::LAYER_FORMAT, wxString::FromUTF8("標準"));
+		layers.SetCellValue(1, D::LAYER_DECIMAL, "0");
+		HS_CHECK(Ok(dlg2));
+		HS_CHECK(dlg2.GetGraph().m_axisX.nTickFormat == HS_EXT_TICK_EXPONENT && dlg2.GetGraph().m_axisX.nDecPlace == 15);
+		HS_CHECK(dlg2.GetGraph().m_aLayer[0].axisY.nTickFormat == HS_EXT_TICK_STANDARD
+			&& dlg2.GetGraph().m_aLayer[0].axisY.nDecPlace == 0);
+		HS_CHECK(s_ui.astrMessage.empty());
 	}
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -1159,6 +1223,7 @@ namespace
 			TestUnit(*pFrame, data);
 			TestInvalid(*pFrame, data);
 			TestLoadSave(*pFrame, data);
+			TestPaperDefault(*pFrame, data);
 			pFrame->Destroy();
 			Pump();
 			TestView(doc);

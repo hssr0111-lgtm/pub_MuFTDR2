@@ -14,6 +14,7 @@
 class CHsNumberText;
 class wxCheckBox;
 class wxChoice;
+class wxSizer;
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 // [機能]	CAutoLineDlgクラスの宣言、自動追加(Alt+A)と、自動追加(指定値)(Alt+V)の画面
@@ -38,6 +39,8 @@ public:
 		ID_DEL_AFTER,
 		ID_LOAD,
 		ID_SAVE,
+		ID_MISSING,			// 指定値だけ。欠測の前後を探す
+		ID_LENGTH,			// 指定値だけ。欠測の長さ
 	};
 
 	//	bValue なら指定値。条件のTAGのチャンネルがあれば選んで開く
@@ -57,8 +60,10 @@ private:
 	void			ShowCond();
 	// データ選択の画面で、条件のデータを選ぶ
 	void			OnSelect();
-	// 「現在位置以降の削除」に合わせて、欄の有効と無効を切り替える
+	// 「現在位置以降の削除」と「欠測」に合わせて、欄の有効と無効を切り替える
 	void			UpdateControls();
+	// 「欠測」に合わせて、条件の選択肢と、誤差か欠測の長さの行を切り替える。指定値だけ
+	void			ShowMissing();
 
 	const CHsDataMF&	m_data;							// 対象のデータ
 	CAppSettings&		m_settings;						// アプリの設定と履歴
@@ -68,6 +73,11 @@ private:
 	wxChoice*			m_pCond			= nullptr;		// 条件
 	CHsNumberText*		m_pThreshold	= nullptr;		// 閾値か、指定値
 	CHsNumberText*		m_pParam		= nullptr;		// 継続条件か、誤差
+	CHsNumberText*		m_pLength		= nullptr;		// 欠測の長さ。指定値だけ
+	wxCheckBox*			m_pMissing		= nullptr;		// 欠測。指定値だけ
+	wxSizer*			m_pBody			= nullptr;		// 条件の欄。画面が破棄する
+	wxSizer*			m_pParamRow		= nullptr;		// m_pParam の行
+	wxSizer*			m_pLengthRow	= nullptr;		// m_pLength の行
 	CHsNumberText*		m_pNum			= nullptr;		// 検索数
 	wxCheckBox*			m_pFromCursor	= nullptr;		// 現在位置から検索
 	wxCheckBox*			m_pAdd			= nullptr;		// 読みとり線を追加

@@ -13,6 +13,7 @@
 #include <fstream>
 #include <limits>
 #include <map>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -29,6 +30,7 @@
 #include <wx/stopwatch.h>
 
 #include "ExtGraphRenderer.h"
+#include "ExtGraphSvg.h"
 #include "HsTest.h"
 #include "HsTestTmd.h"
 #include "lib/base/HsConv.h"
@@ -579,7 +581,7 @@ namespace
 					wxBITMAP_TYPE_PNG));
 				// 図としてのコピー(詳細グラフと通常グラフ)-----------------------------------------
 				CHsGraphPicture	picture;
-				HS_CHECK(CreateExtGraphPicture(graph, pData.get(), context, picture));
+				HS_CHECK(CreateExtGraphPicture(graph, pData.get(), context, picture, 150));
 				HS_CHECK(SaveEmfPng(picture.abEmf, 1754, 1240, dirPng / (std::string(c.pszName) + ".copy.png")));
 				CHsLineChartCfgArray	cfg;
 				cfg.AssignChannels(*pData);
@@ -610,7 +612,7 @@ namespace
 			// 図としてのコピー。正解を作る道具は設定を複写してから記録するため、全体の起点が 0 になっている
 			CHsExtGraphContext	contextCopy	= context;
 			contextCopy.nViewStart = 0;
-			HS_CHECK(CreateExtGraphPicture(graph, pData.get(), contextCopy, picture));
+			HS_CHECK(CreateExtGraphPicture(graph, pData.get(), contextCopy, picture, 150));
 			ENHMETAHEADER	header	= {};
 			const Record	copy	= ReadEmf(picture.abEmf, &header);
 			const Record	copyOld	= ReadGolden(dirGolden / (std::string(c.pszName) + ".copy.txt"));
@@ -668,11 +670,16 @@ namespace
 			nWidth	= static_cast<int>(std::strlen(psz)) * 6;
 			nHeight	= 12;
 		}
-		void Text(int, int, const char*, EHsExtAlignX, bool, uint32_t, const SHsExtRect&) override	{ ++nTexts;	}
+		void Text(int, int, const char* psz, EHsExtAlignX, bool, uint32_t, const SHsExtRect&) override
+		{
+			++nTexts;
+			strTexts.append(psz).push_back('\n');
+		}
 
 		int64_t	nLines	= 0;	// 線の数
 		int64_t	nTexts	= 0;	// 文字の数
 		int		nClips	= 0;	// クリップの設定と解除の差
+		std::string	strTexts;	// 描いた文字列(改行区切り)
 	};
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -747,12 +754,26 @@ namespace
 
 		// 内蔵の設定-------------------------------------------------------------------------------
 		HS_CHECK(graph.LoadBuiltin(HS_EXT_VIEW_NORMAL, nTime));
-		HS_CHECK(graph.m_aLayer.GetSize() == 4 && graph.m_aSeries.GetSize() == 5);
+		// 地震の5要素の5段。X軸は分で 0～25
+		HS_CHECK(graph.m_aLayer.GetSize() == 5 && graph.m_aSeries.GetSize() == 11 && nTime == HS_TMD_TIME_MIN);
+		HS_CHECK(graph.m_bAlignYTitles);
+		HS_CHECK(graph.m_axisX.nTickFormat == HS_EXT_TICK_STANDARD);
+		for (int64_t i = 0; i < graph.m_aLayer.GetSize(); ++i)
+		{
+			HS_CHECK(graph.m_aLayer[i].axisY.nTickFormat == HS_EXT_TICK_FIXED);
+		}
+		HS_CHECK(graph.GetPaper() == 0 && graph.m_axisX.dFrom == 0.0 && graph.m_axisX.dTo == 25.0);
+		HS_CHECK(graph.m_aSeries[0].strTag == "PS_OGS__BHE" && graph.m_aSeries[0].dwColor == 0x0000FF);
+		HS_CHECK(graph.m_aSeries[1].dwColor == 0x008000 && graph.m_aSeries[2].dwColor == 0xFF0000);
+		HS_CHECK(graph.m_aSeries[0].strComment == "OGS BHE" && graph.m_aSeries[10].strComment == "OGS BH_INT");
+		HS_CHECK(graph.m_aSeries[10].strTag == "PS_OGS__BH_INT" && graph.m_aSeries[10].nLayer == 4);
+		HS_CHECK(graph.m_aLayer[0].axisY.dFrom == -0.008 && graph.m_aLayer[0].axisY.dTo == 0.01);
+		HS_CHECK(graph.m_aLayer[4].axisY.strLabel == "\xE9\x9C\x87\xE5\xBA\xA6");		// 震度
 		HS_CHECK(graph.LoadBuiltin(HS_EXT_VIEW_READLINE, nTime));
-		HS_CHECK(graph.m_aLayer.GetSize() == 6 && graph.m_aSeries.GetSize() == 6);
+		HS_CHECK(graph.m_aLayer.GetSize() == 5 && graph.m_aSeries.GetSize() == 11 && graph.m_aSeries[10].nReadLine == 0);
 		CHsExtGraph	other;
 		HS_CHECK(other.LoadDefault(Utf8(dir / "none.grp").c_str(), nullptr, HS_EXT_VIEW_NORMAL, nTime));
-		HS_CHECK(other.m_aLayer.GetSize() == 4);
+		HS_CHECK(other.m_aLayer.GetSize() == 5);
 
 		// UTF-8 の読込みと、Shift_JIS での書込み---------------------------------------------------
 		const std::string	strUtf8	= "\xEF\xBB\xBF[Graph]\r\nNumber of Layer=1\r\n[Layer1]\r\nLabel Text=\xE8\xBB\x8A\xE9\x80\x9F;x\r\n";
@@ -764,6 +785,332 @@ namespace
 		nTime = 0;
 		HS_CHECK(other.LoadFile(path.c_str(), 0, nTime) && nTime == 4);
 		HS_CHECK(other.m_aLayer[0].axisY.strLabel == graph.m_aLayer[0].axisY.strLabel);
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	Times
+	// [機能]	文字列の中の、指定の文字列の数を数える
+	// [引数]	str		: 調べる文字列
+	//			psz		: 数える文字列
+	// [戻値]	数
+	// [備考]	なし
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	size_t Times(const std::string& str, const char* psz)
+	{
+		size_t	n	= 0;
+		for (size_t i = str.find(psz); i != std::string::npos; i = str.find(psz, i + 1))
+		{
+			++n;
+		}
+		return n;
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [機能]	CTextRectCanvasクラスの宣言、実際の書体で測って、文字の矩形を記録する
+	// [備考]	文字の向きは 0 と 90度だけ
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	class CTextRectCanvas : public IHsExtGraphCanvas
+	{
+	public:
+		struct SText
+		{
+			std::string	str;
+			wxRect		rect;
+		};
+		explicit CTextRectCanvas(wxDC& dc) : m_dc(dc) {}
+		void SetPen(EHsExtPen, int, uint32_t) override	{}
+		void Line(int, int, int, int) override			{}
+		void SetClip(const SHsExtRect&) override		{}
+		void ResetClip() override						{}
+		void SetFont(const CHsGraphFont& font, int nCellHeight, int nEscapement, int& nHeight, int& nMaxWidth) override
+		{
+			m_pFont			= std::make_unique<CHsPlatformGraphFont>(font, nCellHeight, nEscapement);
+			m_nEscapement	= nEscapement;
+			m_pFont->GetMetrics(m_dc, nHeight, nMaxWidth);
+		}
+		void GetTextSize(const char* pszUtf8, int& nWidth, int& nHeight) override
+		{
+			const wxSize	size	= m_pFont->GetExtent(m_dc, wxString::FromUTF8(pszUtf8));
+			nWidth	= size.x;
+			nHeight	= size.y;
+		}
+		void Text(int x, int y, const char* pszUtf8, EHsExtAlignX eAlign, bool bBottom, uint32_t,
+			const SHsExtRect&) override
+		{
+			int	w = 0, h = 0;
+			GetTextSize(pszUtf8, w, h);
+			const int	nBack	= eAlign == EHsExtAlignX::Left ? 0 : eAlign == EHsExtAlignX::Center ? w / 2 : w;
+			HS_CHECK(m_nEscapement == 0 || m_nEscapement == 900);
+			aText.push_back({ pszUtf8, m_nEscapement == 900 ? wxRect(bBottom ? x - h : x, y - (w - nBack), h, w)
+				: wxRect(x - nBack, bBottom ? y - h : y, w, h) });
+		}
+		std::vector<SText>	aText;
+
+	private:
+		wxDC&									m_dc;
+		std::unique_ptr<CHsPlatformGraphFont>	m_pFont;
+		int										m_nEscapement	= 0;
+	};
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	TickTexts
+	// [機能]	縦軸の目盛の数値だけを描いて、文字列をつなげて返す
+	// [引数]	dFrom	: 軸の開始点
+	//			dTo		: 軸の終了点
+	//			dInc	: 刻み
+	//			nFormat	: 数値の形式
+	//			nDec	: 小数の桁
+	// [戻値]	空白で区切った文字列。指数は "^" の後
+	// [備考]	なし
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	std::string TickTexts(double dFrom, double dTo, double dInc, int nFormat, int nDec = -1)
+	{
+		CHsExtGraph	graph	= OneLayer();
+		graph.m_axisX.fontTick.nHeight	= 0;
+		graph.m_axisX.fontLabel.nHeight	= 0;
+		CHsExtGraphAxis&	axis	= graph.m_aLayer[0].axisY;
+		axis.fontLabel.nHeight	= 0;
+		axis.fontTick.nHeight	= 100;
+		axis.dFrom			= dFrom;
+		axis.dTo			= dTo;
+		axis.dInc			= dInc;
+		axis.nTickFormat	= nFormat;
+		axis.nDecPlace		= nDec;
+		wxBitmap		bitmap(1, 1);
+		wxMemoryDC		dc(bitmap);
+		CTextRectCanvas	canvas(dc);
+		int	nWidth = 0, nHeight = 0;
+		graph.GetPageHm(nWidth, nHeight);
+		graph.Draw(canvas, nWidth, nHeight, nullptr, CHsExtGraphContext());
+		std::string	str;
+		for (const auto& text : canvas.aText)
+		{
+			// 指数は本体の右上に、別の文字列で描く
+			const bool	bExp	= str.size() > 3 && str.compare(str.size() - 4, 4, "\xC3\x97" "10") == 0;
+			str += str.empty() ? "" : bExp ? "^" : " ";
+			str += text.str;
+		}
+		return str;
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	TestTickFormat
+	// [機能]	軸の数値の形式(標準、桁をそろえる、指数)の文字列と、保存を確かめる
+	// [引数]	dir	: 一時ファイルを作るフォルダー
+	// [戻値]	なし
+	// [備考]	なし
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	void TestTickFormat(const fs::path& dir)
+	{
+		const int	S	= HS_EXT_TICK_STANDARD;
+		const int	F	= HS_EXT_TICK_FIXED;
+		const int	E	= HS_EXT_TICK_EXPONENT;
+		const auto	Check	= [](const std::string& strActual, const char* pszExpected)
+		{
+			if (strActual != pszExpected)
+			{
+				std::printf("  tick: %s / %s\n", strActual.c_str(), pszExpected);
+			}
+			HS_CHECK(strActual == pszExpected);
+		};
+		Check(TickTexts(0, 0.35, 0.1, S), "0 0.1 0.2 0.3");
+		// 足し算の誤差で桁が増えない
+		Check(TickTexts(0, 0.35, 0.1, F), "0.0 0.1 0.2 0.3");
+		Check(TickTexts(-0.3, 0.35, 0.1, F), "-0.3 -0.2 -0.1 0.0 0.1 0.2 0.3");
+		Check(TickTexts(-1, 1, 0.5, F), "-1.0 -0.5 0.0 0.5 1.0");
+		Check(TickTexts(-4, -2, 1, F), "-4 -3 -2");
+		Check(TickTexts(0, 3000000, 1000000, F), "0 1000000 2000000 3000000");
+		Check(TickTexts(0, 2e-10, 1e-10, F), "0.0000000000 0.0000000001 0.0000000002");
+		Check(TickTexts(-1, 1, 1, F, 2), "-1.00 0.00 1.00");
+		Check(TickTexts(-0.0004, 0, 0.0004, F, 2), "0.00 0.00");
+		// 指数
+		Check(TickTexts(-0.008, 0.01, 0.006, E),
+			"-0.8\xC3\x97" "10^-2 -0.2\xC3\x97" "10^-2 0.4\xC3\x97" "10^-2 1.0\xC3\x97" "10^-2");
+		Check(TickTexts(-500, 1000, 500, E), "-0.5\xC3\x97" "10^3 0 0.5\xC3\x97" "10^3 1.0\xC3\x97" "10^3");
+		Check(TickTexts(0, 9.96, 9.96, E, 1), "0 1.0\xC3\x97" "10^1");
+		Check(TickTexts(0, 2e-10, 1e-10, E), "0 1\xC3\x97" "10^-10 2\xC3\x97" "10^-10");
+		Check(TickTexts(0, 0, 1, E), "0");
+		Check(TickTexts(-1, 1.5, 0.5, E), "-1.0 -0.5 0.0 0.5 1.0 1.5");		// 指数が 0 なら付けない
+
+		// 保存の往復。標準はキーを書かず、標準に戻すと書き直す
+		const std::string	path	= Utf8(dir / "format.grp");
+		CHsExtGraph			graph	= OneLayer();
+		CHsExtGraph			other;
+		int					nTime	= 0;
+		HS_CHECK(graph.SaveFile(path.c_str(), 0, true) && ReadAll(dir / "format.grp").find("Tick Format") == std::string::npos);
+		graph.m_axisX.nTickFormat			= E;
+		graph.m_aLayer[0].axisY.nTickFormat	= F;
+		graph.m_aLayer[0].axisY.nDecPlace	= 3;
+		HS_CHECK(graph.SaveFile(path.c_str(), 0, false) && other.LoadFile(path.c_str(), 0, nTime));
+		HS_CHECK(other.m_axisX.nTickFormat == E && other.m_aLayer[0].axisY.nTickFormat == F
+			&& other.m_aLayer[0].axisY.nDecPlace == 3);
+		graph.m_axisX.nTickFormat	= S;
+		HS_CHECK(graph.SaveFile(path.c_str(), 0, false) && other.LoadFile(path.c_str(), 0, nTime));
+		HS_CHECK(other.m_axisX.nTickFormat == S);
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	TestTextOverlap
+	// [機能]	内蔵の2つの設定を4つの用紙に描き、文字どうしが重ならず、用紙から出ないことを確かめる
+	// [引数]	dir	: 一時ファイルを作るフォルダー
+	// [戻値]	なし
+	// [備考]	なし
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	void TestTextOverlap(const fs::path& dir)
+	{
+		std::vector<HSS_TMD_DATAINFO>	aInfo;
+		for (const char* psz : { "BHE", "BHN", "BHZ", "BHE_ACC", "BHN_ACC", "BHZ_ACC", "BHE_DSP", "BHN_DSP", "BHZ_DSP",
+			"BH_VACC", "BH_INT" })
+		{
+			aInfo.push_back(HsTestInfo((std::string("PS_OGS__") + psz).c_str()));
+		}
+		CHsDataMF	mf;
+		HS_CHECK(HsTestLoadU16(mf, dir, aInfo, std::vector<uint16_t>(aInfo.size() * 100, 500)));
+		wxBitmap	bitmap(1, 1);
+		wxMemoryDC	dc(bitmap);
+		// 内蔵のままと、全部の軸を指数にした場合
+		for (const int nCase : { 0, 1, 2, 3 })
+		{
+			const int			nViewMode	= nCase % 2 ? HS_EXT_VIEW_READLINE : HS_EXT_VIEW_NORMAL;
+			CHsExtGraphContext	context;
+			context.nViewMode = nViewMode;
+			CHsExtGraph	graph;
+			HS_CHECK(graph.LoadBuiltin(nViewMode, context.nTimeMode));
+			if (nCase >= 2)
+			{
+				graph.m_axisX.nTickFormat = HS_EXT_TICK_EXPONENT;
+				for (int64_t i = 0; i < graph.m_aLayer.GetSize(); ++i)
+				{
+					graph.m_aLayer[i].axisY.nTickFormat = HS_EXT_TICK_EXPONENT;
+				}
+			}
+			for (int nPaper = 0; nPaper < HS_EXT_PAPERS; ++nPaper)
+			{
+				graph.SetPaper(nPaper);
+				int	nWidth = 0, nHeight = 0;
+				graph.GetPageHm(nWidth, nHeight);
+				CTextRectCanvas	canvas(dc);
+				graph.Draw(canvas, nWidth, nHeight, &mf, context);
+				const auto&	a		= canvas.aText;
+				int			nTitle	= 0;
+				int			nBad	= 0;
+				for (size_t i = 0; i < a.size(); ++i)
+				{
+					nTitle += a[i].rect.height > a[i].rect.width * 2;
+					if (!wxRect(0, 0, nWidth, nHeight).Contains(a[i].rect))
+					{
+						++nBad;
+						std::printf("  outside: view %d paper %d %s\n", nViewMode, nPaper, a[i].str.c_str());
+					}
+					for (size_t j = 0; j < i; ++j)
+					{
+						if (a[i].rect.Intersects(a[j].rect))
+						{
+							++nBad;
+							std::printf("  overlap: view %d paper %d %s / %s\n", nViewMode, nPaper, a[i].str.c_str(),
+								a[j].str.c_str());
+						}
+					}
+				}
+				HS_CHECK(nBad == 0);
+				HS_CHECK(nTitle >= 4 && a.size() > 40);
+			}
+		}
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	TestPaperAndSvg
+	// [機能]	用紙の選択と保存、SVG の大きさ、線のまとまり、文字を確かめる
+	// [引数]	dir	: 一時ファイルを作るフォルダー
+	// [戻値]	なし
+	// [備考]	なし
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	void TestPaperAndSvg(const fs::path& dir)
+	{
+		// 用紙-------------------------------------------------------------------------------------
+		constexpr int	SIZE[HS_EXT_PAPERS][2]	= { { 29700, 21000 }, { 21000, 29700 }, { 27940, 21590 }, { 21590, 27940 } };
+		CHsExtGraph	graph	= OneLayer();
+		for (int i = 0; i < HS_EXT_PAPERS; ++i)
+		{
+			graph.SetPaper(i);
+			int	nWidth = 0, nHeight = 0, nTime = 0;
+			graph.GetPageHm(nWidth, nHeight);
+			HS_CHECK(graph.GetPaper() == i && std::abs(nWidth - SIZE[i][0]) <= 10 && std::abs(nHeight - SIZE[i][1]) <= 10);
+			// 保存して読み直しても同じ用紙
+			const std::string	path	= Utf8(dir / "paper.grp");
+			CHsExtGraph			other;
+			HS_CHECK(graph.SaveFile(path.c_str(), 0, true) && other.LoadFile(path.c_str(), 0, nTime));
+			HS_CHECK(other.GetPaper() == i && other.m_nResX == 300);
+		}
+		graph.SetPaper(-1);
+		graph.SetPaper(HS_EXT_PAPERS);
+		HS_CHECK(graph.GetPaper() == HS_EXT_PAPERS - 1);
+		graph.m_nWidth = 1000;
+		HS_CHECK(graph.GetPaper() == -1);
+		// 項目名をそろえる指定の保存。OFF はキーを書かず、ON から OFF にすると書き直す
+		{
+			const std::string	path	= Utf8(dir / "align.grp");
+			CHsExtGraph			other;
+			int					nTime	= 0;
+			HS_CHECK(graph.SaveFile(path.c_str(), 0, true) && ReadAll(dir / "align.grp").find("Align Y") == std::string::npos);
+			graph.m_bAlignYTitles = true;
+			HS_CHECK(graph.SaveFile(path.c_str(), 0, false) && other.LoadFile(path.c_str(), 0, nTime) && other.m_bAlignYTitles);
+			graph.m_bAlignYTitles = false;
+			HS_CHECK(graph.SaveFile(path.c_str(), 0, false) && other.LoadFile(path.c_str(), 0, nTime) && !other.m_bAlignYTitles);
+		}
+
+		// SVG。曲線は2本で、1本は画素より多い点を持つ----------------------------------------------
+		std::vector<uint16_t>	raw(200000);
+		for (size_t i = 0; i < raw.size() / 2; ++i)
+		{
+			raw[i * 2]		= static_cast<uint16_t>(i % 1000);
+			raw[i * 2 + 1]	= static_cast<uint16_t>(500 + i % 7);
+		}
+		CHsDataMF	mf;
+		HS_CHECK(HsTestLoadU16(mf, dir, { HsTestInfo("A"), HsTestInfo("B") }, raw));
+		graph.SetPaper(0);
+		graph.m_axisX.dTo				= 100000.0;
+		graph.m_axisX.dInc				= 10000.0;
+		graph.m_aSeries[0].strComment	= "a<b&c";
+		CHsExtGraphSeries	series		= graph.m_aSeries[0];
+		series.strTag		= "B";
+		series.strComment	= "second";
+		graph.m_aSeries.Add(series);
+		CHsExtGraphContext	context;
+		context.nTimeMode = HS_TIME_MODE_DATANUM;
+		CHsByteArray	ab;
+		HS_CHECK(CreateExtGraphSvg(graph, &mf, context, ab));
+		const std::string	svg(reinterpret_cast<const char*>(ab.GetData()), static_cast<size_t>(ab.GetSize()));
+		HS_CHECK(svg.rfind("<?xml", 0) == 0 && svg.find("</svg>\n") == svg.size() - 7);
+		HS_CHECK(svg.find("width=\"297.00mm\" height=\"210.00mm\" viewBox=\"0 0 29700 21000\"") != std::string::npos);
+		HS_CHECK(svg.find("<image") == std::string::npos && svg.find("fill=\"#ffffff\"") == std::string::npos);
+		HS_CHECK(Times(svg, "<g ") + Times(svg, "<g>") == Times(svg, "</g>"));
+		// 線ごとに <g> が1つで、その中の <path> は1つ
+		HS_CHECK(Times(svg, "<g id=\"line") == 2);
+		for (const char* psz : { "<g id=\"line1\">", "<g id=\"line2\">" })
+		{
+			const size_t	nTop	= svg.find(psz);
+			HS_CHECK(nTop != std::string::npos);
+			if (nTop != std::string::npos)
+			{
+				HS_CHECK(Times(svg.substr(nTop, svg.find("</g>", nTop) - nTop), "<path ") == 1);
+			}
+		}
+		// 凡例と目盛の数値は文字のまま
+		HS_CHECK(svg.find(">a&lt;b&amp;c</text>") != std::string::npos && svg.find(">second</text>") != std::string::npos);
+		HS_CHECK(svg.find(">100</text>") != std::string::npos && svg.find("font-family=") != std::string::npos);
+
+		// 指数の付いた数値は、1つの <text> で、指数が <tspan>
+		graph.m_aLayer[0].axisY.nTickFormat = HS_EXT_TICK_EXPONENT;
+		HS_CHECK(CreateExtGraphSvg(graph, &mf, context, ab));
+		const std::string	svgExp(reinterpret_cast<const char*>(ab.GetData()), static_cast<size_t>(ab.GetSize()));
+		HS_CHECK(svgExp.find("\xC3\x97" "10<tspan dy=\"-") != std::string::npos
+			&& svgExp.find(">3</tspan></text>") != std::string::npos);
+
+		// データがなくても作れる。大きさが不正なら作らない
+		HS_CHECK(CreateExtGraphSvg(graph, nullptr, context, ab) && ab.GetSize() > 0);
+		graph.m_nWidth = 0;
+		HS_CHECK(!CreateExtGraphSvg(graph, &mf, context, ab) && ab.IsEmpty());
 	}
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -790,6 +1137,16 @@ namespace
 		const CHsExtGraph	base	= OneLayer();
 		const CCountCanvas	normal	= Count(base, &mf, context);
 		HS_CHECK(normal.nLines > 100 && normal.nTexts > 10);
+		// 振り切れのあるチャンネルは、凡例のデータ名の後ろに印を付ける
+		HS_CHECK(normal.strTexts.find("[振り切れ]") == std::string::npos);
+		for (const int64_t n : { 3, 0 })
+		{
+			CHsExtInfo	ext;
+			ext.SetInt("clip_n", n);
+			HS_CHECK(mf.SetChannelExt(0, ext));
+			const std::string	strName	= std::string(mf.GetChannel(0).GetDataName().GetData()) + " [振り切れ]\n";
+			HS_CHECK((Count(base, &mf, context).strTexts.find(strName) != std::string::npos) == (n > 0));
+		}
 
 		// 極端な値の一覧---------------------------------------------------------------------------
 		constexpr double	INF	= std::numeric_limits<double>::infinity();
@@ -962,7 +1319,8 @@ namespace
 #ifdef _WIN32
 		ReadEmf(picture.abEmf, &header);
 		HS_CHECK(header.rclFrame.right == 29700 && header.rclFrame.bottom == 20998);
-		HS_CHECK(header.szlDevice.cx == 1753 && header.szlDevice.cy == 1234);
+		// 座標は 600dpi。大きさは同じ
+		HS_CHECK(header.szlDevice.cx == 7015 && header.szlDevice.cy == 4937);
 		HS_CHECK(header.szlMillimeters.cx == 297 && header.szlMillimeters.cy == 209);
 #else
 		HS_CHECK(!picture.abSvg.IsEmpty() && picture.bitmap.GetSize() == wxSize(1754, 1240));
@@ -1010,6 +1368,9 @@ int main(int argc, char** argv)
 	else
 	{
 		TestSettings(dir);
+		TestPaperAndSvg(dir);
+		TestTextOverlap(dir);
+		TestTickFormat(dir);
 		TestBroken(dir);
 		TestGraphPicture(dir);
 	}

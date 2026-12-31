@@ -32,6 +32,7 @@
 #endif
 
 #include "ExtGraphRenderer.h"
+#include "ExtGraphSvg.h"
 #include "HsTest.h"
 #include "HsTestTmd.h"
 #include "HsTestUi.h"
@@ -556,6 +557,7 @@ namespace
 		// データがないとき-------------------------------------------------------------------------
 		HS_CHECK(!Enabled(frame, ID_VIEW_GRAPH_EXT) && !Enabled(frame, ID_VIEW_GRAPH_LINE_EXT));
 		HS_CHECK(!Enabled(frame, ID_PRINT_ALL) && !Enabled(frame, ID_COPY_PICTURE) && !Enabled(frame, ID_VIEW_SETUP));
+		HS_CHECK(!Enabled(frame, ID_EXT_SAVE_SVG));
 		HS_CHECK(Enabled(frame, ID_PRINT_SETUP));
 		Menu(frame, ID_VIEW_GRAPH_EXT);
 		HS_CHECK(frame.GetView() == VIEW_INFO);
@@ -586,7 +588,8 @@ namespace
 			HS_CHECK(frame.GetView() == eView);
 			for (const int nId : { static_cast<int>(ID_VIEW_SETUP), static_cast<int>(wxID_COPY), static_cast<int>(ID_COPY_PICTURE),
 				static_cast<int>(ID_PRINT), static_cast<int>(ID_PRINT_PREVIEW), static_cast<int>(ID_LIMIT_SETUP),
-				static_cast<int>(wxID_SAVE), static_cast<int>(ID_VIEW_GRAPH), static_cast<int>(ID_VIEW_HORIZONTAL) })
+				static_cast<int>(wxID_SAVE), static_cast<int>(ID_VIEW_GRAPH), static_cast<int>(ID_VIEW_HORIZONTAL),
+				static_cast<int>(ID_EXT_SAVE_SVG) })
 			{
 				HS_CHECK(Enabled(frame, nId));
 			}
@@ -602,6 +605,7 @@ namespace
 		// ほかの画面-------------------------------------------------------------------------------
 		Menu(frame, ID_VIEW_GRAPH);
 		HS_CHECK(Enabled(frame, ID_PRINT_ALL) && Enabled(frame, ID_COPY_PICTURE) && Enabled(frame, ID_PRINT));
+		HS_CHECK(!Enabled(frame, ID_EXT_SAVE_SVG));
 		Menu(frame, ID_VIEW_RESULT);
 		HS_CHECK(!Enabled(frame, ID_PRINT_ALL) && !Enabled(frame, ID_COPY_PICTURE) && Enabled(frame, ID_PRINT));
 	}
@@ -779,10 +783,11 @@ namespace
 		wxContextMenuEvent	context(wxEVT_CONTEXT_MENU, line.GetId());
 		context.SetEventObject(&line);
 		line.GetEventHandler()->ProcessEvent(context);
-		HS_CHECK(s_ui.pPopup == &line && s_ui.astrPopup.size() == 7);
+		HS_CHECK(s_ui.pPopup == &line && s_ui.astrPopup.size() == 8);
 		HS_CHECK(HasRun(std::vector<wxString>(s_ui.astrPopup.begin(), s_ui.astrPopup.end()),
-			{ "グラフ表示設定(&S)...\tAlt+S", "グラフ表示制限", "表示(&V)", "図としてコピー\tCtrl+J", "-" }));
-		HS_CHECK(s_ui.astrPopup[5].EndsWith("c.grp") && s_ui.astrPopup[6].EndsWith("a.grp"));
+			{ "グラフ表示設定(&S)...\tAlt+S", "グラフ表示制限", "表示(&V)", "図としてコピー\tCtrl+J",
+			"SVGとして保存...", "-" }));
+		HS_CHECK(s_ui.astrPopup[6].EndsWith("c.grp") && s_ui.astrPopup[7].EndsWith("a.grp"));
 
 		// 通常グラフでは .cfg の履歴
 		Menu(frame, ID_VIEW_GRAPH);
@@ -978,6 +983,19 @@ namespace
 			HS_CHECK(s_ui.nPreview == nPreview + 1 && s_ui.strPreviewTitle == U("印刷プレビュー - t.tmd"));
 			CHsGraphPicture	picture;
 			HS_CHECK(CreateExtGraphPicture(view.GetGraph(), &doc.GetData(), context, picture));
+			// SVG の保存。取消は何も書かない
+			const fs::path	svg	= s_dir / "graph.svg";
+			fs::remove(svg);
+			s_ui.strAsk.clear();
+			Menu(frame, ID_EXT_SAVE_SVG);
+			HS_CHECK(!fs::exists(svg));
+			s_ui.strAsk = ToWx(svg);
+			Menu(frame, ID_EXT_SAVE_SVG);
+			CHsByteArray	abSvg;
+			HS_CHECK(CreateExtGraphSvg(view.GetGraph(), &doc.GetData(), context, abSvg));
+			HS_CHECK(ReadAll(svg) == std::string(reinterpret_cast<const char*>(abSvg.GetData()),
+				static_cast<size_t>(abSvg.GetSize())));
+			s_ui.strAsk.clear();
 			for (const int nId : { static_cast<int>(ID_COPY_PICTURE), static_cast<int>(wxID_COPY) })
 			{
 				s_ui.nPicture = 0;

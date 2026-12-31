@@ -49,6 +49,8 @@ public:
 	virtual wxPrinterError	RunPrinter(wxWindow* pParent, wxPrintout& printout, wxPrintDialogData& data);
 	//	プレビューを pParent の窓の中に出す。pPreview は画面が破棄する
 	virtual void	ShowPreview(wxWindow* pParent, wxPrintPreview* pPreview, const wxString& strTitle);
+	//	ファイルを、関連付けられたアプリケーションで開く
+	virtual bool	OpenDocument(const wxString& strPath);
 	virtual void	WarpPointer(wxWindow& window, const wxPoint& pt);	// マウスポインタを移す
 	virtual bool	IsAltDown();										// Alt キーが押されているか
 	virtual bool	IsShiftDown();										// Shift キーが押されているか

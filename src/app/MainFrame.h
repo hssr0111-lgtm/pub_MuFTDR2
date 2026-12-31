@@ -95,6 +95,16 @@ public:
 	bool				LoadDispTags(const wxString& strPath);
 	bool				ApplyCfgFile(const wxString& strPath);		// 履歴の .cfg をすぐに反映する
 
+	// MainFrameTextCfg.cpp-------------------------------------------------------------------------
+	//	画面から1つのファイルを開く。テキストが読めなければ、読込設定の作成を勧める
+	bool				OpenFromUi(const wxString& strPath);
+	//	「CSV の読込設定を作る」のイベント
+	void				OnTextCfg();
+	//	読込設定を作る画面を開き、保存したらファイルを開く。開けば true
+	bool				RunTextCfg(const wxString& strPath);
+	//	読込設定の作成を勧められるファイルか
+	bool				CanMakeTextCfg(const wxString& strPath) const;
+
 	// MainFrameSave.cpp----------------------------------------------------------------------------
 	//	変更があれば、保存するかを聞く。false なら元の操作をやめる
 	bool				ConfirmSaveChanges();
@@ -133,6 +143,7 @@ public:
 	void				SetupPrinter();
 	//	図としてコピー
 	void				CopyPicture();
+	void				SaveSvg();				// 表示中の詳細グラフを SVG のファイルに保存する
 
 	// MainFrameAnalysis.cpp------------------------------------------------------------------------
 	// 演算式の読込。失敗したら false
@@ -171,6 +182,12 @@ private:
 	int					GetClipFontSize() const override		{ return m_settings.m_nClipFontSize;	}
 	void				SetClipFontSize(int nSize) override		{ m_settings.m_nClipFontSize = nSize;	}
 	bool				IsGraphDelayCorrected() const override	{ return m_doc.IsDelayEnabled();	}
+	HsDistanceOption	GetDistanceOption() const override		{ return m_settings.m_distance;		}
+	void				SetDistanceOption(const HsDistanceOption& option) override
+	{
+		m_settings.m_distance = option;		// INI には、ほかの設定と同じく終了時に書く
+		m_doc.SetDistanceOption(option);
+	}
 	//	処理の途中か、印刷プレビュー中。データを変えない
 	bool				IsLocked() const		{ return m_bBusy || HasPreview();	}
 	void				ToggleAdvancedEdit();
@@ -300,6 +317,18 @@ private:
 	// 自動追加の検索の結果を反映するか、知らせる
 	void				ShowAutoLineResult(EHsAutoLineResult eResult);
 
+	// MainFrameEvent.cpp---------------------------------------------------------------------------
+	// イベント一覧の条件を聞いて作る
+	void				OnEventList();
+	//	一覧の表の行 nRow の区間を、グラフの画面に表示する
+	void				GoToEvent(int64_t nRow);
+	//	表示範囲の次(bNext)か前のイベントへ移る
+	void				JumpEvent(bool bNext);
+
+	// MainFrameSpectrum.cpp------------------------------------------------------------------------
+	// スペクトルの画面を開く
+	void				OnSpectrum();
+
 	// MainFrameEdit.cpp----------------------------------------------------------------------------
 	// ファイルのマージのイベント
 	void				OnMargeFile();
@@ -309,6 +338,9 @@ private:
 	void				OnAddBlank();
 	void				OnAddChannel();
 	void				OnRemoveNoData();
+	//	拡張情報の対象のチャンネル。チャンネル情報の表で選んでいるものがなければ -1
+	int					GetExtChannel();
+	void				OnChannelExt();
 	// データの編集の失敗の理由を表示する
 	void				ReportEditError(EHsEditResult eResult);
 
@@ -394,6 +426,8 @@ private:
 	int					m_nAddRange		= 0;		// 等間隔で追加の前回の範囲。0は最後まで
 	int					m_nAddStep		= 1;		// 等間隔で追加の前回の間隔
 	bool				m_bBusy			= false;	// 読込や解析の途中
+	bool				m_bOfferTextCfg	= false;	// 読めなければ、読込設定の作成を勧める
+	wxString			m_strTextCfg;					// 読込設定を作るファイル。なければ空
 	// 以下は起動中だけ保つ
 	CHsScaleDataArray	m_aPickupCh;				// 一括データ抽出のチャンネル
 	HsAutoLineCond		m_autoCond;					// 自動追加の条件(前回の値)

@@ -7,7 +7,6 @@
 #include "core/HsIntegAnal.h"
 
 #include <algorithm>
-#include <cmath>
 #include <utility>
 
 #include "lib/HsFuncParser/HsFuncParser.h"
@@ -72,7 +71,8 @@ namespace
 	//			pProgress	: 進捗の通知先。nullptr 可
 	//			views		: 行の単位で計算するグループのデータ
 	// [戻値]	false:中止か確保の失敗
-	// [備考]	共通の時間軸でないグループのチャンネルは、元の点を、始まる位置の区間と区分に数える。
+	// [備考]	欠測(有効範囲の外と非数)は足さない。
+	//			共通の時間軸でないグループのチャンネルは、元の点を、始まる位置の区間と区分に数える。
 	//			1点は「共通の時間軸の周波数 / グループの周波数」ステップの時間なので、合計にこの比を掛ける。
 	//			乗数や Sys_SmpRateHz は、ほかの項目と同じ共通の時間軸のまま使える
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -111,6 +111,7 @@ namespace
 		const auto	Add		= [&](int j, const double* pValue, int64_t nCount, double* pTo)
 		{
 			const CHsIntegralData&	item	= info[j];
+			const CHsScaleData&		scale	= data.GetChannel(anCh[j]);
 			double&					total	= pTo[j];
 			double&					part	= pTo[static_cast<int64_t>(nType) * nItems + j];
 			// 途中の合計はローカル変数に置く。区分 0 は総計と同じ場所なので、2回足す
@@ -119,8 +120,12 @@ namespace
 			const bool				bSame	= bStep && nType == 0;
 			for (int64_t i = 0; i < nCount; ++i)
 			{
-				// 有効範囲外の値も足す。VC6の比較では非数は下限より小さい
+				// 欠測は足さない。上下限の置き換えは有効な値だけ
 				double	dVal	= pValue[i];
+				if (!scale.IsValidValue(dVal))
+				{
+					continue;
+				}
 				if (item.m_bUseLowLimit && HsVcLt(dVal, item.m_fLowLimit))
 				{
 					dVal = item.m_fLowLimit;
@@ -128,14 +133,6 @@ namespace
 				else if (item.m_bUseHighLimit && dVal > item.m_fHighLimit)
 				{
 					dVal = item.m_fHighLimit;
-				}
-				// 非数の符号は後の式の文字列に出る。足し算の書き方で変わるので、
-				// これまでの版と同じに決めておく。総計は先の非数、区分の合計は後の非数が残る
-				if (std::isnan(dVal))
-				{
-					dTotal	= std::isnan(dTotal) ? dTotal : dVal;
-					dPart	= dVal;
-					continue;
 				}
 				dTotal	+= dVal;
 				dTotal	= bSame ? dTotal + dVal : dTotal;

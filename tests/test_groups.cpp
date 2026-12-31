@@ -1633,7 +1633,12 @@ namespace
 					const int64_t		nStart	= result.GetStart(0);
 					for (int64_t r = NaiveRowFrom(group, nStart); r < NaiveRowFrom(group, nStart + nSteps - 5); ++r)
 					{
-						dSum += s.data.GetRowValue(ch, r);
+						// 欠測は足さない
+						const double	d	= s.data.GetRowValue(ch, r);
+						if (s.data.GetChannel(ch).IsValidValue(d))
+						{
+							dSum += d;
+						}
 					}
 					HS_CHECK(result.GetValue(0, 0, j) == dSum * (group.GetRatioNum() / group.GetRatioDen()));
 				}

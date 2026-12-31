@@ -17,6 +17,11 @@
 
 inline constexpr int	HS_EXT_MAX_LAYERS	= 100;		// これを超える層は読まない
 inline constexpr int	HS_EXT_MAX_SERIES	= 1000;		// これを超える系列は読まない
+inline constexpr int	HS_EXT_PAPERS		= 4;		// 用紙の種類(A4 横、A4 縦、レター横、レター縦)
+// 軸の数値の形式(.grp の Tick Format)
+inline constexpr int	HS_EXT_TICK_STANDARD	= 0;	// 旧版と同じ
+inline constexpr int	HS_EXT_TICK_FIXED		= 1;	// 軸の中で桁をそろえる
+inline constexpr int	HS_EXT_TICK_EXPONENT	= 2;	// 指数。軸の中で指数もそろえる
 
 //---------------------------------------------------------------------------------------------------------------------
 //	目的:	表示の種類
@@ -59,6 +64,7 @@ struct CHsExtGraphAxis
 	bool			bUseFirstTick	= false;	// true:dFirstTick から目盛を始める
 	int				nMinorTicks		= 4;		// 大目盛の間の小目盛の数
 	int				nDecPlace		= -1;		// 目盛数値の小数点桁。負は %g
+	int				nTickFormat		= HS_EXT_TICK_STANDARD;	// 目盛数値の形式(HS_EXT_TICK_～)
 	bool			bMajorInside	= false;	// 大目盛を内側に描く
 	bool			bMajorOutside	= true;		// 大目盛を外側に描く
 	bool			bMinorInside	= false;	// 小目盛を内側に描く
@@ -179,6 +185,14 @@ public:
 	//	(x, y) は eAlign と bBottom で決まる文字の基準点。rcClip の外は描かない
 	virtual void	Text(int x, int y, const char* pszUtf8, EHsExtAlignX eAlign, bool bBottom, uint32_t dwColor,
 						const SHsExtRect& rcClip) = 0;
+	//	指数の付いた数値を、1つの文字列として描く。(x, y) は Text の上寄せと同じ。
+	//	指数は 0.7 倍の文字で nRaise だけ上へずらす。
+	//	false を返すと(既定)、呼び出し側が Text を2回使って描く
+	virtual bool	TextExponent(int /*x*/, int /*y*/, const char* /*pszBase*/, const char* /*pszExp*/,
+						EHsExtAlignX /*eAlign*/, int /*nRaise*/, uint32_t /*dwColor*/)	{ return false;	}
+	//	曲線1本の描き始めと描き終わり。pszName は凡例の名前。線をまとめる描画先だけが使う
+	virtual void	BeginSeries(const char* /*pszName*/)	{}
+	virtual void	EndSeries()								{}
 };
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -216,6 +230,12 @@ public:
 	SHsExtRect	LayerRect(int64_t nLayer, int nPageWidth, int nPageHeight) const;
 	//	用紙の大きさ(0.01mm)。解像度などが不正なら 0
 	void		GetPageHm(int& nWidth, int& nHeight) const;
+	//	用紙の種類(0 ～ HS_EXT_PAPERS - 1)。どれでもなければ -1
+	int			GetPaper() const;
+	//	用紙の大きさと解像度を、種類に合わせる。範囲外は何もしない
+	void		SetPaper(int nPaper);
+	//	用紙の種類の正確な大きさ(0.01mm)。範囲外は何もしない
+	static void	GetPaperHm(int nPaper, int& nWidth, int& nHeight);
 	//	軸、目盛、曲線、凡例を描く。用紙の背景は含まない。pData は nullptr でもよい
 	void		Draw(IHsExtGraphCanvas& canvas, int nPageWidth, int nPageHeight, const CHsDataMF* pData,
 					const CHsExtGraphContext& context) const;
@@ -225,6 +245,7 @@ public:
 	int									m_nResX;			// 画素/インチ
 	int									m_nResY;
 	CHsGraphFont						m_fontLegend;		// 凡例の書体
+	bool								m_bAlignYTitles	= false;	// true:縦軸の項目名を数値の左にそろえる
 	CHsExtGraphStyle					m_style;			// 軸の線の太さ、目盛の長さ、色
 	CHsExtGraphAxis						m_axisX;			// 全層で共通
 	CHsArray<CHsExtGraphLayer>			m_aLayer;			// 層

@@ -49,6 +49,7 @@ bool CHsTmdImage::Create(const HSS_TMD_HEADER& header, int64_t nChannels)
 void CHsTmdImage::Clear()
 {
 	m_abImage.RemoveAll();
+	m_aExt.RemoveAll();
 	m_nChannels = 0;
 }
 
@@ -119,6 +120,62 @@ bool CHsTmdImage::SetChannel(int64_t nCh, const HSS_TMD_DATAINFO& info)
 		return false;
 	}
 	std::memcpy(m_abImage.GetData() + HEADER_SIZE + nCh * INFO_SIZE, &info, sizeof(info));
+	return true;
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CHsTmdImage::SetExt
+// [機能]	チャンネルの拡張情報を置き換える
+// [引数]	nCh	: チャンネル番号(0から)
+//			ext	: 拡張情報。空なら取り除く
+// [戻値]	true:成功、false:チャンネル番号が範囲外か、確保の失敗
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+bool CHsTmdImage::SetExt(int64_t nCh, const CHsExtInfo& ext)
+{
+	if (nCh < 0 || nCh >= m_nChannels || (m_aExt.GetSize() != m_nChannels && !m_aExt.SetSize(m_nChannels)))
+	{
+		return false;
+	}
+	if (ext.IsEmpty())
+	{
+		m_aExt[nCh].RemoveAll();
+		return true;
+	}
+	return ext.Encode(m_aExt[nCh]);
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CHsTmdImage::MakeExtBlock
+// [機能]	拡張情報の領域を、チャンネルの順に隙間なく並べる
+// [引数]	abExt	: 出力先
+// [戻値]	true:成功、false:確保の失敗
+// [備考]	どのチャンネルにもなければ空。一部だけなら、ないチャンネルは大きさ 4 の領域
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+bool CHsTmdImage::MakeExtBlock(CHsByteArray& abExt) const
+{
+	abExt.RemoveAll();
+	bool	bAny	= false;
+	for (int64_t i = 0; i < m_aExt.GetSize(); ++i)
+	{
+		bAny = bAny || !m_aExt[i].IsEmpty();
+	}
+	if (!bAny)
+	{
+		return true;
+	}
+	CHsByteArray	abNone;
+	if (!CHsExtInfo().Encode(abNone))
+	{
+		return false;
+	}
+	for (int64_t i = 0; i < m_aExt.GetSize(); ++i)
+	{
+		if (abExt.Append(m_aExt[i].IsEmpty() ? abNone : m_aExt[i]) < 0)
+		{
+			return false;
+		}
+	}
 	return true;
 }
 

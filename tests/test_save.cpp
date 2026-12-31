@@ -11,6 +11,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <string>
 #include <system_error>
 #include <vector>
@@ -1387,6 +1388,57 @@ namespace
 	}
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	TestTextMissing
+	// [機能]	欠測の空欄、有効な点だけの平均、全部が欠測の区間を確かめる
+	// [引数]	dir	: 作業用のフォルダー
+	// [戻値]	なし
+	// [備考]	A は記録値 0 と 60000 が欠測の整数。B は非数を含む実数。記録は 10Hz
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	void TestTextMissing(const fs::path& dir)
+	{
+		HSS_TMD_DATAINFO	a	= HsTestInfo("A");
+		a.fMinLimit	= 0.0f;
+		a.fMaxLimit	= 60000.0f;
+		a.cDigit	= 1;
+		CHsDataMF	data;
+		HS_CHECK(HsTestLoadU16(data, dir, { a }, { 1, 0, 3, 60000, 0, 0, 7, 8 }));
+		// 非数のチャンネルを加える-----------------------------------------------------------------
+		HSS_TMD_DATAINFO	b	= HsTestInfo("B");
+		b.cDataType	= HS_TMD_TYPE_R32;
+		b.cDigit	= 0;
+		CHsScaleDataArray	aAdd;
+		aAdd.Add(CHsScaleData(b, false));
+		CHsDataMF	work;
+		HS_CHECK(work.AssignAppended(data, aAdd) == EHsLoadResult::Ok);
+		const double	N			= std::numeric_limits<double>::quiet_NaN();
+		const double	aValue[8]	= { 2, 4, N, N, N, N, 6, N };
+		for (int i = 0; i < 8; ++i)
+		{
+			work.SetData(1, i, aValue[i]);
+		}
+		HS_CHECK(work.SetChannelAffix(0, "<", ">"));
+
+		const fs::path		out	= dir / "missing.csv";
+		const auto			Save	= [&](int64_t nStep)
+		{
+			HsTextSaveOption	option;
+			option.nStep = nStep;
+			HS_CHECK(HsSaveText(work, U8(out).c_str(), option) == EHsSaveResult::Ok);
+			// 見出し3行を除く
+			std::string	str	= ReadAll(out);
+			size_t		nTop	= 0;
+			for (int i = 0; i < 3; ++i)
+			{
+				nTop = str.find('\n', nTop) + 1;
+			}
+			return str.substr(nTop);
+		};
+		HS_CHECK(Save(1) == "0,<1.0>,2\r\n0.1,,4\r\n0.2,<3.0>,\r\n0.3,,\r\n0.4,,\r\n0.5,,\r\n0.6,<7.0>,6\r\n0.7,<8.0>,\r\n");
+		// 2行の平均。時刻は区間の中央
+		HS_CHECK(Save(2) == "0.1,<1.0>,3\r\n0.3,<3.0>,\r\n0.5,,\r\n0.7,<7.5>,6\r\n");
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	// [関数]	TestEdit
 	// [機能]	保存の指定、前後の文字、換算の値、遅れ、サンプリング周波数の変更を確かめる
 	// [引数]	dir	: 作業用のフォルダー
@@ -1775,6 +1827,7 @@ namespace
 		int			nDispRange	= 0;	// 表示範囲の右端
 		int			nDigit		= 0;	// テキストの小数点の桁
 		int			nContact	= 0;	// 抽出の接点
+		int			nMissing	= 0;	// テキストの欠測の欄
 
 		//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 		// [関数]	Golden::Find
@@ -1847,21 +1900,26 @@ namespace
 		//			name	: files.tsv の path
 		//			actual	: 新版の出力
 		//			data	: 出力したデータ
+		//			option	: テキストの保存の条件
 		//			cDelim	: 区切り文字
 		// [戻値]	なし
-		// [備考]	旧版は S8 も符号なしにする。該当の列があって正解のファイルがないときは、比べない
+		// [備考]	旧版は S8 も符号なしにする。該当の列があって正解のファイルがないときは、比べない。
+		//			欠測を含む欄は、旧版(値か 1.#QNAN を書く、平均に欠測も入れる)と違ってよい。
+		//			間引かない欠測の欄は空欄であること。新しい値は CheckTextCells で確かめる
 		//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 		void CompareText(const std::string& strCase, const std::string& name, const fs::path& actual,
-			const CHsDataMF& data, char cDelim)
+			const CHsDataMF& data, const HsTextSaveOption& option, char cDelim)
 		{
 			// 除く列を求める-----------------------------------------------------------------------
 			std::vector<size_t>	columns;
+			std::vector<int>	channels;		// 時間の次の列からの、チャンネル番号
 			size_t				nColumn	= 0;
 			for (int i = 0; i < data.GetChannels(); ++i)
 			{
 				const CHsScaleData&	scale	= data.GetChannel(i);
 				if (scale.IsSave())
 				{
+					channels.push_back(i);
 					++nColumn;
 					if (scale.GetDataType() == HS_TMD_TYPE_U8 || scale.GetDataType() == HS_TMD_TYPE_S8)
 					{
@@ -1871,16 +1929,21 @@ namespace
 			}
 			// 除く列がないか、比べられない場合-----------------------------------------------------
 			const FileInfo*	info	= Find(name);
-			if (columns.empty() || !info || !info->bKept)
+			const bool	bKept	= info && info->bKept;
+			if (!columns.empty() && !bKept)
 			{
-				if (!columns.empty())
-				{
-					++nSkipped;
-					return;
-				}
+				++nSkipped;
+				return;
+			}
+			if (!bKept || ReadAll(actual) == ReadAll(root / P(name)))
+			{
 				Compare(strCase, name, actual);
 				return;
 			}
+			const int64_t	nSteps	= data.GetSteps();
+			const int64_t	nStart	= std::clamp<int64_t>(option.nStart, 0, nSteps);
+			const int64_t	nEnd	= (option.nEnd <= 0 || option.nEnd > nSteps) ? nSteps : option.nEnd;
+			const int64_t	nStep	= nEnd > nStart ? std::max<int64_t>(1, std::min(option.nStep, nEnd - nStart)) : 1;
 			// 行ごとに列を比べる(見出しの3行の後は、除く列を正解の値にする)------------------------
 			std::vector<std::string>		a	= Lines(actual);
 			const std::vector<std::string>	e	= Lines(root / P(name));
@@ -1895,6 +1958,27 @@ namespace
 					if (bSame && n >= 3 && col < x.size())
 					{
 						x[col] = y[col];
+					}
+				}
+				// 欠測を含む欄
+				for (size_t col = 1; bSame && n >= 3 && col < x.size() && col <= channels.size(); ++col)
+				{
+					if (x[col] == y[col])
+					{
+						continue;
+					}
+					const int		ch		= channels[col - 1];
+					const int64_t	nTop	= nStart + static_cast<int64_t>(n - 3) * nStep;
+					bool			bHas	= false;
+					for (int64_t l = 0; !bHas && l < std::min(nStep, nSteps - nTop); ++l)
+					{
+						double	d	= 0.0;
+						bHas = !data.GetData(ch, nTop + l, d);
+					}
+					if (bHas && (nStep > 1 || x[col].empty()))
+					{
+						x[col] = y[col];
+						++nMissing;
 					}
 				}
 				bSame = bSame && x == y;
@@ -2021,15 +2105,25 @@ namespace
 					}
 					// 間引きのときは、区間の平均
 					const int64_t	nCount	= std::min(nStep, nSteps - y);
-					double			dValue	= 0.0;
-					for (int64_t l = 0; l < nCount; ++l)
+					double			dSum	= 0.0;
+					int64_t			nValid	= 0;
+					for (int64_t l = 0; l < (nStep > 1 ? nCount : 1); ++l)
 					{
-						dValue += data.GetData(i, y + l);
+						double	d	= 0.0;
+						if (data.GetData(i, y + l, d))
+						{
+							dSum += d;
+							++nValid;
+						}
 					}
-					dValue = nStep > 1 ? dValue / static_cast<double>(nCount) : data.GetData(i, y);
 					expected += cDelim;
+					// 有効な点がなければ空欄
+					if (nValid == 0)
+					{
+						continue;
+					}
 					expected += CHsConv::Utf8ToSjis(scale.GetPreString()).GetData();
-					expected += HsFormatByDigit(scale.GetDigit(), dValue).GetData();
+					expected += HsFormatByDigit(scale.GetDigit(), nStep > 1 ? dSum / static_cast<double>(nValid) : dSum).GetData();
 					expected += CHsConv::Utf8ToSjis(scale.GetPostString()).GetData();
 				}
 				const std::string&	line	= lines[static_cast<size_t>(r) + 3];
@@ -2306,7 +2400,7 @@ namespace
 					}
 				}
 				HS_CHECK(HsSaveText(old, U8(out).c_str(), option) == EHsSaveResult::Ok);
-				g.CompareText(name, c[1].substr(4), out, old, cDelim);
+				g.CompareText(name, c[1].substr(4), out, old, option, cDelim);
 				const std::string	strOld	= ReadAll(out);
 				HS_CHECK(HsSaveText(clamped, U8(out).c_str(), option) == EHsSaveResult::Ok);
 				g.nDigit += bChanged && ReadAll(out) != strOld;
@@ -2551,8 +2645,8 @@ namespace
 		Run();
 		// 件数の表示-------------------------------------------------------------------------------
 		std::printf("golden: %d cases, %d compared, %d skipped (changed behavior)\n", nCases, g.nCompared, g.nSkipped);
-		std::printf("golden adjusted: step number %d, display range %d, text digit %d, contacts %d\n", g.nStepNum,
-			g.nDispRange, g.nDigit, g.nContact);
+		std::printf("golden adjusted: step number %d, display range %d, text digit %d, contacts %d, missing cells %d\n",
+			g.nStepNum, g.nDispRange, g.nDigit, g.nContact, g.nMissing);
 		HS_CHECK(nCases > 0);
 	}
 }
@@ -2582,6 +2676,7 @@ int main()
 	TestFailures(dir);
 	TestOddStep(dir);
 	TestText(dir);
+	TestTextMissing(dir);
 	TestEdit(dir);
 	TestRangeAndBatch(dir);
 	TestStepNum(dir);

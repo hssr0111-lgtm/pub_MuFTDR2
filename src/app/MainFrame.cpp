@@ -51,6 +51,7 @@ CMainFrame::CMainFrame(const wxString& strIniPath)
 {
 	// UTC で記録された形式の日時は、設定の時間帯にして読む
 	HsImportSetTimeZone(m_settings.m_strTimeZone.utf8_str());
+	m_doc.SetDistanceOption(m_settings.m_distance);
 	RestoreFilterList();
 
 	// アイコン、メニュー、ツールバー、ステータスバー-----------------------------------------------
@@ -109,6 +110,22 @@ CMainFrame::CMainFrame(const wxString& strIniPath)
 		{
 			event.Skip();
 		}
+	});
+
+	// イベント一覧の行のダブルクリックか Enter で、その区間をグラフに表示する
+	wxGrid&	gridEvent	= m_pResult->GetGrid(RESULT_EVENT).GetGrid();
+	gridEvent.Bind(wxEVT_GRID_CELL_LEFT_DCLICK, [this](wxGridEvent& event)
+	{
+		GoToEvent(event.GetRow() + m_pResult->GetGrid(RESULT_EVENT).GetOffset());
+	});
+	gridEvent.Bind(wxEVT_KEY_DOWN, [this](wxKeyEvent& event)
+	{
+		if ((event.GetKeyCode() == WXK_RETURN || event.GetKeyCode() == WXK_NUMPAD_ENTER) && !event.HasAnyModifiers())
+		{
+			GoToEvent(m_pResult->GetGrid(RESULT_EVENT).GetCurrentRow());
+			return;
+		}
+		event.Skip();
 	});
 
 	// 大きさと位置---------------------------------------------------------------------------------
@@ -503,6 +520,11 @@ void CMainFrame::OnDocChanged(unsigned nWhat)
 	{
 		m_pResult->UpdatePage(RESULT_HIST2D);
 	}
+	// 日時の列は、開始日時の編集でも変わる
+	if (nWhat & (DOC_EVENT | DOC_TABLE))
+	{
+		m_pResult->UpdatePage(RESULT_EVENT);
+	}
 	// 結果の表-------------------------------------------------------------------------------------
 	if (nWhat & DOC_TABLE)
 	{
@@ -890,17 +912,21 @@ void CMainFrame::OnPluginInfo()
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 // [関数]	CMainFrame::OnHelp
-// [機能]	ヘルプ(<EXEのフォルダー>\<EXE名>.pdf)を開く。なければ知らせる
+// [機能]	説明(<EXEのフォルダー>\help\index.html)を開く。なければ旧版と同じ <EXE名>.pdf。どちらもなければ知らせる
 // [引数]	なし
 // [戻値]	なし
 // [備考]	なし
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 void CMainFrame::OnHelp()
 {
-	wxFileName	name(wxStandardPaths::Get().GetExecutablePath());
-	name.SetExt("pdf");
-	if (!name.FileExists() || !wxLaunchDefaultApplication(name.GetFullPath()))
+	const wxString	strExe	= wxStandardPaths::Get().GetExecutablePath();
+	wxFileName		help(wxFileName(strExe).GetPath(), "index.html");
+	help.AppendDir("help");
+	wxFileName		pdf(strExe);
+	pdf.SetExt("pdf");
+	const wxString	strPath	= (help.FileExists() || !pdf.FileExists() ? help : pdf).GetFullPath();
+	if (!wxFileExists(strPath) || !HsUi().OpenDocument(strPath))
 	{
-		HsUi().Message(this, U("ヘルプのファイルがありません。") + "\n" + name.GetFullPath(), wxICON_EXCLAMATION);
+		HsUi().Message(this, U("ヘルプのファイルがありません。") + "\n" + strPath, wxICON_EXCLAMATION);
 	}
 }

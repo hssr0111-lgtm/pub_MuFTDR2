@@ -37,3 +37,41 @@
 
   読むチャンネルと除くチャンネル(ワイルドカード)、周波数、大きさの上限、
   チャンネルごとの単位と換算(感度)を指定する。書き方は MSEED.cfg の中の説明を参照
+
+  [SETTING]   Include、Exclude、Freq、MaxSizeMB
+  [CHANNEL]   チャンネルごとの単位と換算。表より優先する
+  [STATION]   表のファイル名(Channels、Stations、Events)
+  [BASELINE]  基線の補正(Enable、StartSec、LengthSec)。既定は切り
+  [EVENT]     震源の指定(Lat、Lon、Depth、Mag、Time、Name)と、表から探す期間(BeforeMin)
+  [CALC]      読込みの時の計算(Acc、Disp、VectorAcc、Intensity、LowCutSec、WindowSec)。既定は切り
+  [CLIP]      振り切れの検出(Enable、Limit、Run、RunMin)。既定は入り。見つかったチャンネルは、
+              グラフの凡例に「[振り切れ]」が付く
+
+４.表(観測点の情報と震源)
+
+  表があると、感度で物理量に直し、観測点名や位置などをチャンネルに付ける。表はこのソフトには
+  含まれない。次の URL をブラウザーで開いて、ファイルに保存する。
+
+    earthscope_channels.tsv
+      https://service.earthscope.org/fdsnws/station/1/query?level=channel&format=text
+    earthscope_stations.tsv
+      https://service.earthscope.org/fdsnws/station/1/query?level=station&format=text
+    earthscope_events.tsv (1回の問合せは 20,000件まで。期間を区切る)
+      https://earthquake.usgs.gov/fdsnws/event/1/query?format=text&starttime=2000-01-01&minmagnitude=5.5
+
+  net=IU,CI のように条件を足すと、小さくできる。置き場所は、MSEED.cfg のあるフォルダーか、
+  データのフォルダー。[STATION] に絶対パスを書いてもよい
+
+５.出力のチャンネル
+
+  元のチャンネルの後ろに、観測点ごとにまとめて加える([CALC] を有効にしたとき)。
+
+    名前_ACC    加速度 [gal]。速度のチャンネルから
+    名前_DSP    変位 [cm]
+    名前_VACC   3成分の合成加速度 [gal]。名前は成分の文字を除いたもの
+    名前_INT    計測震度(直前 WindowSec 秒の値)
+
+  対象は、換算した単位が速度か加速度のチャンネル。3成分は、ZNE、Z12、123、ZXY の組で、
+  周波数が同じもの。データの途切れた所は、区間ごとに計算する。
+  震度は目安で、気象庁の発表する震度ではない。広帯域の速度計は強い揺れで振り切れる。
+  20Hz の記録は、高い周波数の成分が足りない。変位は、LowCutSec より長い周期の成分を除く

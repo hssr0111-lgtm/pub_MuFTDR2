@@ -22,6 +22,7 @@
 #include <wx/stattext.h>
 
 #include "Dialogs.h"
+#include "DistanceLayoutDlg.h"
 #include "DlgGrid.h"
 #include "GraphRenderer.h"
 #include "SelectTagDlg.h"
@@ -192,6 +193,9 @@ CSetupGraphDlg::CSetupGraphDlg(wxWindow* pParent, const CHsDataMF& data, const C
 	wxButton*	pSelect	= new wxButton(this, ID_SELECT_TAG, U("項目の選択(&I)..."));
 	pExtra->Add(pSelect, 0, wxALIGN_CENTRE_VERTICAL | wxLEFT, FromDIP(12));
 	pExtra->Add(new wxButton(this, ID_AUTOSCALE, U("オートスケール(&S)")), 0, wxALIGN_CENTRE_VERTICAL | wxLEFT, FromDIP(6));
+	wxButton*	pDistance	= new wxButton(this, ID_DISTANCE, U("距離順(&D)..."));
+	pDistance->Enable(HsHasStationPosition(m_data));		// 観測点の位置か距離のないデータでは使えない
+	pExtra->Add(pDistance, 0, wxALIGN_CENTRE_VERTICAL | wxLEFT, FromDIP(6));
 	pExtra->Add(new wxButton(this, wxID_APPLY, U("適用(&A)")), 0, wxALIGN_CENTRE_VERTICAL | wxLEFT, FromDIP(6));
 	pLower->Add(pExtra, 0, wxALIGN_CENTRE_HORIZONTAL | wxTOP, FromDIP(6));
 
@@ -272,6 +276,7 @@ CSetupGraphDlg::CSetupGraphDlg(wxWindow* pParent, const CHsDataMF& data, const C
 	Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { if (Apply()) { EndModal(wxID_OK); } }, wxID_OK);
 	Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { Apply(); }, wxID_APPLY);
 	Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { OnAutoScale(); }, ID_AUTOSCALE);
+	pDistance->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { OnDistance(); });
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -640,6 +645,41 @@ void CSetupGraphDlg::OnAutoScale()
 	m_pGrid->FitColumns();
 	m_pGrid->ForceRefresh();
 	Apply();
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CSetupGraphDlg::OnDistance
+// [機能]	「距離順」のイベント。指定を聞いて、線を震央距離の順に並べた内容を画面に入れる
+// [引数]	なし
+// [戻値]	なし
+// [備考]	反映は「適用」か「OK」で行う。自動で並べる指定などは、聞いた画面の「OK」で受け取る側へ渡す
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CSetupGraphDlg::OnDistance()
+{
+	// 入力中の線幅などを残すため、先に画面を読み取る
+	CHsLineChartCfgArray	cfg;
+	if (!ReadControls(cfg))
+	{
+		return;
+	}
+	CDistanceLayoutDlg	dlg(this, m_data, m_target.GetDistanceOption());
+	if (HsUi().ShowModal(dlg) != wxID_OK)
+	{
+		return;
+	}
+	const HsDistanceOption	option	= dlg.GetOption();
+	m_target.SetDistanceOption(option);
+	if (HsLayoutByDistance(m_data, cfg, dlg.GetEpicenter(), option.eTarget, option.nMaxLines) == 0)
+	{
+		return;
+	}
+	m_cfg = cfg;
+	for (int nRow = 0; nRow < HS_CHART_SERIES; ++nRow)
+	{
+		ShowSeries(nRow);
+	}
+	m_pGrid->FitColumns();
+	m_pGrid->ForceRefresh();
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++

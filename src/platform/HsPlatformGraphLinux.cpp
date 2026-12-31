@@ -10,9 +10,6 @@
 #include <wx/clipbrd.h>
 #include <wx/dataobj.h>
 #include <wx/dcmemory.h>
-#include <wx/dcsvg.h>
-#include <wx/file.h>
-#include <wx/filename.h>
 #include <wx/font.h>
 #include <wx/fontenum.h>
 #include <wx/math.h>
@@ -226,6 +223,20 @@ void CHsPlatformGraphFont::GetMetrics(wxDC& dc, int& nHeight, int& nMaxWidth) co
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CHsPlatformGraphFont::GetBaseline
+// [機能]	このフォントの文字の大きさと、基準線の位置を返す
+// [引数]	nEm		: 文字の大きさを返す
+//			nAscent	: 上端から基準線までの長さを返す
+// [戻値]	なし
+// [備考]	描画と同じく、旧版の書体の比を使う
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CHsPlatformGraphFont::GetBaseline(wxDC&, int& nEm, int& nAscent) const
+{
+	nEm		= static_cast<const SHsGraphFontData*>(m_hFont)->nHeight;
+	nAscent	= static_cast<int>(std::lround(nEm * ASCENT_RATIO));
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 // [関数]	CHsPlatformGraphFont::GetExtent
 // [機能]	このフォントで描いたときの文字列の大きさを調べる
 // [引数]	dc	: 測る先
@@ -290,7 +301,7 @@ void CHsPlatformGraphFont::Draw(wxDC& dc, int x, int y, const wxString& str, EHs
 //			painter		: 図を描く側
 //			picture		: 作った内容を返す
 // [戻値]	true:成功、false:失敗(picture は空)
-// [備考]	wxSVGFileDC はファイルにしか書けないので、一時ファイルを使う。ビットマップの背景は白
+// [備考]	ビットマップの背景は白
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 bool HsPlatformCreatePicture(const wxSize& sizeFrame, int nDpi, IHsPicturePainter& painter, CHsGraphPicture& picture)
 {
@@ -301,31 +312,8 @@ bool HsPlatformCreatePicture(const wxSize& sizeFrame, int nDpi, IHsPicturePainte
 		return false;
 	}
 	const wxSize	size(std::max(HmToPixel(sizeFrame.x, nDpi), 1), std::max(HmToPixel(sizeFrame.y, nDpi), 1));
-	// SVG------------------------------------------------------------------------------------------
-	const wxString	strTemp	= wxFileName::CreateTempFileName("hsgraph");
-	if (strTemp.empty())
-	{
-		return false;
-	}
-	bool	bResult	= false;
-	{
-		wxSVGFileDC	dc(strTemp, size.x, size.y, nDpi, "MuFTDR2");		// 題名を省くと、一時ファイルの名前が入る
-		bResult = dc.IsOk();
-		if (bResult)
-		{
-			painter.Paint(dc);
-		}
-	}
-	if (bResult)
-	{
-		wxFile				file(strTemp);
-		const wxFileOffset	nLength	= file.IsOpened() ? file.Length() : 0;
-		bResult = nLength > 0 && picture.abSvg.SetSize(nLength)
-			&& file.Read(picture.abSvg.GetData(), static_cast<size_t>(nLength)) == nLength;
-	}
-	wxRemoveFile(strTemp);
-	// ビットマップ---------------------------------------------------------------------------------
-	if (bResult && picture.bitmap.Create(size.x, size.y, 24))
+	// SVG とビットマップ---------------------------------------------------------------------------
+	if (HsPlatformCreateSvg(size, nDpi, painter, picture.abSvg) && picture.bitmap.Create(size.x, size.y, 24))
 	{
 		wxMemoryDC	dc(picture.bitmap);
 		dc.SetBackground(*wxWHITE_BRUSH);

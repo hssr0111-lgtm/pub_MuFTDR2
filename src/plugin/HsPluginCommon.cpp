@@ -20,6 +20,15 @@ namespace
 	static_assert(static_cast<int>(EHsImportResult::Canceled) == HS_IMPORT_PLUGIN_CANCELED);
 	static_assert(static_cast<int>(EHsImportResult::ReadError) == HS_IMPORT_PLUGIN_READ_ERROR);
 
+	//-----------------------------------------------------------------------------------------------------------------
+	//	目的:	返したイメージの持ち主(HsImportImage::pOwner)
+	//-----------------------------------------------------------------------------------------------------------------
+	struct SImageOwner
+	{
+		CHsTmdImage		tmd;		// TMD のイメージ
+		CHsByteArray	abExt;		// 拡張情報の領域の並び
+	};
+
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	// [機能]	本体の進捗の通知先を、取込みの読込み関数が使う IHsProgress にする
 	// [備考]	なし
@@ -49,7 +58,8 @@ namespace
 //			pImage		: 出力先。成功のときだけ設定する
 //			pfnReadZone	: nullptr でなければ、pfnRead の代わりに時間帯も渡して呼ぶ
 // [戻値]	HS_IMPORT_PLUGIN_xxx
-// [備考]	CHsTmdImage は pOwner に持たせ、HsPluginFree で解放する
+// [備考]	CHsTmdImage と拡張情報は pOwner に持たせ、HsPluginFree で解放する。
+//			版3以前の本体は、版4のプラグインを登録しないので、pExt の欄がない構造体に書くことはない
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 int32_t HsPluginRead(FuncHsImportRead pfnRead, const char* pszUtf8Path, const HsImportHost* pHost, HsImportImage* pImage,
 	FuncHsImportReadZone pfnReadZone)
@@ -60,16 +70,22 @@ int32_t HsPluginRead(FuncHsImportRead pfnRead, const char* pszUtf8Path, const Hs
 	}
 	try
 	{
-		auto					pTmd	= std::make_unique<CHsTmdImage>();
+		auto					pOwner	= std::make_unique<SImageOwner>();
 		CHsHostProgress			progress(*pHost);
 		const EHsImportResult	eResult	= pfnReadZone
-			? pfnReadZone(pszUtf8Path, *pTmd, &progress, pHost->pszCfgDir, pHost->pszTimeZone)
-			: pfnRead(pszUtf8Path, *pTmd, &progress, pHost->pszCfgDir);
+			? pfnReadZone(pszUtf8Path, pOwner->tmd, &progress, pHost->pszCfgDir, pHost->pszTimeZone)
+			: pfnRead(pszUtf8Path, pOwner->tmd, &progress, pHost->pszCfgDir);
 		if (eResult == EHsImportResult::Ok)
 		{
-			pImage->pData	= pTmd->GetData();
-			pImage->nSize	= pTmd->GetSize();
-			pImage->pOwner	= pTmd.release();
+			if (!pOwner->tmd.MakeExtBlock(pOwner->abExt))
+			{
+				return HS_IMPORT_PLUGIN_NO_MEMORY;
+			}
+			pImage->pData	= pOwner->tmd.GetData();
+			pImage->nSize	= pOwner->tmd.GetSize();
+			pImage->pExt	= pOwner->abExt.IsEmpty() ? nullptr : pOwner->abExt.GetData();
+			pImage->nExt	= pOwner->abExt.GetSize();
+			pImage->pOwner	= pOwner.release();
 		}
 		return static_cast<int32_t>(eResult);
 	}
@@ -94,7 +110,7 @@ void HsPluginFree(HsImportImage* pImage)
 {
 	if (pImage)
 	{
-		delete static_cast<CHsTmdImage*>(pImage->pOwner);
+		delete static_cast<SImageOwner*>(pImage->pOwner);
 		*pImage = {};
 	}
 }

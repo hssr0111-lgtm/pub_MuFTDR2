@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <new>
 
 namespace
@@ -435,7 +436,7 @@ void CHsFuncParserSeq::AddArgument(double dValue)
 // [引数]	nPos	: ステップ
 //			pFP		: 組込み関数に渡すパーサー
 // [戻値]	true:成功、false:データかスタックが未設定
-// [備考]	メモリは確保しない(StoreData の蓄積を除く)
+// [備考]	メモリは確保しない(StoreData の蓄積を除く)。直接読んだ値が欠測なら、変数は非数にする
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 bool CHsFuncParserSeq::CalcFast(int64_t nPos, CHsFuncParser* pFP)
 {
@@ -496,7 +497,10 @@ bool CHsFuncParserSeq::CalcFast(int64_t nPos, CHsFuncParser* pFP)
 		case FP_JOB_STACK_POP:	dCur = p[SEQ.nIdx];						break;
 		// データの読み書き-------------------------------------------------------------------------
 		case FP_JOB_GET_DT:
-			SEQ.pSym->dValue = ppRead[SEQ.nDtIdx]->GetData(SEQ.nIdx, nPos);
+			if (!ppRead[SEQ.nDtIdx]->GetData(SEQ.nIdx, nPos, SEQ.pSym->dValue))
+			{
+				SEQ.pSym->dValue = std::numeric_limits<double>::quiet_NaN();
+			}
 			break;
 		case FP_JOB_SET_DT:
 			ppWrite[SEQ.nDtIdx]->SetData(SEQ.nIdx, nPos, SEQ.pSym->dValue);

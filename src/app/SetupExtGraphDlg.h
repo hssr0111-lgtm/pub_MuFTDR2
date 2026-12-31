@@ -14,6 +14,7 @@
 #include "lib/HsMeas/HsDataMF.h"
 
 class wxButton;
+class wxCheckBox;
 class wxChoice;
 class CHsDlgGrid;
 class wxGridEvent;
@@ -94,6 +95,9 @@ public:
 		ID_SELECT_COLOR,
 		ID_LOAD,
 		ID_SAVE,
+		ID_PAPER,
+		ID_DEFAULT,
+		ID_ALIGN_TITLES,
 	};
 
 	//-----------------------------------------------------------------------------------------------------------------
@@ -108,6 +112,8 @@ public:
 		LAYER_TO,
 		LAYER_INC,
 		LAYER_MINOR,
+		LAYER_FORMAT,
+		LAYER_DECIMAL,
 		LAYER_LABEL_FONT,
 		LAYER_TICK_FONT,
 		LAYER_COLS,
@@ -150,6 +156,7 @@ private:
 	// 中段と、その中の時間軸の行、凡例フォントの行、追加と削除のボタンを作る
 	wxSizer*	CreateMiddle();
 	wxSizer*	CreateTimeRow();
+	wxSizer*	CreatePaperRow();
 	wxSizer*	CreateLegendRow();
 	wxSizer*	CreateAddButtons();
 	// フォント、項目、線色を選ぶボタンの行を作る
@@ -174,6 +181,13 @@ private:
 	// 時間軸開始位置と凡例フォントの表示
 	void		ShowFrom();
 	void		ShowLegendFont();
+	//	用紙の選択を表示する
+	void		ShowPaper();
+	//	用紙の選択と「既定に戻す」
+	void		OnPaper();
+	void		LoadBuiltinSettings();
+	//	読み込んだ設定と X軸の単位を画面に取り込む
+	void		TakeSettings(const CHsExtGraph& graph, int nTimeMode);
 	//	表と入力欄の内容を m_graph に取り込む。誤りがあれば知らせて false で、何も変えない
 	bool		ReadControls();
 	//	文字列が表示したままなら何もしない。受け付けない入力は、条件を strError に入れて false
@@ -226,4 +240,6 @@ private:
 	wxTextCtrl*				m_pFrom			= nullptr;		// 時間軸開始位置の欄
 	wxChoice*				m_pUnit			= nullptr;		// 設定単位の選択
 	wxButton*				m_pLegendFont	= nullptr;		// 凡例フォントのボタン
+	wxChoice*				m_pPaper		= nullptr;		// 用紙の選択
+	wxCheckBox*				m_pAlignTitles	= nullptr;		// 縦軸の項目名をそろえる
 };

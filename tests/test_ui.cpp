@@ -22,6 +22,8 @@
 #include <wx/bitmap.h>
 #include <wx/dcmemory.h>
 #include <wx/dnd.h>
+#include <wx/file.h>
+#include <wx/filename.h>
 #include <wx/grid.h>
 #include <wx/image.h>
 #include <wx/listbox.h>
@@ -64,6 +66,7 @@ namespace
 		bool Confirm(wxWindow*, const wxString& str) override			{ astrConfirm.Add(str); return bAnswer;	}
 		bool SetClipboard(const wxString& str) override					{ strClip = str; ++nClip; return true;	}
 		void WarpPointer(wxWindow&, const wxPoint& pt) override			{ ptWarp = pt; ++nWarp;	}
+		bool OpenDocument(const wxString& strPath) override				{ strOpen = strPath; return true;	}
 		bool IsAltDown() override										{ return bAlt;	}
 		bool IsShiftDown() override										{ return bShift;	}
 		bool GetMousePos(wxWindow&, wxPoint& pt) override				{ pt = ptMouse; return true;	}
@@ -111,6 +114,7 @@ namespace
 		}
 
 		wxArrayString	astrMessage, astrConfirm, astrPopup;												// 出たメッセージ、確認の文、右クリックメニューの項目
+		wxString		strOpen;																			// 開いた文書のパス
 		wxString		strClip, strDialog;																	// コピーした文字、ダイアログの題名
 		int				nListItems = 0;																		// ダイアログのリストの項目数
 		wxPoint			ptWarp, ptPopup, ptMouse;															// 移したマウス位置、メニューの位置、試験が指定するマウス位置
@@ -2028,10 +2032,23 @@ namespace
 		Menu(frame, ID_NEXT_PANE);
 		HS_CHECK(doc.GetActiveGraph() != nActive);
 
-		// ヘルプは <EXE名>.pdf。なければ知らせる---------------------------------------------------
+		// ヘルプは help/index.html、なければ <EXE名>.pdf。どちらもなければ知らせる-------------------
+		wxFileName	help(wxFileName(wxStandardPaths::Get().GetExecutablePath()).GetPath(), "index.html");
+		help.AppendDir("help");
+		wxFileName	pdf(wxStandardPaths::Get().GetExecutablePath());
+		pdf.SetExt("pdf");
 		Menu(frame, ID_HELP_MANUAL);
-		HS_CHECK(s_ui.astrMessage.size() == 1 && s_ui.astrMessage[0].Contains("hs_ui.pdf"));
+		HS_CHECK(s_ui.astrMessage.size() == 1 && s_ui.astrMessage[0].Contains(help.GetFullPath()) && s_ui.strOpen.empty());
 		s_ui.astrMessage.clear();
+		HS_CHECK(wxFile().Create(pdf.GetFullPath(), true));
+		Menu(frame, ID_HELP_MANUAL);
+		HS_CHECK(s_ui.astrMessage.empty() && s_ui.strOpen == pdf.GetFullPath());
+		HS_CHECK(help.Mkdir() && wxFile().Create(help.GetFullPath(), true));
+		Menu(frame, ID_HELP_MANUAL);
+		HS_CHECK(s_ui.astrMessage.empty() && s_ui.strOpen == help.GetFullPath());
+		wxRemoveFile(pdf.GetFullPath());
+		wxRemoveFile(help.GetFullPath());
+		wxRmdir(help.GetPath());
 		Menu(frame, wxID_ABOUT);
 		HS_CHECK(s_ui.strDialog == wxString::FromUTF8("バージョン情報"));
 		Menu(frame, ID_PLUGIN_INFO);
@@ -2099,6 +2116,59 @@ namespace
 		utf8.AddHistory(HISTORY_CFG, strBad);
 		CAppSettings	check(strIni);
 		HS_CHECK(ReadFile(strIni).compare(0, 3, "\xEF\xBB\xBF") == 0 && check.GetHistory(HISTORY_CFG)[0] == strBad);
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	TestSpectrumSettings
+	// [機能]	スペクトルの図の書式の INI の読み書きを確かめる
+	// [引数]	なし
+	// [戻値]	なし
+	// [備考]	なし
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	void TestSpectrumSettings()
+	{
+		const wxString	strIni	= ToWx(s_dir / "spectrum.ini");
+		const auto		Default	= [](const SSpectrumPictureStyle& style)
+		{
+			return style.fontValue.strFace.IsEmpty() && style.fontValue.nHeight == 90 && style.fontValue.nWeight == 400
+				&& style.fontValue.byItalic == 0 && style.fontLabel.nHeight == 90 && style.fontLegend.nHeight == 90
+				&& style.fontCaption.nHeight == 90 && style.dLineWidth == 0.75 && style.dFrameWidth == 0.75
+				&& style.dGridWidth == 0.75;
+		};
+		{
+			CAppSettings	settings(strIni);
+			HS_CHECK(Default(settings.m_spectrumPic));
+			settings.m_spectrumPic.fontValue.strFace	= "Arial";
+			settings.m_spectrumPic.fontValue.nHeight	= 140;
+			settings.m_spectrumPic.fontLabel.nWeight	= 700;
+			settings.m_spectrumPic.fontLabel.byItalic	= 255;
+			settings.m_spectrumPic.fontLegend.nHeight	= 110;
+			settings.m_spectrumPic.fontCaption.nHeight	= 80;
+			settings.m_spectrumPic.dLineWidth			= 2.5;
+			settings.m_spectrumPic.dFrameWidth			= 1.5;
+			settings.m_spectrumPic.dGridWidth			= 0.25;
+			HS_CHECK(settings.Save());
+		}
+		HS_CHECK(ReadFile(strIni).find("[Spectrum Picture]") != std::string::npos);
+		{
+			const CAppSettings	settings(strIni);
+			const SSpectrumPictureStyle&	style	= settings.m_spectrumPic;
+			HS_CHECK(style.fontValue.strFace.Compare("Arial") == 0 && style.fontValue.nHeight == 140
+				&& style.fontLabel.nWeight == 700 && style.fontLabel.byItalic != 0 && style.dLineWidth == 2.5 && style.fontLegend.nHeight == 110
+				&& style.fontCaption.nHeight == 80 && style.dFrameWidth == 1.5 && style.dGridWidth == 0.25);
+		}
+		// 壊れた値と範囲外の値は既定
+		for (const char* pszWidth : { "abc", "0.1", "11", "nan", "-1" })
+		{
+			WriteFile(strIni, (std::string("[Spectrum Picture]\r\nValueSize=5\r\nValueWeight=0\r\nValueItalic=x\r\n"
+				"LabelSize=abc\r\nLegendSize=2000\r\nLineWidth=") + pszWidth + "\r\nFrameWidth=" + pszWidth
+				+ "\r\nGridWidth=" + pszWidth + "\r\n").c_str());
+			const CAppSettings	settings(strIni);
+			HS_CHECK(Default(settings.m_spectrumPic));
+		}
+		// INI を使わなければ読み書きしない
+		CAppSettings	none{ wxString() };
+		HS_CHECK(Default(none.m_spectrumPic) && !none.Save());
 	}
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -2296,6 +2366,7 @@ namespace
 		TestSettings();
 		TestIniEncoding();
 		TestDateTimeSettings();
+		TestSpectrumSettings();
 		std::error_code	ec;
 		fs::remove_all(s_dir, ec);
 	}

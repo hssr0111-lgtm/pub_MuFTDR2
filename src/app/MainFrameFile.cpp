@@ -251,7 +251,7 @@ void CMainFrame::OpenDropped(const wxString& strPath)
 	// 設定の画面などを開いている間は、下でデータを入れ替えない
 	if (!HsPlatformIsBlocked(*this))
 	{
-		OpenFile(strPath);
+		OpenFromUi(strPath);
 	}
 }
 
@@ -295,7 +295,8 @@ void CMainFrame::OnOpen()
 	// 開いて、形式とフォルダーを覚える-------------------------------------------------------------
 	wxArrayString	astrPath;
 	dlg.GetPaths(astrPath);
-	const wxString	strLast	= OpenFiles(astrPath);
+	const wxString	strLast	= astrPath.size() != 1 ? OpenFiles(astrPath)
+		: OpenFromUi(astrPath[0]) ? astrPath[0] : wxString();
 	if (!strLast.empty())
 	{
 		m_settings.m_nLoadFilter	= dlg.GetFilterIndex() + 1;
@@ -334,7 +335,14 @@ bool CMainFrame::LoadDataFile(const wxString& strPath, bool bReload)
 		const wxString	str	= !bExists ? U("開こうとしたファイルが存在しません") + "\n" + strFull
 			: eResult == EHsImportResult::OpenError ? U("ファイルが開けません") + "\n" + strFull
 			: strFull + U("\nの読み込みに失敗しました") + "\n" + HsLoadErrorText(eResult);
-		HsUi().Message(this, str, wxICON_EXCLAMATION);
+		if (!m_bOfferTextCfg || eResult != EHsImportResult::Unsupported || !CanMakeTextCfg(strFull))
+		{
+			HsUi().Message(this, str, wxICON_EXCLAMATION);
+		}
+		else if (HsUi().Confirm(this, str + U("\n\nこのファイルの読込設定を作りますか？")))
+		{
+			m_strTextCfg = strFull;		// 読込みの後で開く
+		}
 		return false;
 	}
 	// 画面と履歴の更新=============================================================================

@@ -12,6 +12,7 @@
 #include <fstream>
 #include <functional>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include <wx/app.h>
@@ -1285,6 +1286,103 @@ namespace
 	}
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	TestAutoLineMissing
+	// [機能]	自動追加(指定値)の画面の「欠測」の切り替え、条件ファイル、検索を確かめる
+	// [引数]	frame	: メインフレーム
+	// [戻値]	なし
+	// [備考]	値 0 を、有効範囲の下限より小さい欠測にする
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	void TestAutoLineMissing(CMainFrame& frame)
+	{
+		CMuFTDRDoc&				doc		= frame.GetDoc();
+		const fs::path			dir		= NewDir();
+		HSS_TMD_DATAINFO		info	= HsTestInfo("A");
+		info.fMinLimit	= 0.5f;
+		info.fMaxLimit	= 100000.0f;
+		std::vector<uint16_t>	values(600, 5);
+		for (const auto& [nFrom, nTo] : { std::pair<int, int>{ 100, 200 }, { 300, 301 }, { 450, 600 } })
+		{
+			std::fill(values.begin() + nFrom, values.begin() + nTo, static_cast<uint16_t>(0));
+		}
+		CHsDataMF	data;
+		HS_CHECK(HsTestLoadU16(data, dir, { info }, values));
+		HS_CHECK(frame.OpenFile(ToWx(dir / "t.tmd")));
+		frame.SwitchView(VIEW_GRAPH);
+		const wxString	strOld	= ToWx(dir / "old.arn");
+		const wxString	strGap	= ToWx(dir / "gap.arn");
+		// 画面の切り替え===========================================================================
+		s_ui.Clear();
+		s_ui.modal = [&](wxDialog& dlg)
+		{
+			auto&			line		= dynamic_cast<CAutoLineDlg&>(dlg);
+			wxChoice*		pCond		= Find<wxChoice>(dlg, CAutoLineDlg::ID_COND);
+			wxWindow*		pThreshold	= dlg.FindWindow(CAutoLineDlg::ID_THRESHOLD);
+			wxTextCtrl*		pParam		= Find<wxTextCtrl>(dlg, CAutoLineDlg::ID_PARAM);
+			wxTextCtrl*		pLength		= Find<wxTextCtrl>(dlg, CAutoLineDlg::ID_LENGTH);
+			Find<wxChoice>(dlg, CAutoLineDlg::ID_ITEM)->SetSelection(0);
+			Check(dlg, CAutoLineDlg::ID_MISSING, false);
+			Check(dlg, CAutoLineDlg::ID_DEL_AFTER, false);
+			pCond->SetSelection(2);
+			Find<wxTextCtrl>(dlg, CAutoLineDlg::ID_THRESHOLD)->ChangeValue("12");
+			pParam->ChangeValue("3");
+			HS_CHECK(pCond->GetString(1) == J("先頭") && pThreshold->IsEnabled() && pParam->IsShown() && !pLength->IsShown());
+			s_ui.strFile = strOld;
+			Click(dlg, CAutoLineDlg::ID_SAVE);
+			Shot(dlg, "autoline_value_off");
+			// オンにすると、選択肢と行が替わる。選択の番号は保つ
+			Check(dlg, CAutoLineDlg::ID_MISSING, true);
+			HS_CHECK(pCond->GetSelection() == 2 && pCond->GetString(2) == J("欠測の前（データの終わり）"));
+			HS_CHECK(!pThreshold->IsEnabled() && !pParam->IsShown() && pLength->IsShown() && pLength->GetValue() == "1");
+			HS_CHECK(pCond->GetSize().x >= pCond->GetBestSize().x);
+			pLength->ChangeValue("2");
+			Check(dlg, CAutoLineDlg::ID_MISSING, false);
+			HS_CHECK(pParam->GetValue() == "3" && pParam->IsShown() && !pLength->IsShown() && pThreshold->IsEnabled());
+			Check(dlg, CAutoLineDlg::ID_MISSING, true);
+			HS_CHECK(pLength->GetValue() == "2");
+			// 現在位置以降の削除
+			Check(dlg, CAutoLineDlg::ID_DEL_AFTER, true);
+			HS_CHECK(!pThreshold->IsEnabled() && !pLength->IsEnabled() && !dlg.FindWindow(CAutoLineDlg::ID_MISSING)->IsEnabled());
+			Check(dlg, CAutoLineDlg::ID_DEL_AFTER, false);
+			HS_CHECK(!pThreshold->IsEnabled() && pLength->IsEnabled() && dlg.FindWindow(CAutoLineDlg::ID_MISSING)->IsEnabled());
+			s_ui.strFile = strGap;
+			Click(dlg, CAutoLineDlg::ID_SAVE);
+			// 欠測のキーのないファイルを読むとオフになる
+			s_ui.strFile = strOld;
+			Click(dlg, CAutoLineDlg::ID_LOAD);
+			HS_CHECK(!line.GetCond().bMissing && line.GetCond().nMissing == 1 && pParam->IsShown() && pThreshold->IsEnabled()
+				&& pCond->GetString(0) == J("前後"));
+			s_ui.strFile = strGap;
+			Click(dlg, CAutoLineDlg::ID_LOAD);
+			HS_CHECK(line.GetCond().bMissing && line.GetCond().nMissing == 2 && line.GetCond().dBand == 3.0
+				&& pLength->IsShown() && !pThreshold->IsEnabled() && pCond->GetString(0) == J("欠測の前後"));
+			pCond->SetSelection(0);
+			Check(dlg, CAutoLineDlg::ID_FROM_CURSOR, false);
+			Check(dlg, CAutoLineDlg::ID_ADD, false);
+			Find<wxTextCtrl>(dlg, CAutoLineDlg::ID_NUM)->ChangeValue("0");
+			Shot(dlg, "autoline_missing");
+			return wxID_OK;
+		};
+		Menu(frame, ID_AUTOLINE_VALUE);
+		// 長さ 2 では、1点の欠測は無視する
+		HS_CHECK(s_ui.nModal == 1 && Positions(doc) == "0,99,200,449");
+		// 次に開くと、前の指定のまま
+		s_ui.modal = [&](wxDialog& dlg)
+		{
+			HS_CHECK(dynamic_cast<CAutoLineDlg&>(dlg).GetCond().bMissing && dlg.FindWindow(CAutoLineDlg::ID_LENGTH)->IsShown());
+			return wxID_CANCEL;
+		};
+		Menu(frame, ID_AUTOLINE_VALUE);
+		// Alt+A の画面には、欠測の欄はない
+		s_ui.modal = [&](wxDialog& dlg)
+		{
+			HS_CHECK(!dlg.FindWindow(CAutoLineDlg::ID_MISSING) && !dlg.FindWindow(CAutoLineDlg::ID_LENGTH));
+			return wxID_CANCEL;
+		};
+		Menu(frame, ID_AUTOLINE);
+		s_ui.Clear();
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	// [関数]	TestAutoLine
 	// [機能]	読み取り線の自動追加を、旧版の結果と照合する。条件ファイル、履歴、INI への保存も確かめる
 	// [引数]	frame	: メインフレーム
@@ -1832,6 +1930,132 @@ namespace
 		Menu(frame, ID_ADVANCED_EDIT);
 	}
 
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	TestExtInfo
+	// [機能]	チャンネル情報の表の「拡張情報」のメニューと、画面の追加、変更、削除、入力の誤りを確かめる
+	// [引数]	frame	: 対象のメインウィンドウ
+	// [戻値]	なし
+	// [備考]	なし
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	void TestExtInfo(CMainFrame& frame)
+	{
+		CMuFTDRDoc&	doc	= frame.GetDoc();
+		doc.Clear();
+		frame.SwitchView(VIEW_INFO);
+		frame.GetInfo().SelectPage(INFO_CHANNEL);
+		HS_CHECK(!Enabled(frame, ID_CHANNEL_EXT));		// データがない
+		HS_CHECK(frame.OpenFile(MakeTmd(3, 100)));
+		frame.SwitchView(VIEW_INFO);
+		frame.GetInfo().SelectPage(INFO_FILE);
+		HS_CHECK(!Enabled(frame, ID_CHANNEL_EXT));		// チャンネル情報の表だけ
+		s_ui.popupIds.clear();
+		wxContextMenuEvent	menu(wxEVT_CONTEXT_MENU);
+		frame.GetInfo().GetEventHandler()->ProcessEvent(menu);
+		HS_CHECK(!s_ui.InPopup(ID_CHANNEL_EXT));
+		frame.GetInfo().SelectPage(INFO_CHANNEL);
+		frame.GetInfo().GetEventHandler()->ProcessEvent(menu);
+		HS_CHECK(s_ui.InPopup(ID_CHANNEL_EXT));
+		wxGrid&	table	= frame.GetInfo().GetGrid(INFO_CHANNEL).GetGrid();
+		table.ClearSelection();
+		table.SelectBlock(0, 0, 0, 2);		// 見出しの行だけ
+		HS_CHECK(!Enabled(frame, ID_CHANNEL_EXT));
+		table.SelectBlock(0, 1, table.GetNumberRows() - 1, 1);		// 列の全体は、最初のチャンネル
+		HS_CHECK(Enabled(frame, ID_CHANNEL_EXT));
+		table.ClearSelection();
+		table.SetGridCursor(2, 1);
+		HS_CHECK(Enabled(frame, ID_CHANNEL_EXT));
+
+		// 追加と、入力の誤り=======================================================================
+		CHsExtInfo		source;
+		const uint8_t	abUnknown[]	= { 11, 0, 0, 0, 9, 1, 2, 0, 'u', 1, 2 };
+		HS_CHECK(source.Decode(abUnknown, sizeof(abUnknown)) && source.SetReal("lat", 35.5));
+		doc.SetChannelExt(1, source);
+		doc.SetModified(false);
+		const auto	Run	= [&](const std::function<int(wxDialog&)>& modal)
+		{
+			s_ui.Clear();
+			s_ui.modal = modal;
+			Menu(frame, ID_CHANNEL_EXT);
+			HS_CHECK(s_ui.nModal == 1);
+		};
+		// 変えずに OK なら、変更なし
+		Run([&](wxDialog& dlg)
+		{
+			Click(dlg, wxID_OK);
+			return wxID_OK;
+		});
+		HS_CHECK(!doc.IsModified() && doc.GetData().GetChannel(1).GetExt() == source);
+		Run([&](wxDialog& dlg)
+		{
+			wxGrid&	grid	= *Find<wxGrid>(dlg, CExtInfoDlg::ID_GRID);
+			HS_CHECK(grid.GetNumberRows() == 2 && grid.GetCellValue(0, CExtInfoDlg::COL_TYPE) == J("(不明)")
+				&& grid.IsReadOnly(0, CExtInfoDlg::COL_VALUE) && grid.GetCellValue(1, CExtInfoDlg::COL_VALUE) == "35.5");
+			Shot(dlg, "extinfo");
+			Click(dlg, CExtInfoDlg::ID_ADD);
+			Click(dlg, CExtInfoDlg::ID_ADD);
+			Click(dlg, CExtInfoDlg::ID_ADD);
+			HS_CHECK(grid.GetNumberRows() == 5);
+			const auto	Set	= [&](int nRow, const char* pszName, const char* pszType, const char* pszValue)
+			{
+				grid.SetCellValue(nRow, CExtInfoDlg::COL_NAME, J(pszName));
+				grid.SetCellValue(nRow, CExtInfoDlg::COL_TYPE, J(pszType));
+				grid.SetCellValue(nRow, CExtInfoDlg::COL_VALUE, J(pszValue));
+			};
+			// 誤りがあれば知らせて、閉じない
+			for (const auto& [pszName, pszType, pszValue] : { std::make_tuple("a b", "実数", "1"),
+				std::make_tuple("LAT", "実数", "1"), std::make_tuple("n", "実数", "x"), std::make_tuple("n", "整数", "1.5"),
+				std::make_tuple("", "文字列", "v") })
+			{
+				Set(2, pszName, pszType, pszValue);
+				const size_t	nBefore	= s_ui.astrMessage.size();
+				Click(dlg, wxID_OK);
+				HS_CHECK(s_ui.astrMessage.size() == nBefore + 1 && grid.GetGridCursorRow() == 2);
+			}
+			Set(2, "count", "整数", "-7");
+			Set(3, "site", "文字列", "観測点, A");
+			Set(4, "", "実数", "");		// 空の行は、ないものとする
+			const size_t	nBefore	= s_ui.astrMessage.size();
+			Click(dlg, wxID_OK);
+			HS_CHECK(s_ui.astrMessage.size() == nBefore);
+			return wxID_OK;
+		});
+		const CHsExtInfo	ext	= doc.GetData().GetChannel(1).GetExt();
+		double		d	= 0.0;
+		int64_t		n	= 0;
+		CHsString	str;
+		HS_CHECK(doc.IsModified() && ext.GetCount() == 4 && ext.GetType(0) == 9 && ext.GetReal("lat", d) && d == 35.5);
+		HS_CHECK(ext.GetInt("count", n) && n == -7 && ext.GetText("site", str) && str == "観測点, A");
+		HS_CHECK(doc.GetData().GetChannel(0).GetExt().IsEmpty());
+
+		// 削除と取消。複数を選んでいるときは、最初のチャンネル=====================================
+		doc.SetModified(false);
+		table.SetGridCursor(3, 1);
+		table.SelectBlock(2, 0, 3, 2);
+		Run([&](wxDialog& dlg)
+		{
+			wxGrid&	grid	= *Find<wxGrid>(dlg, CExtInfoDlg::ID_GRID);
+			HS_CHECK(grid.GetNumberRows() == 4);
+			grid.SetGridCursor(0, 0);
+			Click(dlg, CExtInfoDlg::ID_DELETE);
+			HS_CHECK(grid.GetNumberRows() == 3);
+			return wxID_CANCEL;
+		});
+		HS_CHECK(!doc.IsModified() && doc.GetData().GetChannel(1).GetExt() == ext);
+		Run([&](wxDialog& dlg)
+		{
+			wxGrid&	grid	= *Find<wxGrid>(dlg, CExtInfoDlg::ID_GRID);
+			grid.SelectBlock(0, 0, 1, 2);
+			Click(dlg, CExtInfoDlg::ID_DELETE);
+			Click(dlg, wxID_OK);
+			return wxID_OK;
+		});
+		const CHsExtInfo&	now	= doc.GetData().GetChannel(1).GetExt();
+		HS_CHECK(doc.IsModified() && now.GetCount() == 2 && now.GetName(0) == "count" && now.GetName(1) == "site");
+		table.ClearSelection();
+		doc.Clear();
+		s_ui.Clear();
+	}
+
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	// [関数]	MakeSparseTmd
 	// [機能]	途中の5塊が欠測の、欠測の塊を省いたデータ(U16、3チャンネル、10Hz)を新しいフォルダーに作る
@@ -2076,7 +2300,9 @@ namespace
 			std::printf("-- edit\n");		TestEdit(*pFrame);
 			std::printf("-- shift\n");		TestShiftChannels(*pFrame);
 			std::printf("-- sparse\n");		TestSparse(*pFrame);
+			std::printf("-- extinfo\n");	TestExtInfo(*pFrame);
 			std::printf("-- autoline\n");	TestAutoLine(*pFrame);
+			std::printf("-- autoline missing\n");	TestAutoLineMissing(*pFrame);
 #ifdef _WIN32
 			std::printf("-- accel\n");		TestAccel(*pFrame);
 #endif

@@ -3,16 +3,21 @@
 //	ファイル名	:	HsReadMF_TXT.cpp
 //	目的		:	区切りテキストの取込み。旧版の汎用テキストの取込みと同じ結果にする。
 //					区切り、見出しの行、日時の形式、チャンネルの定義は「識別名.cfg」の区分ごとに決まり、
-//					識別の文字列とタグ名の条件が合う区分で読む
+//					識別の文字列とタグ名の条件が合う区分で読む。データは Shift_JIS か UTF-8
 //	作成		:	2026/12/23	渡辺　裕朗
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <limits>
 
 #include "import/HsImportCfg.h"
 #include "import/HsImportCommon.h"
 #include "import/HsImportOld.h"
+#include "import/HsTextCfg.h"
 #include "lib/base/HsStringArray.h"
 
 namespace
@@ -42,6 +47,14 @@ namespace
 		int32_t						nDataLine		= 0;		// データの先頭の行
 		int32_t						nCommentLine	= 0;		// コメントの行。0以下ならなし
 		bool						bDirectInt		= false;	// true:整数の型は文字列を整数として直接書く
+		bool						bEmptyMissing	= false;	// true:空の欄と、列が足りない行の残りの列は欠測
+		bool						bIsoTime		= false;	// true:日時は ISO 8601 の形(T、時差、日付だけ)も読む
+		bool						bStartTime		= false;	// true:固定の周波数で、先頭の行の日時を開始時刻にする
+		bool						bNoTime			= false;	// true:日時の列がない
+		bool						bJoinTime		= false;	// true:2列目は日時の一部で、列にしない
+		CHsString					strNoTag;					// 見出しがないときの、列ごとの条件(D、N、S)
+		bool						bTagHash		= false;	// true:見出しの項目の値が一致するときだけ使う
+		uint32_t					dwTagHash		= 0;		// 見出しの項目の値(HsTextTagHash)
 	};
 
 	//-----------------------------------------------------------------------------------------------------------------
@@ -63,6 +76,7 @@ namespace
 	{
 		CHsArray<HSS_TMD_DATAINFO>	aCh;			// チャンネル情報
 		CHsIntArray					anRef;			// 列ごとのチャンネル。-1 は読まない
+		CHsByteArray				abMissed;		// チャンネルごとの、欠測の値を書いたら 1
 		int							nColumns	= 0;	// 列数
 	};
 
@@ -89,7 +103,19 @@ namespace
 		const auto	Is		= [&strLine](const char* pszKey) { return strLine.Find(pszKey) == 0; };
 		const auto	Value	= [&strLine]() { return HsImportTrim(HsImportGetField(strLine, '=', 1)); };
 		const auto	Int		= [&Value]() { return HsImportInt(Value()); };
-		const auto	Delim	= [&Value]() { const CHsString str = Value(); return str == "\\t" ? CHsString("\t") : str; };
+		const auto	Delim	= [&Value]()
+		{
+			const CHsString	str	= Value();
+			// 空白と ';' は、行の前後の除去とコメントになるので、名前で書く
+			return str == "\\t" ? CHsString("\t") : str == "\\space" ? CHsString(" ")
+				: str == "\\semicolon" ? CHsString(";") : str;
+		};
+		// 後から加えたキー。チャンネルの名称と取り違えないように、'=' まで調べる
+		const auto	IsAdded	= [&Is, &strLine](const char* pszKey)
+		{
+			return Is(pszKey)
+				&& HsImportTrim(HsImportGetField(strLine, '=', 0)) == CHsString(pszKey) && strLine.Find('=') > 0;
+		};
 		if (Is("Device"))				{ section.strDevice		= Value();								}
 		else if (Is("Delimita"))		{ section.strDelim		= Delim();								}
 		else if (Is("TimeType"))		{ section.nTimeType		= Int();								}
@@ -108,6 +134,17 @@ namespace
 		else if (Is("Include="))		{ HsImportAddList(strLine, section.astrInclude);				}
 		else if (Is("Exclude="))		{ HsImportAddList(strLine, section.astrExclude);				}
 		else if (Is("DirectInt"))		{ section.bDirectInt	= Int() > 0;							}
+		else if (Is("EmptyMissing"))	{ section.bEmptyMissing	= Int() > 0;							}
+		else if (IsAdded("IsoTime"))	{ section.bIsoTime		= Int() > 0;							}
+		else if (IsAdded("StartTime"))	{ section.bStartTime	= Int() > 0;							}
+		else if (IsAdded("NoTime"))		{ section.bNoTime		= Int() > 0;							}
+		else if (IsAdded("JoinTime"))	{ section.bJoinTime		= Int() > 0;							}
+		else if (IsAdded("NoTag"))		{ section.strNoTag		= Value();								}
+		else if (IsAdded("TagHash"))
+		{
+			section.bTagHash	= true;
+			section.dwTagHash	= static_cast<uint32_t>(std::strtoul(Value(), nullptr, 16));
+		}
 		else							{ return false;													}
 		return true;
 	}
@@ -128,7 +165,7 @@ namespace
 		CHsString	strName	= pszId;
 		strName += ".cfg";
 		CHsByteArray			abCfg;
-		const EHsImportResult	eCfg	= HsImportLoadCfg(pszDataPath, pszCfgDir, strName.GetData(), abCfg);
+		const EHsImportResult	eCfg	= HsImportLoadCfg(pszDataPath, pszCfgDir, strName.GetData(), abCfg, true);
 		if (eCfg != EHsImportResult::Ok)
 		{
 			return eCfg;
@@ -250,6 +287,27 @@ namespace
 	}
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	ParseDateTime
+	// [機能]	区分の指定に合わせて、日時の文字列を秒にする
+	// [引数]	psz		: 日時の文字列
+	//			section	: 区分。日付の区切りが空でないこと
+	// [戻値]	GetDateTime と同じ
+	// [備考]	IsoTime の指定があれば、'T'、時差、日付だけの形も読む
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	int32_t ParseDateTime(const char* psz, const Section& section)
+	{
+		if (!section.bIsoTime)
+		{
+			return GetDateTime(psz, section.strDayDelim);
+		}
+		CHsString	str		= psz;
+		int32_t		nShift	= 0;
+		HsTextNormalizeIso(str, nShift);
+		const int32_t	nTime	= GetDateTime(str, section.strDayDelim);
+		return nTime > 0 ? static_cast<int32_t>(static_cast<uint32_t>(nTime) + static_cast<uint32_t>(nShift)) : nTime;
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	// [関数]	Sub
 	// [機能]	32bitで桁あふれを巻き戻す引き算
 	// [引数]	a	: 引かれる値
@@ -342,6 +400,23 @@ namespace
 		CHsStringArray& astrTag)
 	{
 		CHsString	strLine;
+		// 見出しがなければ、列の番号を見出しにする
+		if (!section.strNoTag.IsEmpty())
+		{
+			if (!SkipTo(reader, pszUtf8Path, section.nDataLine) || !reader.ReadRawLine(strLine)
+				|| !HsTextMatchPattern(strLine, section.strDelim, section.strNoTag))
+			{
+				return reader.GetReject();
+			}
+			astrTag.RemoveAll();
+			for (int j = 0; j < section.strNoTag.GetLength(); ++j)
+			{
+				char	sz[16];
+				std::snprintf(sz, sizeof(sz), "CH%d", j + 1);
+				astrTag.Add(sz);
+			}
+			return EHsImportResult::Ok;
+		}
 		if (!ReadLineAt(reader, pszUtf8Path, section.nTagLine, strLine))
 		{
 			return reader.GetReject();
@@ -421,10 +496,16 @@ namespace
 			{
 				continue;
 			}
+			// 後から加えた条件のある区分は、行がなければ次の区分を調べる
+			const bool	bAdded	= section.bTagHash || !section.strNoTag.IsEmpty();
 			if (section.nCheckLine > 0 && !section.strCheck.IsEmpty())
 			{
 				if (!ReadLineAt(reader, pszUtf8Path, section.nCheckLine, strLine))
 				{
+					if (bAdded && !reader.HasError())
+					{
+						continue;
+					}
 					return reader.GetReject();
 				}
 				if (strLine.Find(section.strCheck.GetData()) < 0)
@@ -434,9 +515,17 @@ namespace
 			}
 			// タグ名の行を区切りで分ける-----------------------------------------------------------
 			const EHsImportResult	eTags	= ReadTagNames(reader, pszUtf8Path, section, astrTag);
+			if (bAdded && (eTags == EHsImportResult::Unsupported || eTags == EHsImportResult::Corrupt))
+			{
+				continue;
+			}
 			if (eTags != EHsImportResult::Ok)
 			{
 				return eTags;
+			}
+			if (section.bTagHash && HsTextTagHash(astrTag) != section.dwTagHash)
+			{
+				continue;
 			}
 			// 含むべき文字列と、除外する文字列の確認-----------------------------------------------
 			if (!ContainsAny(astrTag, section.astrInclude))
@@ -518,7 +607,7 @@ namespace
 		{
 		case 0:
 		case 3:
-			return GetDateTime(str, section.strDayDelim);
+			return ParseDateTime(str, section);
 		case 1:
 			return HsImportInt(str);
 		case 2:
@@ -647,6 +736,34 @@ namespace
 	}
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	ReadStartTime
+	// [機能]	日時の読める最初のデータの行の日時を、開始時刻にする
+	// [引数]	reader	: データの先頭まで読んだファイル
+	//			section	: 区分
+	//			timing	: nStartTime の設定先
+	// [戻値]	Ok、日付の区切りの指定がなければ Corrupt、100行までに日時がなければ GetReject の結果
+	// [備考]	旧版にない設定(StartTime)。周波数が固定のときに使う
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	EHsImportResult ReadStartTime(CHsImportLineReader& reader, const Section& section, Timing& timing)
+	{
+		if ((section.nTimeType == 0 || section.nTimeType == 3) && section.strDayDelim.IsEmpty())
+		{
+			return EHsImportResult::Corrupt;
+		}
+		CHsString	strLine;
+		for (int i = 0; i < 100 && reader.ReadRawLine(strLine) && !strLine.IsEmpty(); ++i)
+		{
+			const int32_t	nTime	= ReadSampleTime(strLine, section);
+			if (nTime > 0)
+			{
+				timing.nStartTime = nTime;
+				return EHsImportResult::Ok;
+			}
+		}
+		return reader.GetReject();
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	// [関数]	ReadTiming
 	// [機能]	開始時刻とサンプリング周期を求める
 	// [引数]	reader		: 読込みに使う
@@ -659,7 +776,7 @@ namespace
 	EHsImportResult ReadTiming(CHsImportLineReader& reader, const char* pszUtf8Path, const Section& section,
 		Timing& timing)
 	{
-		if (section.nEqualInt < 1 && section.nDefTimeType < 0)
+		if ((section.nEqualInt < 1 || section.bNoTime) && section.nDefTimeType < 0)
 		{
 			return EHsImportResult::Unsupported;
 		}
@@ -672,6 +789,14 @@ namespace
 			return EstimateInterval(reader, section, timing);
 		}
 		SetFixedInterval(section, timing);
+		if (section.bNoTime)
+		{
+			return EHsImportResult::Ok;
+		}
+		if (section.bStartTime)
+		{
+			return ReadStartTime(reader, section, timing);
+		}
 		return section.bStartDay ? ReadStartDay(reader, section, timing) : EHsImportResult::Ok;
 	}
 
@@ -745,7 +870,7 @@ namespace
 		for (int i = 0; i < channels.nColumns; ++i)
 		{
 			const CHsString&	strOrg	= astrTag[i];
-			if (strOrg.IsEmpty())
+			if (strOrg.IsEmpty() || (section.bJoinTime && i == 1))
 			{
 				channels.anRef.Add(-1);
 				continue;
@@ -846,10 +971,10 @@ namespace
 				const bool	bOk		= !str.IsEmpty();
 				str += " ";
 				str += HsImportGetField(strAll, pszDelim, section.nColTime - 1);
-				now.tDat = GetDateTime(str, section.strDayDelim);
+				now.tDat = ParseDateTime(str, section);
 				return bOk;
 			}
-			now.tDat = GetDateTime(items.Item(), section.strDayDelim);
+			now.tDat = ParseDateTime(items.Item(), section);
 			return !(now.tDat < 1);
 		}
 		if (section.nTimeType == 1)
@@ -925,7 +1050,7 @@ namespace
 			{
 				return false;		// 旧版は停止しない
 			}
-			const int32_t	t	= GetDateTime(psz, section.strDayDelim);
+			const int32_t	t	= ParseDateTime(psz, section);
 			step.SetRaw(nCh, 0, &t, sizeof(t));
 		}
 		else
@@ -936,26 +1061,106 @@ namespace
 	}
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	PutMissing
+	// [機能]	欠測の値を型に合わせて作業領域に書く
+	// [引数]	nCh		: チャンネルの番号
+	//			step	: 作業領域
+	// [戻値]	false:欠測の値がない型(時刻と接点)。何も書かない
+	// [備考]	実数は NaN、整数は型の端の値(換算をせずに書く)
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	bool PutMissing(int nCh, CHsImportStepData& step)
+	{
+		const auto	Put	= [nCh, &step](auto value) { step.SetRaw(nCh, 0, &value, sizeof(value)); };
+		switch (step.GetDataType(nCh))
+		{
+		case HS_TMD_TYPE_R32:	Put(std::numeric_limits<float>::quiet_NaN());		return true;
+		case HS_TMD_TYPE_R64:	Put(std::numeric_limits<double>::quiet_NaN());		return true;
+		case HS_TMD_TYPE_U16:	Put(std::numeric_limits<uint16_t>::max());			return true;
+		case HS_TMD_TYPE_S16:	Put(std::numeric_limits<int16_t>::min());			return true;
+		case HS_TMD_TYPE_U32:	Put(std::numeric_limits<uint32_t>::max());			return true;
+		case HS_TMD_TYPE_S32:	Put(std::numeric_limits<int32_t>::min());			return true;
+		}
+		return false;
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	ExcludeMissing
+	// [機能]	整数の型の欠測の値が、有効範囲の外になるように限界を変える
+	// [引数]	info	: 欠測の値を書いたチャンネルの情報
+	// [戻値]	なし
+	// [備考]	有効範囲は換算した後の値で、限界の値は含まない。換算の傾きが負なら反対側の限界を変える。
+	//			32bit は、float の限界で区別できる幅を欠測にする。cfg の限界のほうが狭ければ変えない。
+	//			実数の型(NaN)と、傾きが 0 や非数のチャンネルは変えない
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	void ExcludeMissing(HSS_TMD_DATAINFO& info)
+	{
+		double	dRaw	= 0.0;		// 欠測になる記録値の、実データの側の端
+		switch (info.cDataType)
+		{
+		case HS_TMD_TYPE_U16:	dRaw = 65535.0;				break;
+		case HS_TMD_TYPE_S16:	dRaw = -32768.0;			break;
+		case HS_TMD_TYPE_U32:	dRaw = 4294967040.0;		break;
+		case HS_TMD_TYPE_S32:	dRaw = -2147483520.0;		break;
+		default:				return;
+		}
+		const CHsScaleData	scale(info, false);
+		const double		dSlope	= scale.GetScaleA();
+		const double		dLimit	= scale.Convert(dRaw);
+		if (dSlope == 0.0 || !std::isfinite(dLimit))
+		{
+			return;
+		}
+		// float に丸めた限界が、欠測の値の内側(実データの側)か同じになるようにする
+		float	fLimit	= HsImportFloat(dLimit);
+		if ((dRaw > 0.0) == (dSlope > 0.0))
+		{
+			if (fLimit > dLimit)
+			{
+				fLimit = std::nextafter(fLimit, -std::numeric_limits<float>::infinity());
+			}
+			info.fMaxLimit = std::min(info.fMaxLimit, fLimit);
+		}
+		else
+		{
+			if (fLimit < dLimit)
+			{
+				fLimit = std::nextafter(fLimit, std::numeric_limits<float>::infinity());
+			}
+			info.fMinLimit = std::max(info.fMinLimit, fLimit);
+		}
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	// [関数]	PutRow
 	// [機能]	2列目以降の値を作業領域に書く
 	// [引数]	items		: 先頭の項目を読んだ行
 	//			section		: 区分
-	//			channels	: チャンネル
+	//			channels	: チャンネル。欠測の値を書いたチャンネルを記録する
 	//			step		: 作業領域
 	// [戻値]	false:PutItem の失敗
 	// [備考]	なし
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-	bool PutRow(CHsImportItems& items, const Section& section, const Channels& channels, CHsImportStepData& step)
+	bool PutRow(CHsImportItems& items, const Section& section, Channels& channels, CHsImportStepData& step)
 	{
-		for (int i = 1; i < channels.nColumns; ++i)
+		// 日時の列がなければ、読んである先頭の項目もデータ
+		for (int i = section.bNoTime ? 0 : 1; i < channels.nColumns; ++i)
 		{
-			items.Read(section.strDelim.GetData());		// 項目が足りない行は、直前の項目を使う(旧版と同じ)
+			// 項目が足りない行は、直前の項目を使う(旧版と同じ。EmptyMissing なら欠測)
+			const int64_t	nLen	= i == 0 ? 0 : items.Read(section.strDelim.GetData());
 			const int	nCh	= channels.anRef[i];
 			if (nCh < 0)
 			{
 				continue;
 			}
 			items.SkipQuote();
+			// 引用符と空白しかない欄は、空とする
+			const char*	psz		= items.Item();
+			const bool	bEmpty	= section.bEmptyMissing && (nLen < 0 || psz[std::strspn(psz, " \t\"")] == '\0');
+			if (bEmpty && PutMissing(nCh, step))
+			{
+				channels.abMissed[nCh] = 1;
+				continue;
+			}
 			if (!PutItem(items.Item(), section, channels.aCh[nCh], nCh, step))
 			{
 				return false;
@@ -1039,7 +1244,7 @@ namespace
 	// [戻値]	Ok、Canceled、NoMemory、Corrupt、追加の失敗。読込みの誤りは呼ぶ側で調べる
 	// [備考]	なし
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-	EHsImportResult ReadData(CHsImportLineReader& reader, const Section& section, const Channels& channels,
+	EHsImportResult ReadData(CHsImportLineReader& reader, const Section& section, Channels& channels,
 		const Timing& timing, CHsImportStepData& step, CHsTmdImage& image, CHsImportProgress& progress,
 		int64_t& nRest)
 	{
@@ -1075,11 +1280,11 @@ namespace
 				}
 				items.Read(section.strDelim.GetData());
 				items.SkipQuote();
-				if (section.nTimeType == 0 && section.strDayDelim.IsEmpty())
+				if (section.nTimeType == 0 && section.strDayDelim.IsEmpty() && !section.bNoTime)
 				{
 					return EHsImportResult::Corrupt;		// 旧版は停止しない
 				}
-				if (!ReadTime(items, section, now))
+				if (!section.bNoTime && !ReadTime(items, section, now))
 				{
 					continue;
 				}
@@ -1100,7 +1305,10 @@ namespace
 			}
 			else
 			{
-				PutTime(step, section.nTimeType, now);
+				if (!section.bNoTime)
+				{
+					PutTime(step, section.nTimeType, now);
+				}
 				pre = now;
 				if (!PutRow(items, section, channels, step))
 				{
@@ -1138,6 +1346,8 @@ EHsImportResult HsReadDelimText(const char* pszUtf8Path, CHsTmdImage& image, IHs
 	{
 		return EHsImportResult::OpenError;
 	}
+	// 文字コードは最初に1回だけ調べる。開き直しても変わらない
+	reader.SetUtf8(HsImportDetectUtf8(pszUtf8Path));
 
 	// cfg の読込みと区分の選択=====================================================================
 	CHsArray<Section>		aSection;
@@ -1174,7 +1384,8 @@ EHsImportResult HsReadDelimText(const char* pszUtf8Path, CHsTmdImage& image, IHs
 	// ヘッダーとチャンネル情報=====================================================================
 	HSS_TMD_HEADER	header	= MakeHeader(section, timing, strComment, pszId);
 	Channels		channels;
-	if (!MakeChannels(section, astrTag, channels) || !AddTimeChannel(section, channels))
+	if (!MakeChannels(section, astrTag, channels) || !AddTimeChannel(section, channels)
+		|| !channels.abMissed.SetSize(channels.aCh.GetSize()))
 	{
 		return EHsImportResult::NoMemory;
 	}
@@ -1196,6 +1407,15 @@ EHsImportResult HsReadDelimText(const char* pszUtf8Path, CHsTmdImage& image, IHs
 	if (eRead != EHsImportResult::Ok)
 	{
 		return eRead;
+	}
+	// 欠測の値を書いた整数のチャンネルは、有効範囲を変える=========================================
+	for (int64_t i = 0; i < channels.aCh.GetSize(); ++i)
+	{
+		if (channels.abMissed[i])
+		{
+			ExcludeMissing(channels.aCh[i]);
+			image.SetChannel(i, channels.aCh[i]);
+		}
 	}
 	// ステップ数の確定=============================================================================
 	const EHsImportResult	eFinish	= HsImportFinish(reader, step, header, image, progress);

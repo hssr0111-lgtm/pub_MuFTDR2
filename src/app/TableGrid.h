@@ -94,6 +94,8 @@ public:
 
 	//	選択しているセル(表の行番号)。なければ false
 	bool					GetSelection(int64_t& nRow0, int& nCol0, int64_t& nRow1, int& nCol1) const;
+	//	選択の最初の行(選択がなければ現在のセルの行)を、表の行番号で返す。どちらもなければ -1
+	int64_t					GetCurrentRow() const;
 	//	選択セル、または表全体をクリップボードへ。bFixed は行列名を含むか
 	bool					CopySelection();
 	bool					CopyAll(bool bFixed);

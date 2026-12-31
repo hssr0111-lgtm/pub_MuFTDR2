@@ -68,11 +68,44 @@ target_compile_definitions(hs_mf_txt_test PRIVATE
 )
 add_test(NAME hs_mf_txt_test COMMAND hs_mf_txt_test)
 
+# 読込設定の作成(推定、区分の作成、cfg への差し込み)。作った設定を MF_TXT で読んで確かめる
+add_executable(hs_text_cfg_test test_text_cfg.cpp HsTest.h)
+target_link_libraries(hs_text_cfg_test PRIVATE hs_import_read)
+target_compile_definitions(hs_text_cfg_test PRIVATE
+	HS_CFG_DIR="${CMAKE_BINARY_DIR}/cfg"
+	HS_DOC_SAMPLE_DIR="${PROJECT_SOURCE_DIR}/docs/sample"
+	HS_REPO_DIR="${PROJECT_SOURCE_DIR}"
+)
+add_test(NAME hs_text_cfg_test COMMAND hs_text_cfg_test)
+
+# チャンネルの拡張情報。プラグインの境界の形にする処理も確かめる
+add_executable(hs_extinfo_test test_extinfo.cpp ${PROJECT_SOURCE_DIR}/src/plugin/HsPluginCommon.cpp HsTest.h HsTestTmd.h)
+target_link_libraries(hs_extinfo_test PRIVATE hs_import_read)
+add_test(NAME hs_extinfo COMMAND hs_extinfo_test)
+set_tests_properties(hs_extinfo PROPERTIES TIMEOUT 300)
+
 # miniSEED の取込み。試験の中で作ったファイルを読むので、サンプルは要らない
 add_executable(hs_mseed_test test_mseed.cpp HsTest.h HsTestMseed.h)
 target_link_libraries(hs_mseed_test PRIVATE hs_import_read)
 add_test(NAME hs_mseed_test COMMAND hs_mseed_test)
 set_tests_properties(hs_mseed_test PROPERTIES TIMEOUT 300)
+
+# miniSEED の表による換算、基線の補正、読込時の計算
+add_executable(hs_mseed_calc_test test_mseed_calc.cpp HsTest.h HsTestMseed.h)
+target_link_libraries(hs_mseed_calc_test PRIVATE hs_import_read)
+add_test(NAME hs_mseed_calc COMMAND hs_mseed_calc_test)
+set_tests_properties(hs_mseed_calc PROPERTIES TIMEOUT 300)
+
+# 地震波の計算の部品。正解は、試験の中の式と、別に Python で計算した値
+add_executable(hs_seismic_test test_seismic.cpp HsTest.h)
+target_link_libraries(hs_seismic_test PRIVATE hs_import_read)
+add_test(NAME hs_seismic COMMAND hs_seismic_test)
+set_tests_properties(hs_seismic PROPERTIES TIMEOUT 300)
+
+# 観測点、チャンネル、イベントの表の読込み。試験の中で作った表を読む
+add_executable(hs_station_table_test test_station_table.cpp HsTest.h)
+target_link_libraries(hs_station_table_test PRIVATE hs_import_read)
+add_test(NAME hs_station_table COMMAND hs_station_table_test)
 
 # NetCDF の取込み。試験の中で作ったファイルを読むので、サンプルは要らない。作るために NetCDF をリンクする
 add_executable(hs_netcdf_test test_netcdf.cpp HsTest.h HsTestNetcdf.h)
@@ -158,12 +191,35 @@ add_executable(hs_doc_test test_doc.cpp HsTest.h HsTestTmd.h)
 target_link_libraries(hs_doc_test PRIVATE hs_doc)
 add_test(NAME hs_doc_test COMMAND hs_doc_test)
 
+# イベント一覧。震度の丸めは取込みの計算と比べる
+add_executable(hs_event_test test_event.cpp HsTest.h HsTestTmd.h)
+target_link_libraries(hs_event_test PRIVATE hs_doc hs_import_read)
+add_test(NAME hs_event_test COMMAND hs_event_test)
+set_tests_properties(hs_event_test PROPERTIES TIMEOUT 300)
+
+# スペクトル(core/HsSpectrum)。直接の DFT と照合する
+add_executable(hs_spectrum_test test_spectrum.cpp HsTest.h HsTestTmd.h)
+target_link_libraries(hs_spectrum_test PRIVATE hs_core)
+add_test(NAME hs_spectrum_test COMMAND hs_spectrum_test)
+set_tests_properties(hs_spectrum_test PROPERTIES TIMEOUT 300)
+
+# 震源からの距離の順の配置。計算と、文書の読込での自動の配置
+add_executable(hs_layout_test test_layout.cpp HsTest.h HsTestStation.h HsTestTmd.h)
+target_link_libraries(hs_layout_test PRIVATE hs_doc)
+add_test(NAME hs_layout COMMAND hs_layout_test)
+
 # グラフの描画の試験。画像の出力にも使う
 add_executable(hs_render test_render.cpp HsTest.h)
 target_link_libraries(hs_render PRIVATE hs_graph)
 add_test(NAME hs_render COMMAND ${HS_DISPLAY} $<TARGET_FILE:hs_render>)
 
 # 画面の試験の実行ファイル。アプリと同じリソースを使う。引数は名前とソース(とヘッダー)
+if(WIN32)
+	# ツールバーの画像を差し替えたときに、リソースを作り直す
+	set_source_files_properties(${CMAKE_SOURCE_DIR}/src/app/MuFTDR2.rc PROPERTIES
+		OBJECT_DEPENDS ${CMAKE_SOURCE_DIR}/src/app/res/Toolbar.bmp)
+endif()
+
 function(hs_add_gui_executable name)
 	add_executable(${name} ${ARGN})
 	target_link_libraries(${name} PRIVATE hs_gui hs_plugin_host)
@@ -240,6 +296,10 @@ hs_add_gui_test(hs_ui_m8 test_ui_m8.cpp HsTest.h HsTestGui.h HsTestTmd.h HsTestU
 
 # 設定画面の表のコピーと貼り付けの試験
 hs_add_gui_test(hs_ui_paste test_ui_paste.cpp HsTest.h HsTestTmd.h HsTestUi.h)
+
+# 読込設定の作成の画面と、読めなかったときの流れの試験
+hs_add_gui_test(hs_ui_textcfg test_ui_textcfg.cpp HsTest.h HsTestUi.h)
+target_compile_definitions(hs_ui_textcfg PRIVATE HS_DOC_SAMPLE_DIR="${PROJECT_SOURCE_DIR}/docs/sample")
 
 # ここから後は Win32 API で入力を送るので、Windows だけで動く
 if(NOT WIN32)

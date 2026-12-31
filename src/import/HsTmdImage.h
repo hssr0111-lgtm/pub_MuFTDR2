@@ -8,6 +8,7 @@
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 #include <cstdint>
 
+#include "lib/HsMeas/HsExtInfo.h"
 #include "lib/HsMeas/HsTmdFormat.h"
 #include "lib/base/HsArray.h"
 #include "lib/base/HsString.h"
@@ -44,6 +45,12 @@ public:
 	HSS_TMD_DATAINFO	GetChannel(int64_t nCh) const;	// 範囲外は全部0
 	bool				SetChannel(int64_t nCh, const HSS_TMD_DATAINFO& info);
 
+	// チャンネルの拡張情報を置き換える。範囲外と確保の失敗は false
+	bool				SetExt(int64_t nCh, const CHsExtInfo& ext);
+	//	チャンネルの順に拡張情報の領域を隙間なく並べる(HsImportImage::pExt の形)。どのチャンネルにもなければ空。
+	//	確保の失敗は false
+	bool				MakeExtBlock(CHsByteArray& abExt) const;
+
 	// 末尾に0で埋めた領域を足して先頭を返す。失敗は nullptr。返した位置は次の追加で無効になる
 	uint8_t*			AddData(int64_t nBytes);
 
@@ -65,4 +72,5 @@ public:
 private:
 	CHsByteArray		m_abImage;			// イメージ全体
 	int64_t				m_nChannels	= 0;	// Create で確保したチャンネル数
+	CHsArray<CHsByteArray>	m_aExt;			// チャンネルごとの拡張情報の領域。空はなし。SetExt をしなければ配列も空
 };

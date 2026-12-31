@@ -265,7 +265,7 @@ bool CProgressBox::OnProgress(int64_t nDone, int64_t nTotal)
 	const bool	bNew	= !m_pWnd;
 	if (bNew)
 	{
-		if (m_watch.Time() < DELAY_MS || nDone >= nTotal)
+		if (m_watch.Time() < (m_nDelay < 0 ? DELAY_MS : m_nDelay) || nDone >= nTotal)
 		{
 			return true;
 		}

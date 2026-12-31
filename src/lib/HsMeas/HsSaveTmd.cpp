@@ -635,14 +635,30 @@ namespace
 	//			writer		: 欄の書込み先の設定
 	//			file		: 出力先
 	// [戻値]	保存の結果
-	// [備考]	CRC はヘッダーとチャンネル全部なので、まとめて作ってから書く
+	// [備考]	CRC はヘッダーとチャンネル全部なので、まとめて作ってから書く。
+	//			拡張情報があれば、全チャンネルの後ろに同じ大きさ(一番大きい領域を16の倍数に切り上げた値)の欄を置く
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	EHsSaveResult WriteLead3(const CHsDataMF& data, const Selection& sel, const HSS_TMD_HEADER& header, int64_t nSteps,
 		const CHsString& strTime, FieldWriter& writer, CHsFile& file)
 	{
+		// 拡張情報の領域の大きさ。どのチャンネルにもなければ 0 で、チャンネルの欄は 768byte のまま
+		CHsByteArray	abRegion;
+		int64_t			nRegion	= 0;
+		for (int64_t i = 0; i < sel.anChannel.GetSize(); ++i)
+		{
+			const CHsExtInfo&	ext	= data.GetChannel(sel.anChannel[i]).GetExt();
+			if (!ext.IsEmpty())
+			{
+				if (!ext.Encode(abRegion))
+				{
+					return EHsSaveResult::NoMemory;
+				}
+				nRegion = std::max(nRegion, abRegion.GetSize());
+			}
+		}
+		const int64_t	nChannelSize	= static_cast<int64_t>(sizeof(HSS_TMD3_CHANNEL)) + (nRegion + 15) / 16 * 16;
 		CHsByteArray	abLead;
-		if (!abLead.SetSize(static_cast<int64_t>(sizeof(HSS_TMD3_HEADER))
-				+ sel.anChannel.GetSize() * static_cast<int64_t>(sizeof(HSS_TMD3_CHANNEL))))
+		if (!abLead.SetSize(static_cast<int64_t>(sizeof(HSS_TMD3_HEADER)) + sel.anChannel.GetSize() * nChannelSize))
 		{
 			return EHsSaveResult::NoMemory;
 		}
@@ -650,7 +666,7 @@ namespace
 		std::memcpy(head.szMagic, HS_TMD_MAGIC_MK3, sizeof(head.szMagic));
 		head.wVersion		= HS_TMD3_VERSION;
 		head.wHeaderSize	= sizeof(head);
-		head.wChannelSize	= sizeof(HSS_TMD3_CHANNEL);
+		head.wChannelSize	= static_cast<uint16_t>(nChannelSize);
 		head.nCompress		= header.nType;
 		head.dwChNum		= header.dwChNum;
 		head.qwSteps		= static_cast<uint64_t>(nSteps);
@@ -663,7 +679,16 @@ namespace
 		{
 			const int				nCh		= sel.anChannel[i];
 			const HSS_TMD3_CHANNEL	channel	= BuildChannel3(data.GetChannel(nCh), nCh, writer);
-			std::memcpy(abLead.GetData() + sizeof(head) + i * sizeof(channel), &channel, sizeof(channel));
+			uint8_t*				pTop	= abLead.GetData() + sizeof(head) + i * nChannelSize;
+			std::memcpy(pTop, &channel, sizeof(channel));
+			if (nRegion > 0)
+			{
+				if (!data.GetChannel(nCh).GetExt().Encode(abRegion))
+				{
+					return EHsSaveResult::NoMemory;
+				}
+				std::memcpy(pTop + sizeof(channel), abRegion.GetData(), static_cast<size_t>(abRegion.GetSize()));
+			}
 		}
 		head.dwCrc32 = HsCrc32(abLead.GetData(), abLead.GetSize());
 		std::memcpy(abLead.GetData(), &head, sizeof(head));

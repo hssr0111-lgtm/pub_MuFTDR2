@@ -558,6 +558,31 @@ namespace
 		// 未選択の1条件の保存----------------------------------------------------------------------
 		HS_CHECK(HsSaveAutoLineCond(str.c_str(), data, false, none));
 		HS_CHECK(HsLoadAutoLineCond(str.c_str(), data, false, cond) && cond.nItem == -1);
+		// 欠測の指定。オフのときのファイルは、キーを持たない---------------------------------------
+		HsAutoLineCond	gap;
+		gap.nItem		= 0;
+		gap.nMissing	= 7;
+		HS_CHECK(HsSaveAutoLineCond(str.c_str(), data, true, gap) && ReadAll(path).find("Missing") == std::string::npos);
+		// キーのないファイルは、前の値を保たずに、オフと 1
+		HsAutoLineCond	read1;
+		read1.bMissing	= true;
+		read1.nMissing	= 30;
+		HS_CHECK(HsLoadAutoLineCond(str.c_str(), data, true, read1) && !read1.bMissing && read1.nMissing == 1);
+		gap.bMissing	= true;
+		HS_CHECK(HsSaveAutoLineCond(str.c_str(), data, true, gap) && ReadAll(path).find("Missing") != std::string::npos);
+		read1 = HsAutoLineCond();
+		HS_CHECK(HsLoadAutoLineCond(str.c_str(), data, true, read1) && read1.bMissing && read1.nMissing == 7);
+		for (const char* psz : { "0", "-3" })
+		{
+			WriteAll(path, (std::string("[Item1]\r\nMissing=1\r\nMissing Num=") + psz + "\r\n").c_str());
+			read1.nMissing = 30;
+			HS_CHECK(HsLoadAutoLineCond(str.c_str(), data, true, read1) && read1.bMissing && read1.nMissing == 1);
+		}
+		// .arc は欠測の指定を書かず、読んでも変えない
+		HS_CHECK(HsSaveAutoLineCond(str.c_str(), data, false, gap) && ReadAll(path).find("Missing") == std::string::npos);
+		read1.bMissing	= true;
+		read1.nMissing	= 30;
+		HS_CHECK(HsLoadAutoLineCond(str.c_str(), data, false, read1) && read1.bMissing && read1.nMissing == 30);
 	}
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -618,6 +643,148 @@ namespace
 			HS_CHECK(HsAutoLineSearchMulti(noise, aCond, nFrom, true, lines) == EHsAutoLineResult::Ok);
 			HS_CHECK(HsTestCross(noise, aCond, nFrom, true, before, lines));
 		}
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	TestAutoLineMissing
+	// [機能]	欠測の前後の検索を、手で求めた結果と、素朴な手順の結果と比べる
+	// [引数]	dir	: 一時ファイルを作るフォルダー
+	// [戻値]	なし
+	// [備考]	値 0 を、有効範囲の下限より小さい欠測にする
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	void TestAutoLineMissing(const fs::path& dir)
+	{
+		const auto	Info	= [](const char* pszTag, float fDelay)
+		{
+			HSS_TMD_DATAINFO	info	= HsTestInfo(pszTag);
+			info.fMinLimit	= 0.5f;
+			info.fMaxLimit	= 100000.0f;
+			info.fDelay		= fDelay;
+			return info;
+		};
+		HsAutoLineCond	cond;
+		cond.nItem		= 0;
+		cond.bMissing	= true;
+		// 手で求めた結果。位置は 0 から-------------------------------------------------------------
+		struct SHand
+		{
+			const char*	pszData;	// '1' は有効、'0' は欠測
+			int			nMissing;
+			int			nFrom;
+			const char*	apszWant[3];	// 前後、後ろ、前
+		};
+		const SHand	aHand[]	= {
+			{ "1111",		1, 0, { "", "", "" } },						// 欠測なし
+			{ "0000",		1, 0, { "", "", "" } },						// 全部欠測
+			{ "11011",		1, 0, { "0,1,3,4", "0,3", "1,4" } },
+			{ "11011",		2, 0, { "", "", "" } },						// 短い欠測は無視する
+			{ "110011",		2, 0, { "0,1,4,5", "0,4", "1,5" } },
+			{ "01101100",	2, 0, { "1,5", "1", "5" } },				// 先頭は長さによらない。末尾は欠測
+			{ "1100110",	2, 0, { "0,1,4,5", "0,4", "1,5" } },		// 末尾の短い欠測の前も終わり
+			{ "11110",		2, 0, { "", "", "" } },
+			{ "1011001",	2, 0, { "0,3,6", "0,6", "3,6" } },			// 1点だけの区間
+			{ "11100111",	1, 1, { "2,5,7", "5", "2,7" } },			// 現在位置が有効なら、開始としない
+			{ "10111",		3, 1, { "2,4", "2", "4" } },				// 現在位置が欠測なら、長さによらない
+			{ "11111",		1, 2, { "", "", "" } },
+		};
+		for (const SHand& hand : aHand)
+		{
+			std::vector<uint16_t>	values;
+			for (const char* p = hand.pszData; *p; ++p)
+			{
+				values.push_back(static_cast<uint16_t>(*p == '1' ? 5 : 0));
+			}
+			CHsDataMF	data;
+			HS_CHECK(HsTestLoadU16(data, dir, { Info("A", 0.0f) }, values));
+			for (int nCond = 0; nCond < 3; ++nCond)
+			{
+				cond.nCond		= nCond;
+				cond.nMissing	= hand.nMissing;
+				CHsReadLine	lines;
+				HS_CHECK(HsAutoLineSearchValue(data, cond, hand.nFrom, true, lines) == EHsAutoLineResult::Ok);
+				if (Positions(lines) != hand.apszWant[nCond])
+				{
+					std::printf("  %s n=%d from=%d cond=%d: [%s]\n", hand.pszData, hand.nMissing, hand.nFrom, nCond,
+						Positions(lines).c_str());
+				}
+				HS_CHECK(Positions(lines) == hand.apszWant[nCond]);
+			}
+		}
+		// 有効と欠測の、長さ9までの全部の並び-------------------------------------------------------
+		int	nBad	= 0;
+		for (int nLen = 1; nLen <= 9; ++nLen)
+		{
+			for (int nBits = 0; nBits < (1 << nLen); ++nBits)
+			{
+				std::vector<uint16_t>	values;
+				for (int i = 0; i < nLen; ++i)
+				{
+					values.push_back(static_cast<uint16_t>((nBits >> i) & 1 ? 5 : 0));
+				}
+				CHsDataMF	data;
+				HS_CHECK(HsTestLoadU16(data, dir, { Info("A", 0.0f) }, values));
+				for (int k = 0; k < 9 * nLen; ++k)
+				{
+					cond.nCond		= k % 3;
+					cond.nMissing	= 1 + k / 3 % 3;
+					nBad += HsTestSameMissing(data, cond, k / 9, true) ? 0 : 1;
+				}
+			}
+		}
+		HS_CHECK(nBad == 0);
+		// 乱数のデータ。検索数、既存の線、遅れ-----------------------------------------------------
+		uint32_t	x		= 2463534242u;
+		const auto	Random	= [&x](uint32_t n)
+		{
+			x ^= x << 13;
+			x ^= x >> 17;
+			x ^= x << 5;
+			return static_cast<int>(x % n);
+		};
+		for (int r = 0; r < 400; ++r)
+		{
+			// 続く長さを乱数にして、長さ 1000 を超える区間も作る(読み出しのまとまりをまたぐ)
+			const int				nLen	= r % 40 == 0 ? 3000 : 1 + Random(80);
+			const uint32_t			nRun	= r % 40 == 0 ? 600u : 6u;
+			std::vector<uint16_t>	values;
+			for (bool bA = Random(2) == 0, bB = true; static_cast<int>(values.size()) < 2 * nLen; bA = !bA)
+			{
+				bB = !bB;
+				for (int k = 1 + Random(nRun); k > 0 && static_cast<int>(values.size()) < 2 * nLen; --k)
+				{
+					values.push_back(static_cast<uint16_t>(bA ? 5 : 0));
+					values.push_back(static_cast<uint16_t>(bB ? 5 : 0));
+				}
+			}
+			CHsDataMF	data;
+			HS_CHECK(HsTestLoadU16(data, dir, { Info("A", r % 3 == 0 ? 0.3f : 0.0f), Info("B", r % 3 == 1 ? -0.2f : 0.0f) },
+				values));
+			cond.nItem		= Random(2);
+			cond.nCond		= Random(3);
+			cond.nMissing	= 1 + Random(r % 40 == 0 ? 700 : 5);
+			cond.nSearchNum	= Random(3) == 0 ? 1 + Random(5) : 0;
+			cond.bAdd		= Random(2) == 0;
+			std::vector<int64_t>	anOld;
+			for (int i = Random(4); i > 0; --i)
+			{
+				anOld.push_back(Random(static_cast<uint32_t>(nLen)));
+			}
+			std::sort(anOld.begin(), anOld.end());
+			anOld.erase(std::unique(anOld.begin(), anOld.end()), anOld.end());		// 読み取り線は同じ位置を持たない
+			const int	nFrom	= Random(2) == 0 ? 0 : Random(static_cast<uint32_t>(nLen));
+			HS_CHECK(HsTestSameMissing(data, cond, nFrom, r % 2 == 0, anOld));
+		}
+		// 中止では線を変えない
+		CHsDataMF	data;
+		HS_CHECK(HsTestLoadU16(data, dir, { Info("A", 0.0f) }, { 5, 0, 5 }));
+		cond		= HsAutoLineCond();
+		cond.nItem	= 0;
+		cond.bMissing	= true;
+		CHsReadLine	lines;
+		lines.Add(1);
+		Cancel	cancel(0);
+		HS_CHECK(HsAutoLineSearchValue(data, cond, 0, true, lines, &cancel) == EHsAutoLineResult::Canceled);
+		HS_CHECK(Positions(lines) == "1");
 	}
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -1444,6 +1611,7 @@ int main()
 	TestShiftChannel(dir);
 	TestCondFiles(dir);
 	TestAutoLineContinue(dir);
+	TestAutoLineMissing(dir);
 	TestAutoLineSpeed(dir);
 	TestGolden(dir);
 	std::error_code	ec;

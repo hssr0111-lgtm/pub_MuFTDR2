@@ -6,6 +6,7 @@
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 #include "AutoLineDlgs.h"
 
+#include <algorithm>
 #include <climits>
 #include <cstdlib>
 
@@ -35,6 +36,7 @@ namespace
 
 	const char* const	CONDS[3]		= { "閾値をまたぐ点", "閾値を越える点", "閾値を下回る点" };
 	const char* const	VALUE_CONDS[3]	= { "前後", "先頭", "終点" };
+	const char* const	GAP_CONDS[3]	= { "欠測の前後", "欠測の後ろ（データの開始）", "欠測の前（データの終わり）" };
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	// [関数]	ItemNames
@@ -153,13 +155,15 @@ CAutoLineDlg::CAutoLineDlg(wxWindow* pParent, const CHsDataMF& data, const HsAut
 
 	// 条件の欄=====================================================================================
 	wxBoxSizer*	pBody	= new wxBoxSizer(wxVERTICAL);
+	m_pBody				= pBody;
+	const int	nLabel	= bValue ? 44 : 38;		// 見出しの幅。「欠測の長さ」が入る幅にそろえる
 	// 見出し、部品、右のボタンを1行にして加える
-	const auto	Add		= [this, pBody](const char* pszLabel, wxWindow* pControl, wxWindow* pButton = nullptr)
+	const auto	Add		= [this, pBody, nLabel](const char* pszLabel, wxWindow* pControl, wxWindow* pButton = nullptr)
 	{
 		wxBoxSizer*	pRow	= new wxBoxSizer(wxHORIZONTAL);
 		if (pszLabel)
 		{
-			pRow->Add(HsNewLabel(this, pszLabel, 38), 0, wxALIGN_CENTRE_VERTICAL | wxRIGHT, HsDlu(this, 5).x);
+			pRow->Add(HsNewLabel(this, pszLabel, nLabel), 0, wxALIGN_CENTRE_VERTICAL | wxRIGHT, HsDlu(this, 5).x);
 		}
 		pRow->Add(pControl, 0, wxALIGN_CENTRE_VERTICAL);
 		if (pButton)
@@ -167,6 +171,7 @@ CAutoLineDlg::CAutoLineDlg(wxWindow* pParent, const CHsDataMF& data, const HsAut
 			pRow->Add(pButton, 0, wxALIGN_CENTRE_VERTICAL | wxLEFT, HsDlu(this, 3).x);
 		}
 		pBody->Add(pRow, 0, wxBOTTOM, HsDlu(this, -1, 2).y);
+		return pRow;
 	};
 	// 条件データと条件-----------------------------------------------------------------------------
 	const wxArrayString	astrItem	= ItemNames(data);
@@ -175,19 +180,38 @@ CAutoLineDlg::CAutoLineDlg(wxWindow* pParent, const CHsDataMF& data, const HsAut
 	wxArrayString	astrCond;
 	for (int i = 0; i < 3; ++i)
 	{
-		astrCond.Add(U(bValue ? VALUE_CONDS[i] : CONDS[i]));
+		astrCond.Add(U(bValue ? GAP_CONDS[i] : CONDS[i]));
 	}
 	m_pCond			= new wxChoice(this, ID_COND, wxDefaultPosition, HsDlu(this, 74), astrCond);
+	if (bValue)
+	{
+		// 長い方の選択肢が入る幅にしてから、指定値の選択肢にする
+		m_pCond->SetMinSize(wxSize(std::max(HsDlu(this, 74).x, m_pCond->GetBestSize().x), -1));
+		for (int i = 0; i < 3; ++i)
+		{
+			m_pCond->SetString(static_cast<unsigned>(i), U(VALUE_CONDS[i]));
+		}
+	}
 	Add("条件", m_pCond);
 	// 閾値と継続条件。指定値では指定値と誤差-------------------------------------------------------
 	m_pThreshold	= NewNumber(this, ID_THRESHOLD, -1);
-	Add(bValue ? "指定値" : "閾値", m_pThreshold);
+	if (bValue)
+	{
+		m_pMissing = new wxCheckBox(this, ID_MISSING, U("欠測"));
+	}
+	Add(bValue ? "指定値" : "閾値", m_pThreshold, m_pMissing);
 	m_pParam		= NewNumber(this, ID_PARAM, bValue ? -1 : 0);
 	if (!bValue)
 	{
 		m_pParam->SetRange(1, INT_MAX);
 	}
-	Add(bValue ? "誤差" : "継続条件", m_pParam);
+	m_pParamRow		= Add(bValue ? "誤差" : "継続条件", m_pParam);
+	if (bValue)
+	{
+		m_pLength		= NewNumber(this, ID_LENGTH, 0);
+		m_pLength->SetRange(1, INT_MAX);
+		m_pLengthRow	= Add("欠測の長さ", m_pLength);
+	}
 	// 検索の指定とチェック-------------------------------------------------------------------------
 	m_pFromCursor	= NewCheck(this, ID_FROM_CURSOR, "現在位置から検索", 79);
 	Add(nullptr, m_pFromCursor);
@@ -218,6 +242,10 @@ CAutoLineDlg::CAutoLineDlg(wxWindow* pParent, const CHsDataMF& data, const HsAut
 		}
 	});
 	m_pDelAfter->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent&) { UpdateControls(); });
+	if (m_pMissing)
+	{
+		m_pMissing->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent&) { ShowMissing(); });
+	}
 	Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { OnSelect(); }, ID_SEL);
 	// 設定読込-------------------------------------------------------------------------------------
 	Bind(wxEVT_BUTTON, [this](wxCommandEvent&)
@@ -257,6 +285,12 @@ void CAutoLineDlg::ShowCond()
 	m_pNum->SetNumber(m_cond.nSearchNum);
 	m_pFromCursor->SetValue(m_cond.bFromCursor);
 	m_pAdd->SetValue(m_cond.bAdd);
+	if (m_bValue)
+	{
+		m_pMissing->SetValue(m_cond.bMissing);
+		m_pLength->SetNumber(m_cond.nMissing);
+		ShowMissing();
+	}
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -274,7 +308,9 @@ HsAutoLineCond CAutoLineDlg::GetCond() const
 	cond.dThreshold		= m_pThreshold->GetNumber();
 	if (m_bValue)
 	{
-		cond.dBand = m_pParam->GetNumber();
+		cond.dBand		= m_pParam->GetNumber();
+		cond.bMissing	= m_pMissing->GetValue();
+		cond.nMissing	= std::max(1, m_pLength->GetInt());
 	}
 	else
 	{
@@ -317,10 +353,10 @@ void CAutoLineDlg::OnSelect()
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 // [関数]	CAutoLineDlg::UpdateControls
-// [機能]	「現在位置以降の削除」に合わせて、欄の有効と無効を切り替える
+// [機能]	「現在位置以降の削除」と「欠測」に合わせて、欄の有効と無効を切り替える
 // [引数]	なし
 // [戻値]	なし
-// [備考]	「現在位置以降の削除」では、他の欄は使わない
+// [備考]	「現在位置以降の削除」では、他の欄は使わない。「欠測」では、指定値を使わない
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 void CAutoLineDlg::UpdateControls()
 {
@@ -330,6 +366,34 @@ void CAutoLineDlg::UpdateControls()
 	{
 		FindWindow(nId)->Enable(bEnable);
 	}
+	if (m_bValue)
+	{
+		m_pMissing->Enable(bEnable);
+		m_pLength->Enable(bEnable);
+		m_pThreshold->Enable(bEnable && !m_pMissing->GetValue());
+	}
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CAutoLineDlg::ShowMissing
+// [機能]	「欠測」に合わせて、条件の選択肢と、誤差か欠測の長さの行を切り替える
+// [引数]	なし
+// [戻値]	なし
+// [備考]	指定値の画面だけ。選択の番号は保つ
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CAutoLineDlg::ShowMissing()
+{
+	const bool	bMissing	= m_pMissing->GetValue();
+	const int	nSel		= m_pCond->GetSelection();
+	for (int i = 0; i < 3; ++i)
+	{
+		m_pCond->SetString(static_cast<unsigned>(i), U(bMissing ? GAP_CONDS[i] : VALUE_CONDS[i]));
+	}
+	m_pCond->SetSelection(nSel);
+	m_pBody->Show(m_pParamRow, !bMissing, true);
+	m_pBody->Show(m_pLengthRow, bMissing, true);
+	UpdateControls();
+	Layout();
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++

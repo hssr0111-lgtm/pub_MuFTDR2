@@ -150,15 +150,16 @@ CHsPrintSettings::CHsPrintSettings()
 // [関数]	CHsPrintSettings::MakePrintData
 // [機能]	印刷に使う設定を作る。保持している設定は変えない
 // [引数]	bLandscape	: true:横向きにする
+//			bPortrait	: true:縦向きにする
 // [戻値]	印刷の設定
 // [備考]	なし
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-wxPrintData CHsPrintSettings::MakePrintData(bool bLandscape) const
+wxPrintData CHsPrintSettings::MakePrintData(bool bLandscape, bool bPortrait) const
 {
 	wxPrintData	data	= m_data;
-	if (bLandscape)
+	if (bLandscape || bPortrait)
 	{
-		data.SetOrientation(wxLANDSCAPE);
+		data.SetOrientation(bPortrait ? wxPORTRAIT : wxLANDSCAPE);
 	}
 	return data;
 }
@@ -412,6 +413,21 @@ CHsExtGraphPrintout::CHsExtGraphPrintout(const CHsExtGraph& graph, const CHsData
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CHsExtGraphPrintout::ForcesPortrait
+// [機能]	図の用紙が縦長かを調べる
+// [引数]	なし
+// [戻値]	true:縦向きに印刷する
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+bool CHsExtGraphPrintout::ForcesPortrait() const
+{
+	int	nWidth	= 0;
+	int	nHeight	= 0;
+	m_graph.GetPageHm(nWidth, nHeight);
+	return nHeight > nWidth;
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 // [関数]	CHsExtGraphPrintout::Clone
 // [機能]	同じ内容の新しい印刷を作る
 // [引数]	なし
@@ -484,7 +500,8 @@ bool HsPrint(wxWindow* pParent, const CHsPrintout& source, CHsPrintSettings& set
 	}
 	// 印刷の設定画面-------------------------------------------------------------------------------
 	const bool	bLandscape	= source.ForcesLandscape();
-	wxPrintData	before	= settings.MakePrintData(bLandscape);
+	const bool	bPortrait	= source.ForcesPortrait();
+	wxPrintData	before	= settings.MakePrintData(bLandscape, bPortrait);
 	if (before.GetPrinterName().empty())
 	{
 		// 名前が空だと、Windowsの印刷の画面は用紙と向きの設定を使わない
@@ -509,16 +526,16 @@ bool HsPrint(wxWindow* pParent, const CHsPrintout& source, CHsPrintSettings& set
 	const auto	Keep	= [&]
 	{
 		wxPrintData	chosen	= data.GetPrintData();
-		if (bLandscape)
+		if (bLandscape || bPortrait)
 		{
 			chosen.SetOrientation(settings.GetPrintData().GetOrientation());
 		}
 		settings.SetPrintData(chosen);
 	};
 	Keep();
-	if (bLandscape)
+	if (bLandscape || bPortrait)
 	{
-		data.GetPrintData().SetOrientation(wxLANDSCAPE);
+		data.GetPrintData().SetOrientation(bPortrait ? wxPORTRAIT : wxLANDSCAPE);
 	}
 	// 部数をプリンターが処理するときは、こちらでは繰り返さない
 	if (data.GetPrintData().GetNoCopies() > 1)
@@ -567,7 +584,8 @@ bool HsPrintPreview(wxWindow* pParent, const CHsPrintout& source, CHsPrintSettin
 	{
 		return false;
 	}
-	const wxPrintData	data	= settings.MakePrintData(source.ForcesLandscape());
+	const wxPrintData	data	= settings.MakePrintData(source.ForcesLandscape(),
+		source.ForcesPortrait());
 	if (!CheckPrinter(pParent, data))
 	{
 		return false;

@@ -2,18 +2,30 @@
 
 MuFTDR2 は、計測器やセンサーの時系列データを、グラフと表で見て、計算、フィルター、統計で解析するアプリケーション。Windows と Linux で動く。
 
-この文書は、版 0.3.7 の内容。
+この文書は、版 0.4.0 の内容。
 
-| 文書 | 内容 | 読む人 |
-|---|---|---|
-| [01_user_guide.md](01_user_guide.md) | 機能の説明と操作 | 利用者 |
-| [02_calculation.md](02_calculation.md) | 演算処理: 計算式の書き方、設定、関数の一覧 | 利用者 |
-| [03_filtering.md](03_filtering.md) | フィルタリング: 種類、選び方、計算の方法 | 利用者 |
-| [06_statistics.md](06_statistics.md) | 統計、複数区間解析、積算、2次元頻度 | 利用者 |
-| [07_import_settings.md](07_import_settings.md) | 読込みの設定ファイル: MF_TXT、MSEED、NETCDF | 利用者 |
-| [08_try_earthquake.md](08_try_earthquake.md) | 公開されている地震の波形で、大きなデータの表示と解析を試す | 利用者 |
-| [04_code_overview.md](04_code_overview.md) | ソースの構成、データの流れ、ビルド、試験 | 開発者 |
-| [05_agent_guide.md](05_agent_guide.md) | 作業の決まり、変えてはいけないこと、変更の手順 | コーディングエージェント、開発者 |
+### 使う人へ
+
+初めての人は 01 の3章から。やりたいことが決まっていれば、その文書だけで使える。
+
+| 文書 | 内容 |
+|---|---|
+| [01 ユーザーガイド](01_user_guide.md) | 起動、グラフの操作、読み取り線、編集、保存。困ったとき、キー操作の一覧 |
+| [02 演算処理](02_calculation.md) | 計算式で新しいチャンネルを作る。例、関数の一覧 |
+| [03 フィルタリング](03_filtering.md) | ノイズを減らす、見たい変化を取り出す |
+| [04 統計、積算、2次元頻度](04_statistics.md) | 平均、最小、最大、合計を区間ごとに求める |
+| [05 読込みの設定](05_import_settings.md) | CSV、miniSEED、NetCDF の設定ファイルの全項目 |
+| [06 地震の波形で試す](06_try_earthquake.md) | 公開されている地震の波形を取得して見る |
+
+### 開発する人へ
+
+| 文書 | 内容 |
+|---|---|
+| [07 プログラムの構成](07_code_overview.md) | 層、データの流れ、機能ごとの入口、ビルド、試験 |
+| [08 データ構造と TMD の圧縮](08_data_structure.md) | メモリの中の値の持ち方、TMD ファイルの構造、圧縮の手順、読み取りの例 |
+| [09 AI エージェント向けの案内](09_agent_guide.md) | 作業の決まり、変えてはいけないこと、変更の手順 |
+
+### 見本
 
 [sample/](sample) に、説明で使う見本のデータと設定がある。
 
@@ -22,7 +34,8 @@ MuFTDR2 は、計測器やセンサーの時系列データを、グラフと表
 | `sample.csv` | 1秒周期、30分の気温、湿度、流量、運転状態（合成したデータ） |
 | `MF_TXT.cfg` | `sample.csv` を読む設定 |
 | `sample.cfg` | グラフ表示設定 |
-| `eq_2026_hokkaido.cfg`、`eq_2011_tohoku.cfg` | 地震の波形のグラフ表示設定（[08](08_try_earthquake.md)） |
+| `eq_2026_hokkaido.cfg`、`eq_2011_tohoku.cfg`、`eq_2011_tohoku_calc.cfg` | 地震の波形のグラフ表示設定（[06](06_try_earthquake.md)） |
+| `MSEED.cfg` | 地震の波形を読むときに、加速度、変位、震度を計算する設定。波形と同じフォルダーに置く（[06](06_try_earthquake.md)） |
 | `sample.fcf` | 演算処理設定 |
 | `sample.mcc` | 複数区間解析条件 |
 | `sample.idc` | 積算条件 |

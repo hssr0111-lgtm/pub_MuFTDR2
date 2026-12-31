@@ -59,6 +59,16 @@ namespace
 	constexpr char	SEC_SELECT_TAG[]	= "Select Tag";
 	constexpr char	KEY_ITEM_MODE[]		= "Item Mode";
 	constexpr char	KEY_COLUMNS[]		= "Column Count";
+	// 距離順の配置(旧版にはない)
+	constexpr char	SEC_DISTANCE[]		= "Distance Layout";
+	constexpr char	KEY_RUN_ON_LOAD[]	= "Run On Load";
+	constexpr char	KEY_TARGET[]		= "Target";
+	constexpr char	KEY_MAX_LINES[]		= "Max Lines";
+	// スペクトルの図の書式(旧版にはない)。フォントのキーは、前に Value、Label、Legend、Caption を付ける
+	constexpr char	SEC_SPECTRUM[]		= "Spectrum Picture";
+	constexpr char	KEY_LINE_WIDTH[]	= "LineWidth";
+	constexpr char	KEY_FRAME_WIDTH[]	= "FrameWidth";
+	constexpr char	KEY_GRID_WIDTH[]	= "GridWidth";
 	// 日時の表示(旧版にはない)。利用者が INI を書き換えて使うので、ないキーだけを既定値で書く
 	constexpr char	SEC_DATETIME[]		= "DateTime";
 	constexpr char	KEY_TIME_ZONE[]		= "TimeZone";
@@ -80,6 +90,48 @@ namespace
 	wxString Read(const CHsProfile& profile, const char* pszSec, const char* pszKey)
 	{
 		return wxString::FromUTF8(profile.GetString(pszSec, pszKey).GetData());
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	PictureKey
+	// [機能]	スペクトルの図のフォントのキー名を作る
+	// [引数]	pszHead	: 先頭(Value、Label、Legend、Caption)
+	//			pszName	: 項目
+	// [戻値]	キー名
+	// [備考]	なし
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	CHsString PictureKey(const char* pszHead, const char* pszName)
+	{
+		CHsString	str	= pszHead;
+		str += pszName;
+		return str;
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	ReadPictureFont
+	// [機能]	スペクトルの図のフォントを1つ読む
+	// [引数]	profile	: 読み込んだINI
+	//			pszHead	: キー名の先頭
+	//			font	: 出力先
+	// [戻値]	なし
+	// [備考]	使えない値は変えない
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	void ReadPictureFont(const CHsProfile& profile, const char* pszHead, CHsGraphFont& font)
+	{
+		font.strFace = profile.GetString(SEC_SPECTRUM, PictureKey(pszHead, "Face").GetData());
+		const int	nSize	= profile.GetInt(SEC_SPECTRUM, PictureKey(pszHead, "Size").GetData(), font.nHeight);
+		if (nSize >= 10 && nSize <= 1000)
+		{
+			font.nHeight = nSize;
+		}
+		const int	nWeight	= profile.GetInt(SEC_SPECTRUM, PictureKey(pszHead, "Weight").GetData(), font.nWeight);
+		if (nWeight >= 1 && nWeight <= 1000)
+		{
+			font.nWeight = nWeight;
+		}
+		bool	bItalic	= false;
+		profile.GetB(SEC_SPECTRUM, PictureKey(pszHead, "Italic").GetData(), bItalic);
+		font.byItalic = bItalic ? 255 : 0;
 	}
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -179,6 +231,36 @@ void CAppSettings::Load()
 	// データ選択の画面の設定=======================================================================
 	m_nSelectTagMode	= profile.GetInt(SEC_SELECT_TAG, KEY_ITEM_MODE, m_nSelectTagMode);
 	m_nSelectTagColumns	= profile.GetInt(SEC_SELECT_TAG, KEY_COLUMNS, m_nSelectTagColumns);
+	// 距離順の配置。使えない値は既定のまま=========================================================
+	profile.GetB(SEC_DISTANCE, KEY_RUN_ON_LOAD, m_distance.bAuto);
+	const int	nTarget	= profile.GetInt(SEC_DISTANCE, KEY_TARGET, static_cast<int>(m_distance.eTarget));
+	if (nTarget >= 0 && nTarget < static_cast<int>(EHsLayoutTarget::Count))
+	{
+		m_distance.eTarget = static_cast<EHsLayoutTarget>(nTarget);
+	}
+	const int	nLines	= profile.GetInt(SEC_DISTANCE, KEY_MAX_LINES, m_distance.nMaxLines);
+	if (nLines >= 1 && nLines <= HS_LAYOUT_LINES_MAX)
+	{
+		m_distance.nMaxLines = nLines;
+	}
+	// スペクトルの図の書式。使えない値は既定のまま=================================================
+	ReadPictureFont(profile, "Value", m_spectrumPic.fontValue);
+	ReadPictureFont(profile, "Label", m_spectrumPic.fontLabel);
+	ReadPictureFont(profile, "Legend", m_spectrumPic.fontLegend);
+	ReadPictureFont(profile, "Caption", m_spectrumPic.fontCaption);
+	// 線の幅を1つ読む
+	const auto	ReadWidth	= [&profile](const char* pszKey, double& dValue)
+	{
+		double	dWidth	= dValue;
+		profile.Get(SEC_SPECTRUM, pszKey, dWidth);
+		if (dWidth >= SPECTRUM_LINE_MIN && dWidth <= SPECTRUM_LINE_MAX)
+		{
+			dValue = dWidth;
+		}
+	};
+	ReadWidth(KEY_LINE_WIDTH, m_spectrumPic.dLineWidth);
+	ReadWidth(KEY_FRAME_WIDTH, m_spectrumPic.dFrameWidth);
+	ReadWidth(KEY_GRID_WIDTH, m_spectrumPic.dGridWidth);
 	// 日時の表示。使えない値は既定のまま===========================================================
 	wxString	strZone	= Read(profile, SEC_DATETIME, KEY_TIME_ZONE);
 	strZone.Trim().Trim(false);
@@ -295,6 +377,24 @@ bool CAppSettings::Save() const
 	profile.Set(SEC_FONT, KEY_CLIPBOARD, m_nClipFontSize);
 	profile.Set(SEC_SELECT_TAG, KEY_ITEM_MODE, m_nSelectTagMode);
 	profile.Set(SEC_SELECT_TAG, KEY_COLUMNS, m_nSelectTagColumns);
+	profile.SetB(SEC_DISTANCE, KEY_RUN_ON_LOAD, m_distance.bAuto);
+	profile.Set(SEC_DISTANCE, KEY_TARGET, static_cast<int>(m_distance.eTarget));
+	profile.Set(SEC_DISTANCE, KEY_MAX_LINES, m_distance.nMaxLines);
+	// スペクトルの図の書式-------------------------------------------------------------------------
+	const auto	WriteFont	= [&profile, &Write](const char* pszHead, const CHsGraphFont& font)
+	{
+		Write(SEC_SPECTRUM, PictureKey(pszHead, "Face").GetData(), wxString::FromUTF8(font.strFace.GetData()));
+		profile.Set(SEC_SPECTRUM, PictureKey(pszHead, "Size").GetData(), font.nHeight);
+		profile.Set(SEC_SPECTRUM, PictureKey(pszHead, "Weight").GetData(), font.nWeight);
+		profile.SetB(SEC_SPECTRUM, PictureKey(pszHead, "Italic").GetData(), font.byItalic != 0);
+	};
+	WriteFont("Value", m_spectrumPic.fontValue);
+	WriteFont("Label", m_spectrumPic.fontLabel);
+	WriteFont("Legend", m_spectrumPic.fontLegend);
+	WriteFont("Caption", m_spectrumPic.fontCaption);
+	profile.Set(SEC_SPECTRUM, KEY_LINE_WIDTH, m_spectrumPic.dLineWidth);
+	profile.Set(SEC_SPECTRUM, KEY_FRAME_WIDTH, m_spectrumPic.dFrameWidth);
+	profile.Set(SEC_SPECTRUM, KEY_GRID_WIDTH, m_spectrumPic.dGridWidth);
 	// 日時の表示。利用者の書いた値は変えない-------------------------------------------------------
 	// ないキーだけを書く
 	const auto	WriteDefault	= [&profile](const char* pszKey, const char* pszValue)

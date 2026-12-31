@@ -100,6 +100,13 @@ enum
 	ID_HELP_MANUAL,								// ヘルプ
 	ID_PLUGIN_INFO,								// プラグイン情報
 	ID_NEXT_PANE,								// F6 で2面の上下を移る
+	ID_CHANNEL_EXT,								// チャンネルの拡張情報
+	ID_EVENT_LIST,								// イベント一覧
+	ID_EVENT_PREV,								// 前のイベント
+	ID_EVENT_NEXT,								// 次のイベント
+	ID_SPECTRUM,								// スペクトル
+	ID_TEXT_CFG,								// CSV の読込設定の作成
+	ID_EXT_SAVE_SVG,								// 詳細グラフを SVG で保存
 	ID_HISTORY_EMPTY,	// 履歴がないときの灰色の項目
 	// 履歴。種類ごとに HISTORY_MAX 個
 	ID_HISTORY_FIRST	= wxID_HIGHEST + 1000,									// 履歴の先頭のID

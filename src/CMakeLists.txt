@@ -18,6 +18,8 @@ add_library(hs_core STATIC
 	core/HsBatch.h
 	core/HsChartScale.cpp
 	core/HsChartScale.h
+	core/HsEventList.cpp
+	core/HsEventList.h
 	core/HsFilterList.cpp
 	core/HsFilterList.h
 	core/HsFilterSetting.cpp
@@ -28,18 +30,24 @@ add_library(hs_core STATIC
 	core/HsDecimateMulti.h
 	core/HsDispLimit.cpp
 	core/HsDispLimit.h
+	core/HsDistanceLayout.cpp
+	core/HsDistanceLayout.h
 	core/HsHist2D.cpp
 	core/HsHist2D.h
 	core/HsIntegAnal.cpp
 	core/HsIntegAnal.h
 	core/HsSaveRange.cpp
 	core/HsSaveRange.h
+	core/HsSpectrum.cpp
+	core/HsSpectrum.h
 	core/HsStatAnal.cpp
 	core/HsStatAnal.h
 	core/HsTableText.cpp
 	core/HsTableText.h
 )
 target_link_libraries(hs_core PUBLIC hs_lib)
+# スペクトルが PocketFFT を使う
+target_include_directories(hs_core SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/lib/pocketfft)
 
 # 計測データの取込みの入口。TMD以外の形式はプラグインで読む。GUIに依存しない
 add_library(hs_import STATIC
@@ -59,10 +67,25 @@ add_library(hs_import_read STATIC
 	import/HsImportOld.h
 	import/HsReadMF_TXT.cpp
 	import/HsReadMSEED.cpp
+	import/HsMseedCalc.cpp
+	import/HsMseedCalc.h
+	import/HsMseedClip.cpp
+	import/HsMseedClip.h
+	import/HsMseedInternal.h
+	import/HsMseedMeta.cpp
+	import/HsMseedMeta.h
+	import/HsSeismicCalc.cpp
+	import/HsSeismicCalc.h
+	import/HsStationTable.cpp
+	import/HsStationTable.h
+	import/HsTextCfg.cpp
+	import/HsTextCfg.h
 	import/HsTmdImage.cpp
 	import/HsTmdImage.h
 )
 target_link_libraries(hs_import_read PUBLIC hs_core)
+# 地震波の計算が PocketFFT (取り込んだヘッダー1つ)を使う
+target_include_directories(hs_import_read SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/lib/pocketfft)
 
 # NetCDF の取込み。ライブラリを、このプラグインと、直接呼ぶ試験だけに結び付けるので分ける
 add_library(hs_import_netcdf STATIC

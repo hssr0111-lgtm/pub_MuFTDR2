@@ -194,13 +194,43 @@ EHsLoadResult CHsDataMF::Load(const char* pszUtf8Path, IHsProgress* pProgress)
 // [引数]	pImage		: イメージの先頭。nullptr は大きさ 0 とする
 //			nSize		: イメージの大きさ [byte]
 //			pszUtf8Path	: 元のファイル名として持つ文字列
+//			pExt		: 拡張情報の領域を、チャンネルの順に隙間なく並べたもの。nullptr はなし
+//			nExt		: pExt の大きさ [byte]
 // [戻値]	結果。失敗のときは前の内容を保つ
-// [備考]	非圧縮と、グループのイメージだけ
+// [備考]	非圧縮と、グループのイメージだけ。壊れた拡張情報は、読めた所までを使う
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-EHsLoadResult CHsDataMF::LoadImage(const uint8_t* pImage, int64_t nSize, const char* pszUtf8Path)
+EHsLoadResult CHsDataMF::LoadImage(const uint8_t* pImage, int64_t nSize, const char* pszUtf8Path,
+	const uint8_t* pExt, int64_t nExt)
 {
 	CHsDataSource	source(pImage, pImage ? std::max<int64_t>(0, nSize) : 0);
-	return LoadFrom(source, pszUtf8Path, nullptr);
+	CHsDataMF		work;
+	EHsLoadResult	eResult	= work.LoadFrom(source, pszUtf8Path, nullptr);
+	if (eResult != EHsLoadResult::Ok)
+	{
+		return eResult;
+	}
+	// 拡張情報。領域の大きさだけ進みながら、チャンネルに付ける
+	try
+	{
+		int64_t	nPos	= 0;
+		for (int64_t i = 0; pExt && i < work.m_aScale.GetSize() && nExt - nPos >= 4; ++i)
+		{
+			uint32_t	dwSize	= 0;
+			std::memcpy(&dwSize, pExt + nPos, sizeof(dwSize));
+			work.m_aScale[i].GetExt().Decode(pExt + nPos, nExt - nPos);
+			if (dwSize < 4 || dwSize > nExt - nPos)
+			{
+				break;		// この後ろの区切りは分からない
+			}
+			nPos += dwSize;
+		}
+	}
+	catch (const std::bad_alloc&)
+	{
+		return EHsLoadResult::NoMemory;
+	}
+	*this = std::move(work);
+	return EHsLoadResult::Ok;
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -403,6 +433,9 @@ EHsLoadResult CHsDataMF::ReadMk3(CHsDataSource& source, const void* pHead, int64
 		HSS_TMD3_CHANNEL	channel;
 		std::memcpy(&channel, abLead.GetData() + nHeaderSize + i * nChannelSize, sizeof(channel));
 		m_aScale[i] = CHsScaleData(channel);
+		// チャンネルの後ろは拡張情報の領域。大きさ 0(余りだけ)や壊れた領域は、読めた所までを使う
+		m_aScale[i].GetExt().Decode(abLead.GetData() + nHeaderSize + i * nChannelSize + sizeof(channel),
+			nChannelSize - static_cast<int64_t>(sizeof(channel)));
 	}
 	if (!MakeChannelTable())
 	{
@@ -1643,6 +1676,24 @@ bool CHsDataMF::SetChannelValue(int nCh, EHsChannelValue eItem, double dValue)
 	case EHsChannelValue::Slope:	scale.SetSlope(f);		break;
 	case EHsChannelValue::Offset:	scale.SetOffset(f);		break;
 	}
+	return true;
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CHsDataMF::SetChannelExt
+// [機能]	チャンネルの拡張情報を置き換える
+// [引数]	nCh	: チャンネル番号
+//			ext	: 拡張情報
+// [戻値]	false:範囲外
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+bool CHsDataMF::SetChannelExt(int nCh, const CHsExtInfo& ext)
+{
+	if (nCh < 0 || nCh >= GetChannels())
+	{
+		return false;
+	}
+	m_aScale[nCh].SetExt(ext);
 	return true;
 }
 

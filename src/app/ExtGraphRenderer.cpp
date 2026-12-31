@@ -12,7 +12,11 @@
 
 namespace
 {
-	constexpr int	EXT_COPY_DPI	= 150;		// 詳細グラフの図の解像度 [dpi]
+#ifdef __WXMSW__
+	constexpr int	EXT_COPY_DPI	= 600;		// 詳細グラフの図の解像度 [dpi]。EMF の座標の細かさ
+#else
+	constexpr int	EXT_COPY_DPI	= 150;		// Windows 以外はビットマップも作るので、大きくしない
+#endif
 	constexpr int	COPY_DPI		= 300;		// 通常グラフの図の解像度 [dpi]
 	const wxSize	COPY_SIZE(25000, 17600);	// 通常グラフの図の大きさ(0.01mm)
 
@@ -333,24 +337,29 @@ wxRect RenderExtGraph(wxDC& dc, const wxRect& rect, const CHsExtGraph& graph, co
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 // [関数]	CreateExtGraphPicture
-// [機能]	詳細グラフの図を作る。大きさは用紙、座標は 150dpi
+// [機能]	詳細グラフの図を作る。大きさは用紙、座標は EXT_COPY_DPI
 // [引数]	graph	: 詳細グラフの設定
 //			pData	: 対象のデータ。nullptr でもよい
 //			context	: 表示の状態
 //			picture	: 作った図の格納先
+//			nDpi	: 座標の解像度。0 は EXT_COPY_DPI
 // [戻値]	true:成功、false:失敗
 // [備考]	なし
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 bool CreateExtGraphPicture(const CHsExtGraph& graph, const CHsDataMF* pData, const CHsExtGraphContext& context,
-	CHsGraphPicture& picture)
+	CHsGraphPicture& picture, int nDpi)
 {
+	if (nDpi <= 0)
+	{
+		nDpi = EXT_COPY_DPI;
+	}
 	int	nWidth	= 0;
 	int	nHeight	= 0;
 	graph.GetPageHm(nWidth, nHeight);
 	// 用紙の大きさ(0.01mm)を、pixel にする。2540 は1インチの 0.01mm の数
-	const wxSize	size(MulDiv32(nWidth, EXT_COPY_DPI, 2540), MulDiv32(nHeight, EXT_COPY_DPI, 2540));
+	const wxSize	size(MulDiv32(nWidth, nDpi, 2540), MulDiv32(nHeight, nDpi, 2540));
 	CExtPainter		painter(graph, pData, context, size);
-	return HsPlatformCreatePicture(wxSize(nWidth, nHeight), EXT_COPY_DPI, painter, picture);
+	return HsPlatformCreatePicture(wxSize(nWidth, nHeight), nDpi, painter, picture);
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++

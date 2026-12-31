@@ -14,10 +14,11 @@
 #define HS_IMPORT_PLUGIN_EXPORT	__attribute__((visibility("default")))
 #endif
 
-#define HS_IMPORT_PLUGIN_ABI		3					// 境界の版。下の構造体や意味を変えたら増やす
+#define HS_IMPORT_PLUGIN_ABI		4					// 境界の版。下の構造体や意味を変えたら増やす
 #define HS_IMPORT_PLUGIN_ABI_MIN	1					// 本体が受け入れる一番古い版
 #define HS_IMPORT_PLUGIN_ABI_GROUPS	2					// イメージがグループを持てる(HS_TMD_COMPRESS_GROUPS)版
 #define HS_IMPORT_PLUGIN_ABI_SPARSE	3					// グループのイメージが疎な表(データ部の版2)を持てる版
+#define HS_IMPORT_PLUGIN_ABI_EXT	4					// HsImportImage に拡張情報(pExt)がある版
 #define HS_IMPORT_PLUGIN_ENTRY	"HsImportGetPlugin"		// 公開する関数の名前
 
 #ifdef __cplusplus
@@ -53,13 +54,17 @@ typedef struct HsImportHost
 //---------------------------------------------------------------------------------------------------------------------
 //	目的:	読み込んだデータ。非圧縮の TMD ファイルと同じ並びで、文字列は Shift_JIS。
 //			版2からは、データ部がグループごとの表のイメージ(nType が HS_TMD_COMPRESS_GROUPS)も返せる。
-//			構造体の形は版1と同じ
+//			版1～3の構造体は pOwner まで。版4で後ろに拡張情報を足した。本体は呼ぶ前に全体を 0 にする
 //---------------------------------------------------------------------------------------------------------------------
 typedef struct HsImportImage
 {
 	const uint8_t*	pData;		// 先頭
 	int64_t			nSize;		// 大きさ [byte]
 	void*			pOwner;		// プラグインが解放に使う値。本体は触らない
+	// 版4から。チャンネルの順に拡張情報の領域(HsExtInfo.h)を隙間なく並べたもの。なければ NULL と 0。
+	// 解放は pfnFree でまとめて行う
+	const uint8_t*	pExt;
+	int64_t			nExt;		// pExt の大きさ [byte]
 } HsImportImage;
 
 //---------------------------------------------------------------------------------------------------------------------

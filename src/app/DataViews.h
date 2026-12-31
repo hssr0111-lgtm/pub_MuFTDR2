@@ -44,6 +44,7 @@ enum
 	RESULT_STDEV,			// 標準偏差
 	RESULT_READ_LINE,		// データ読み取り
 	RESULT_HIST2D,			// 2次元頻度
+	RESULT_EVENT,			// イベント一覧
 	RESULT_PAGES,			// ページ数
 };
 

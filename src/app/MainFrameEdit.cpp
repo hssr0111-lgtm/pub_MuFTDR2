@@ -258,3 +258,45 @@ void CMainFrame::OnRemoveNoData()
 	}
 	ReportEditError(eResult);
 }
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMainFrame::GetExtChannel
+// [機能]	拡張情報の対象のチャンネルを返す
+// [引数]	なし
+// [戻値]	チャンネル番号。情報の画面のチャンネル情報の表でなければ、また見出しやデータの範囲外なら -1
+// [備考]	複数を選んでいるときは最初の1つ
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+int CMainFrame::GetExtChannel()
+{
+	if (GetView() != VIEW_INFO || m_pInfo->GetPage() != INFO_CHANNEL)
+	{
+		return -1;
+	}
+	// 表の行 0 は見出し
+	const int64_t	nCh	= m_pInfo->GetGrid(INFO_CHANNEL).GetCurrentRow() - 1;
+	return nCh >= 0 && nCh < m_doc.GetData().GetChannels() ? static_cast<int>(nCh) : -1;
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMainFrame::OnChannelExt
+// [機能]	「拡張情報」のイベント
+// [引数]	なし
+// [戻値]	なし
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CMainFrame::OnChannelExt()
+{
+	CommitEdits();
+	const int	nCh	= GetExtChannel();
+	if (nCh < 0)
+	{
+		return;
+	}
+	CBusyFlag			busy(m_bBusy);
+	const CHsScaleData&	channel	= m_doc.GetData().GetChannel(nCh);
+	CExtInfoDlg			dlg(this, wxString::FromUTF8(channel.GetTagName().GetData()), channel.GetExt());
+	if (HsUi().ShowModal(dlg) == wxID_OK)
+	{
+		m_doc.SetChannelExt(nCh, dlg.GetExt());
+	}
+}

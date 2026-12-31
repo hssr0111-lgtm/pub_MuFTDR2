@@ -396,6 +396,20 @@ namespace
 	}
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	calcValid
+	// [機能]	欠測の値を置き換える(valid)
+	// [引数]	pArgs	: [0] 値、[1] 欠測のときの値
+	// [戻値]	[0] が欠測でなければ [0]、欠測なら [1]。引数が足りなければ 0
+	// [備考]	式の中の欠測は非数。0 で割るなどで出る無限大も、有効な値ではないので欠測にする
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	double calcValid(CHsFuncParser*, HsFP_Argument* pArgs)
+	{
+		if (pArgs->nCount < 2)
+			return 0.0;
+		return std::isfinite(pArgs->dValue[0]) ? pArgs->dValue[0] : pArgs->dValue[1];
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	// [関数]	calcLinerTable
 	// [機能]	折れ線の表を引いて、間は直線で補間し、端の外は端の線分を延ばす(LinerTable)
 	// [引数]	pArgs	: 点数 n, X1, Y1, ... Xn, Yn, 下限, 上限, 値
@@ -1061,6 +1075,7 @@ namespace
 		{ "stdev",					calcStdev },
 		{ "min",					calcMin },
 		{ "max",					calcMax },
+		{ "valid",					calcValid },
 		{ "LinerTable",				calcLinerTable },
 		{ "CalcDF",					calcDF },
 		{ "CalcFuelHbarC",			calcFuelHbarC },
@@ -1094,7 +1109,7 @@ namespace
 		calcSin, calcCos, calcTan, calcASin, calcACos, calcATan, calcSinH, calcCosH, calcLog, calcLog10, calcExp,
 		calcSqrt, calcPow, calcAbs, calcFloor, calcCeil, calcRound, calcMod, calcSum, calcAvg, calcStdev, calcMin,
 		calcMax, calcLinerTable, calcDF, calcFuelHbarC, calcFuelObarC, calcStandardAF, calcLambda, calcLambdaO2,
-		calcFlowMass, calcEGR1, calcEGR2, calcVIS, calcSatPressure, calcHumidity, calcAbsHumidity,
+		calcFlowMass, calcEGR1, calcEGR2, calcVIS, calcSatPressure, calcHumidity, calcAbsHumidity, calcValid,
 	};
 }
 

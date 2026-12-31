@@ -70,6 +70,7 @@ namespace
 		case HS_LEGEND_TAG_NAME:	strName = ToWx(channel.GetTagName()) + "(" + ToWx(channel.GetDataName()) + ")";	break;
 		default:					strName = ToWx(channel.GetDataName());											break;
 		}
+		strName += ToWx(channel.GetClipMark());
 		wxString	str	= " " + strName + "(" + FormatValue(cfg.m_dFrom, cfg.m_nDigit) + wxString::FromUTF8(" ～ ")
 			+ FormatValue(cfg.m_dTo, cfg.m_nDigit) + " " + ToWx(channel.GetUnit());
 		str.Trim();

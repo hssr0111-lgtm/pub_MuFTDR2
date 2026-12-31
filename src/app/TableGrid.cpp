@@ -1423,6 +1423,30 @@ bool CTableGrid::GetSelection(int64_t& nRow0, int& nCol0, int64_t& nRow1, int& n
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CTableGrid::GetCurrentRow
+// [機能]	操作の対象の行を返す
+// [引数]	なし
+// [戻値]	表の行番号。選択の最初の行、選択がなければ現在のセルの行。どちらもなければ -1
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+int64_t CTableGrid::GetCurrentRow() const
+{
+	int64_t	nRow0 = 0, nRow1 = 0;
+	int		nCol0 = 0, nCol1 = 0;
+	if (GetSelection(nRow0, nCol0, nRow1, nCol1))
+	{
+		// 列の見出しで選ぶと見出しの行も含むので、データの行にする
+		const int	nFixed	= m_pTable->GetFixedRows();
+		return nRow0 < nFixed && nRow1 >= nFixed ? nFixed : nRow0;
+	}
+	if (!m_pTable || !m_pGrid->HasCursor() || m_pGrid->GetGridCursorRow() >= m_pGrid->GetNumberRows())
+	{
+		return -1;
+	}
+	return m_pAdapter->TableRow(m_pGrid->GetGridCursorRow());
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 // [関数]	CTableGrid::Copy
 // [機能]	範囲をクリップボードへコピーする
 // [引数]	nRow0	: 最初の行

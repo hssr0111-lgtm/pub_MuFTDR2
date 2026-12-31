@@ -12,6 +12,7 @@
 #include <cmath>
 
 #include <wx/button.h>
+#include <wx/checkbox.h>
 #include <wx/choice.h>
 #include <wx/msgdlg.h>
 #include <wx/sizer.h>
@@ -36,9 +37,15 @@ namespace
 	const char* const	UNIT_NAMES[]	= { "0:Data(%)", "1:Data(No)", "2:msec.", "3:秒", "4:分", "5:時", "6:日", "7:週" };
 
 	const char* const	LAYER_TITLES[CSetupExtGraphDlg::LAYER_COLS]	=
-		{ "位置", "高さ", "軸タイトル", "開始点", "終了点", "刻み", "小刻み数", "タイトルフォント", "数値フォント" };
+		{ "位置", "高さ", "軸タイトル", "開始点", "終了点", "刻み", "小刻み数", "数値形式", "小数桁", "タイトルフォント", "数値フォント" };
 	const char* const	SERIES_TITLES[CSetupExtGraphDlg::SERIES_FIELDS]	=
 		{ "項目", "読取線", "軸", "スロープ", "オフセット", "線色", "線幅", "凡例" };
+
+	const char* const	FORMAT_NAMES[]	= { "標準", "桁をそろえる", "指数" };	// HS_EXT_TICK_～ の順
+	const char* const	DECIMAL_AUTO	= "自動";
+	constexpr int		MAX_TICK_DECIMAL	= 15;		// 選べる小数の桁の上限
+
+	const char* const	PAPER_NAMES[HS_EXT_PAPERS]	= { "A4 横", "A4 縦", "レター横", "レター縦" };
 
 	constexpr int	MAX_MINOR_TICKS	= 32767;	// 小刻み数の上限
 	constexpr int	MAX_LINE_WIDTH	= 1000;		// 線幅の上限
@@ -370,7 +377,8 @@ wxSizer* CSetupExtGraphDlg::CreateMiddle()
 	wxSizer*	pRow2	= CreateLegendRow();
 	wxBoxSizer*	pLeft	= new wxBoxSizer(wxVERTICAL);
 	pLeft->Add(pRow1, 0, wxBOTTOM, FromDIP(4));
-	pLeft->Add(pRow2, 0);
+	pLeft->Add(pRow2, 0, wxBOTTOM, FromDIP(4));
+	pLeft->Add(CreatePaperRow(), 0);
 	wxSizer*	pAdd	= CreateAddButtons();
 	wxBoxSizer*	pMiddle	= new wxBoxSizer(wxHORIZONTAL);
 	pMiddle->Add(pLeft, 0, wxALIGN_CENTRE_VERTICAL);
@@ -431,6 +439,83 @@ wxSizer* CSetupExtGraphDlg::CreateLegendRow()
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CSetupExtGraphDlg::CreatePaperRow
+// [機能]	用紙の選択の行を作る
+// [引数]	なし
+// [戻値]	並べたサイザー
+// [備考]	選択肢は ShowPaper で入れる
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+wxSizer* CSetupExtGraphDlg::CreatePaperRow()
+{
+	wxBoxSizer*	pRow	= new wxBoxSizer(wxHORIZONTAL);
+	AddLabel(this, pRow, "用紙");
+	m_pPaper = new wxChoice(this, ID_PAPER, wxDefaultPosition, wxSize(ConvertDialogToPixels(wxSize(95, 14)).x, -1));
+	pRow->Add(m_pPaper, 0, wxALIGN_CENTRE_VERTICAL | wxRIGHT, FromDIP(8));
+	m_pAlignTitles = new wxCheckBox(this, ID_ALIGN_TITLES, U("縦軸の項目名をそろえる"));
+	pRow->Add(m_pAlignTitles, 0, wxALIGN_CENTRE_VERTICAL);
+	return pRow;
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CSetupExtGraphDlg::ShowPaper
+// [機能]	今の用紙を表示する
+// [引数]	なし
+// [戻値]	なし
+// [備考]	どの用紙でもない大きさは、「そのまま(幅×高さ mm)」を加えて選ぶ
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CSetupExtGraphDlg::ShowPaper()
+{
+	wxArrayString	astrPaper;
+	for (const char* pszName : PAPER_NAMES)
+	{
+		astrPaper.Add(U(pszName));
+	}
+	int	nSel	= m_graph.GetPaper();
+	if (nSel < 0)
+	{
+		int	nWidth	= 0;
+		int	nHeight	= 0;
+		m_graph.GetPageHm(nWidth, nHeight);
+		astrPaper.Add(wxString::Format(U("そのまま（%g×%g mm）"), nWidth / 100.0, nHeight / 100.0));
+		nSel = HS_EXT_PAPERS;
+	}
+	m_pPaper->Set(astrPaper);
+	m_pPaper->SetSelection(nSel);
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CSetupExtGraphDlg::OnPaper
+// [機能]	選んだ用紙にする
+// [引数]	なし
+// [戻値]	なし
+// [備考]	「そのまま」を選んだときは変えない
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CSetupExtGraphDlg::OnPaper()
+{
+	m_graph.SetPaper(m_pPaper->GetSelection());
+	ShowPaper();
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CSetupExtGraphDlg::LoadBuiltinSettings
+// [機能]	「既定に戻す」のボタン。内蔵の設定を画面に取り込む
+// [引数]	なし
+// [戻値]	なし
+// [備考]	「OK」を押すまで反映しない
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CSetupExtGraphDlg::LoadBuiltinSettings()
+{
+	CommitEditors();
+	CHsExtGraph	graph		= m_graph;
+	int			nTimeMode	= m_nTimeMode;
+	if (!graph.LoadBuiltin(m_nViewMode, nTimeMode))
+	{
+		return;
+	}
+	TakeSettings(graph, nTimeMode);
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 // [関数]	CSetupExtGraphDlg::CreateAddButtons
 // [機能]	レイヤとデータの追加と削除のボタンを作る
 // [引数]	なし
@@ -482,7 +567,8 @@ wxSizer* CSetupExtGraphDlg::CreateBottom(wxButton*& pOk)
 	pOk->SetDefault();
 	wxBoxSizer*	pFiles	= new wxBoxSizer(wxHORIZONTAL);
 	pFiles->Add(HsNewButton(this, ID_LOAD, "設定読込"), 0, wxRIGHT, FromDIP(8));
-	pFiles->Add(HsNewButton(this, ID_SAVE, "設定保存"), 0);
+	pFiles->Add(HsNewButton(this, ID_SAVE, "設定保存"), 0, wxRIGHT, FromDIP(8));
+	pFiles->Add(HsNewButton(this, ID_DEFAULT, "既定に戻す"), 0);
 	wxBoxSizer*	pBottom	= new wxBoxSizer(wxHORIZONTAL);
 	pBottom->Add(pOk, 0, wxALIGN_CENTRE_VERTICAL);
 	pBottom->AddSpacer(FromDIP(12));
@@ -514,6 +600,9 @@ void CSetupExtGraphDlg::BindEvents()
 	Button(ID_DEL_DATA, &CSetupExtGraphDlg::DeleteSeries);
 	Button(ID_LEGEND_FONT, &CSetupExtGraphDlg::SelectLegendFont);
 	Button(ID_AXIS_STYLE, &CSetupExtGraphDlg::SetAxisStyle);
+	Button(ID_DEFAULT, &CSetupExtGraphDlg::LoadBuiltinSettings);
+	m_pPaper->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) { OnPaper(); });
+	m_pAlignTitles->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent&) { m_graph.m_bAlignYTitles = m_pAlignTitles->IsChecked(); });
 	Bind(wxEVT_BUTTON, [this](wxCommandEvent&)
 	{
 		SelectFont(m_pLayers->GetGridCursorRow(), LAYER_LABEL_FONT);
@@ -684,6 +773,20 @@ void CSetupExtGraphDlg::CreateLayerGrid()
 	}
 	m_pLayers->SetNumberColumn(LAYER_MINOR, 0, 0, MAX_MINOR_TICKS);
 	m_pLayers->SetTextColumn(LAYER_TITLE);
+	// 数値の形式と小数桁の列は選択-----------------------------------------------------------------
+	wxArrayString	astrFormat;
+	for (const char* pszName : FORMAT_NAMES)
+	{
+		astrFormat.Add(U(pszName));
+	}
+	m_pLayers->SetChoiceColumn(LAYER_FORMAT, astrFormat);
+	wxArrayString	astrDecimal;
+	astrDecimal.Add(U(DECIMAL_AUTO));
+	for (int i = 0; i <= MAX_TICK_DECIMAL; ++i)
+	{
+		astrDecimal.Add(wxString::Format("%d", i));
+	}
+	m_pLayers->SetChoiceColumn(LAYER_DECIMAL, astrDecimal);
 	m_pLayers->SetRowLabelSize(FromDIP(30));
 	m_pLayers->SetMinSize(ConvertDialogToPixels(wxSize(356, 98)));
 }
@@ -738,6 +841,8 @@ void CSetupExtGraphDlg::ShowAll()
 {
 	ShowFrom();
 	ShowLegendFont();
+	ShowPaper();
+	m_pAlignTitles->SetValue(m_graph.m_bAlignYTitles);
 	ShowLayers();
 	ShowSeries();
 }
@@ -765,6 +870,9 @@ wxString CSetupExtGraphDlg::LayerText(const CHsExtGraph& graph, int nRow, int nC
 	case LAYER_TO:			return ToText(axis.dTo);
 	case LAYER_INC:			return ToText(axis.dInc);
 	case LAYER_MINOR:		return wxString::Format("%d", axis.nMinorTicks);
+	case LAYER_FORMAT:
+		return U(FORMAT_NAMES[std::clamp(axis.nTickFormat, HS_EXT_TICK_STANDARD, HS_EXT_TICK_EXPONENT)]);
+	case LAYER_DECIMAL:		return axis.nDecPlace < 0 ? U(DECIMAL_AUTO) : wxString::Format("%d", axis.nDecPlace);
 	case LAYER_LABEL_FONT:	return FontText(axis.fontLabel);
 	default:				return FontText(axis.fontTick);
 	}
@@ -1088,6 +1196,33 @@ bool CSetupExtGraphDlg::ApplyLayerCell(int nRow, int nCol, const wxString& str, 
 			return false;
 		}
 		axis.nMinorTicks = n;
+		break;
+	// 数値の形式
+	case LAYER_FORMAT:
+		while (n <= HS_EXT_TICK_EXPONENT && str != U(FORMAT_NAMES[n]))
+		{
+			++n;
+		}
+		if (n > HS_EXT_TICK_EXPONENT)
+		{
+			strError = U("「標準」「桁をそろえる」「指数」のどれか");
+			return false;
+		}
+		axis.nTickFormat = n;
+		break;
+	// 小数の桁
+	case LAYER_DECIMAL:
+		if (str == U(DECIMAL_AUTO))
+		{
+			axis.nDecPlace = -1;
+			break;
+		}
+		if (!ParseInt(str, 0, MAX_TICK_DECIMAL, n))
+		{
+			strError = U("「自動」か 0～15 の整数");
+			return false;
+		}
+		axis.nDecPlace = n;
 		break;
 	default:
 		break;
@@ -1546,6 +1681,21 @@ bool CSetupExtGraphDlg::LoadGrpFile(const wxString& strPath)
 	{
 		return false;
 	}
+	TakeSettings(graph, nMode);
+	m_target.OnExtGraphFile(strPath, true);
+	return true;
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CSetupExtGraphDlg::TakeSettings
+// [機能]	読み込んだ設定を画面に取り込む
+// [引数]	graph	: 読み込んだ設定
+//			nMode	: 読み込んだ X軸の単位
+// [戻値]	なし
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CSetupExtGraphDlg::TakeSettings(const CHsExtGraph& graph, int nMode)
+{
 	m_graph = graph;
 	// 単位が変わったときの開始位置と選択-----------------------------------------------------------
 	if (nMode != m_nTimeMode)
@@ -1569,8 +1719,6 @@ bool CSetupExtGraphDlg::LoadGrpFile(const wxString& strPath)
 		m_pUnit->SetSelection(nUnit);
 	}
 	ShowAll();
-	m_target.OnExtGraphFile(strPath, true);
-	return true;
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++

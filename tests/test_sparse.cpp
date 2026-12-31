@@ -32,6 +32,7 @@
 #include "lib/HsMeas/HsSaveTmd.h"
 #include "lib/base/HsCrc32.h"
 #include "HsTest.h"
+#include "HsTestAutoLine.h"
 #include "HsTestDecimate.h"
 #include "HsTestTmd.h"
 
@@ -584,6 +585,34 @@ namespace
 						bOk = a.GetAt(i) == b.GetAt(i);
 					}
 					HS_CHECK(bOk);
+				}
+			}
+		}
+		// 欠測の前後。密と疎が同じで、素朴な手順とも同じ
+		for (const int ch : { 0, 1, 6, 7, 10 })
+		{
+			for (int k = 0; k < 18; ++k)
+			{
+				HsAutoLineCond	cond;
+				cond.nItem		= ch;
+				cond.bMissing	= true;
+				cond.nCond		= k % 3;
+				cond.nMissing	= k / 3 % 3 == 0 ? 1 : (k / 3 % 3 == 1 ? 100 : 5000);
+				cond.nSearchNum	= k % 5 == 4 ? 7 : 0;
+				const int64_t	nFrom	= k / 9 == 0 ? 0 : (k % 2 == 0 ? 4096 + 13 : d.GetSteps() / 2);
+				for (const bool bDelay : { false, true })
+				{
+					CHsReadLine	a;
+					CHsReadLine	b;
+					HS_CHECK(HsAutoLineSearchValue(s, cond, nFrom, bDelay, a) == EHsAutoLineResult::Ok);
+					HS_CHECK(HsAutoLineSearchValue(d, cond, nFrom, bDelay, b) == EHsAutoLineResult::Ok);
+					bool	bOk	= a.GetSize() == b.GetSize();
+					for (int64_t i = 0; bOk && i < a.GetSize(); ++i)
+					{
+						bOk = a.GetAt(i) == b.GetAt(i);
+					}
+					HS_CHECK(bOk);
+					HS_CHECK(HsTestSameMissing(s, cond, nFrom, bDelay));
 				}
 			}
 		}

@@ -39,6 +39,26 @@ namespace
 		str += ".csv";
 		return str;
 	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	HasShownTag
+	// [機能]	表示する線の TAG が、データのチャンネルに1つでも一致するかを調べる
+	// [引数]	cfg		: 表示設定
+	//			data	: データ
+	// [戻値]	true:一致する線がある
+	// [備考]	表示しない線は見ない
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	bool HasShownTag(const CHsLineChartCfgArray& cfg, const CHsDataMF& data)
+	{
+		for (int i = 1; i <= HS_CHART_SERIES && i < cfg.GetSize(); ++i)
+		{
+			if (cfg[i].m_bDisp && data.Tag2Index(cfg[i].m_strTag) >= 0)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -72,7 +92,7 @@ EHsImportResult CMuFTDRDoc::Load(const char* pszUtf8Path, IHsProgress* pProgress
 	m_strFormat	= pFormat ? pFormat->pszName : "";
 	for (SGraphState& graph : m_aGraph)
 	{
-		graph.cfg.AssignChannels(m_data);
+		AssignCfg(graph);
 		graph.nStart	= 0;
 		graph.nEnd		= GetLast();
 		// 軸の固定のときは、設定の X軸の範囲を表示する
@@ -91,6 +111,7 @@ EHsImportResult CMuFTDRDoc::Load(const char* pszUtf8Path, IHsProgress* pProgress
 	m_nClipEnd		= 0;
 	m_bClipStat		= false;
 	m_anal.stat		= CHsStatResult();
+	m_anal.event	= CHsEventResult();
 	m_saveRange.Reset(m_data);
 	m_strTextPath	= TextPathOf(strPath);
 	// 変更の知らせ---------------------------------------------------------------------------------
@@ -100,6 +121,47 @@ EHsImportResult CMuFTDRDoc::Load(const char* pszUtf8Path, IHsProgress* pProgress
 	++m_nDataSerial;
 	Notify(DOC_DATA | DOC_GRAPH | DOC_LINES | DOC_TABLE | nModified);
 	return eResult;
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMuFTDRDoc::AssignCfg
+// [機能]	読み込んだデータに面の表示設定を合わせる。条件が合えば、線を震央距離の順に並べる
+// [引数]	graph	: 対象の面
+// [戻値]	なし
+// [備考]	自動で並べた配置は、利用者の設定とはみなさない。次の読込で、軸の固定がなければ並べる前の線に戻してから
+//			判定する。これで、同じファイルは同じ配置になり、距離の情報のないデータは自動で並べる前と同じ表示になる。
+//			自動で並べるのは、指定がオン、軸の固定がない、表示する線の TAG が1つも一致しない、対象で dist_km を持つ
+//			観測点が2つ以上、のすべてを満たすとき
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CMuFTDRDoc::AssignCfg(SGraphState& graph)
+{
+	const bool	bLock	= graph.cfg.m_bLockScale;
+	// 前に自動で並べた線を戻す---------------------------------------------------------------------
+	if (graph.bArranged && !bLock)
+	{
+		for (int i = 1; i <= HS_CHART_SERIES && i < graph.cfg.GetSize() && i < graph.cfgBefore.GetSize(); ++i)
+		{
+			graph.cfg[i] = graph.cfgBefore[i];
+		}
+	}
+	graph.bArranged = false;
+	const bool	bArrange	= m_distance.bAuto && !bLock && !HasShownTag(graph.cfg, m_data);
+	const CHsLineChartCfgArray	before	= graph.cfg;
+	graph.cfg.AssignChannels(m_data);
+	// 距離順の配置---------------------------------------------------------------------------------
+	if (bArrange)
+	{
+		// 観測点の数は、最大の本数が 1 でも分かるように、全部を並べて数える
+		CHsLineChartCfgArray	all	= graph.cfg;
+		if (HsLayoutByDistance(m_data, all, nullptr, m_distance.eTarget, HS_LAYOUT_LINES_MAX) >= 2)
+		{
+			CHsLineChartCfgArray	cfg	= graph.cfg;
+			HsLayoutByDistance(m_data, cfg, nullptr, m_distance.eTarget, m_distance.nMaxLines);
+			graph.cfg		= cfg;
+			graph.cfgBefore	= before;
+			graph.bArranged	= true;
+		}
+	}
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -126,6 +188,7 @@ void CMuFTDRDoc::Clear()
 	m_nClipEnd		= 0;
 	m_bClipStat		= false;
 	m_anal.stat		= CHsStatResult();
+	m_anal.event	= CHsEventResult();
 	m_saveRange		= CHsSaveRange();
 	m_strTextPath.Empty();
 	const unsigned	nModified	= m_bModified ? DOC_MODIFIED : 0;
@@ -199,11 +262,7 @@ bool CMuFTDRDoc::ChangeRange(SGraphState& graph, int64_t nStart, int64_t nEnd, b
 	{
 		return false;
 	}
-	// 幅と左端をデータの中に収める-----------------------------------------------------------------
-	const int64_t	nLast	= GetLast();
-	const int64_t	nWidth	= std::clamp<int64_t>(nEnd - nStart, std::min<int64_t>(1, nLast), nLast);
-	nStart	= std::clamp<int64_t>(nStart, 0, nLast - nWidth);
-	nEnd	= nStart + nWidth;
+	ClampRange(nStart, nEnd);
 	if (nStart == graph.nStart && nEnd == graph.nEnd)
 	{
 		return false;
@@ -219,6 +278,22 @@ bool CMuFTDRDoc::ChangeRange(SGraphState& graph, int64_t nStart, int64_t nEnd, b
 	UpdateAxisX(graph);
 	++graph.nRevision;
 	return true;
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMuFTDRDoc::ClampRange
+// [機能]	表示範囲の幅と左端を、データの中に収める
+// [引数]	nStart	: 最初のデータ番号
+//			nEnd	: 最後のデータ番号
+// [戻値]	なし
+// [備考]	幅は1点以上にする
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CMuFTDRDoc::ClampRange(int64_t& nStart, int64_t& nEnd) const
+{
+	const int64_t	nLast	= GetLast();
+	const int64_t	nWidth	= std::clamp<int64_t>(nEnd - nStart, std::min<int64_t>(1, nLast), nLast);
+	nStart	= std::clamp<int64_t>(nStart, 0, nLast - nWidth);
+	nEnd	= nStart + nWidth;
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -262,7 +337,8 @@ void CMuFTDRDoc::ApplyCfg(const CHsLineChartCfgArray& cfg)
 {
 	SGraphState&			graph	= Active();
 	const CHsLineChartCfg	cfgOld	= graph.cfg[HS_CHART_X];
-	graph.cfg = cfg;
+	graph.cfg		= cfg;
+	graph.bArranged	= false;		// 利用者の設定になった
 	SetLockScale(true);
 	const CHsLineChartCfg&	cfgX	= graph.cfg[HS_CHART_X];
 	// 時間と番号の往復は切り捨てでずれるので、変わっていなければ範囲は動かさない
@@ -679,7 +755,8 @@ void CMuFTDRDoc::EditChannelInfo(int nCh, EHsChannelItem eItem, const char* pszT
 	{
 		NotifyGraphs();		// 凡例の名前と、遅れ時間
 	}
-	Notify(DOC_EDIT | (bSteps ? DOC_STEPS : 0));
+	const unsigned	nEvent	= DropStaleEvents() ? DOC_EVENT : 0;
+	Notify(DOC_EDIT | (bSteps ? DOC_STEPS : 0) | nEvent);
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -709,8 +786,26 @@ bool CMuFTDRDoc::ChangeSamplingRate(int nType, float fRate)
 		ClampRanges();
 	}
 	// 旧版と同じく、グラフは描き直さない
-	Notify(DOC_EDIT | (bSteps ? DOC_STEPS : 0));
+	const unsigned	nEvent	= DropStaleEvents() ? DOC_EVENT : 0;
+	Notify(DOC_EDIT | (bSteps ? DOC_STEPS : 0) | nEvent);
 	return true;
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMuFTDRDoc::SetChannelExt
+// [機能]	チャンネルの拡張情報を置き換える。内容が変われば変更フラグを立てる
+// [引数]	nCh	: チャンネル番号。範囲外は何もしない
+//			ext	: 拡張情報
+// [戻値]	なし
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CMuFTDRDoc::SetChannelExt(int nCh, const CHsExtInfo& ext)
+{
+	if (nCh >= 0 && nCh < m_data.GetChannels() && m_data.GetChannel(nCh).GetExt() != ext
+		&& m_data.SetChannelExt(nCh, ext))
+	{
+		SetModified(true);
+	}
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -900,11 +995,16 @@ void CMuFTDRDoc::ShiftChannels(int nAt, int nCount, int nChannels)
 		for (int i = 1; i <= HS_CHART_SERIES && i < graph.cfg.GetSize(); ++i)		// [0] のX軸は時間の単位
 		{
 			Shift(graph.cfg[i].m_nChannel);
+			if (graph.bArranged)
+			{
+				Shift(graph.cfgBefore[i].m_nChannel);
+			}
 		}
 	}
 	Shift(m_anal.filter.nChannel);
 	Shift(m_anal.histX.nChannel);
 	Shift(m_anal.histY.nChannel);
+	Shift(m_anal.eventCond.nChannel);
 	m_anal.stat.ShiftChannels(nAt, nCount);
 }
 
@@ -1021,6 +1121,7 @@ void CMuFTDRDoc::NotifyEdited()
 	}
 	TouchGraphs();
 	SetModified(true);
+	DropStaleEvents();		// 表は DOC_VALUES で作り直す
 	Notify(DOC_VALUES);
 }
 
@@ -1070,4 +1171,108 @@ void CMuFTDRDoc::UpdateAxisX(SGraphState& graph)
 	CHsLineChartCfg&	cfgX	= graph.cfg[HS_CHART_X];
 	cfgX.m_dFrom	= m_data.GetTime(cfgX.m_nChannel, graph.nStart);
 	cfgX.m_dTo		= m_data.GetTime(cfgX.m_nChannel, graph.nEnd);
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMuFTDRDoc::RunEventList
+// [機能]	条件でイベントを探して、結果を置き換える
+// [引数]	pProgress	: 進み具合の表示と中止。nullptr なら通知しない
+// [戻値]	Ok 以外は失敗か中止で、前の結果を保つ
+// [備考]	区間がなければ、空の結果で Ok
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+EHsAnalResult CMuFTDRDoc::RunEventList(IHsProgress* pProgress)
+{
+	CHsInt64Array	aPos;
+	GetLinePositions(aPos);
+	const EHsAnalResult	eResult	= HsFindEvents(m_data, m_anal.eventCond, aPos, m_bDelay, m_anal.event, pProgress);
+	if (eResult == EHsAnalResult::Ok)
+	{
+		Notify(DOC_EVENT);
+	}
+	return eResult;
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMuFTDRDoc::DropStaleEvents
+// [機能]	点数が、イベント一覧を作ったときから変わっていれば、結果を消す
+// [引数]	なし
+// [戻値]	true:消した
+// [備考]	値だけの変更では、統計の結果と同じく残す
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+bool CMuFTDRDoc::DropStaleEvents()
+{
+	const CHsEventResult&	event	= m_anal.event;
+	if (!event.bDone || (event.nSteps == m_data.GetSteps() && event.nAbsSteps == m_data.GetAbsSteps()))
+	{
+		return false;
+	}
+	m_anal.event = CHsEventResult();
+	return true;
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMuFTDRDoc::GetEventRange
+// [機能]	区間を表示するときの範囲を求める
+// [引数]	nEvent	: イベントの番号(範囲内)
+//			nStart	: 最初のデータ番号を返す
+//			nEnd	: 最後のデータ番号を返す
+// [戻値]	なし
+// [備考]	区間の前後に、長さの 5%(最低 1 点)の余白を付けて、データの中に収める
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CMuFTDRDoc::GetEventRange(int64_t nEvent, int64_t& nStart, int64_t& nEnd) const
+{
+	const HsEvent&	event	= m_anal.event.aEvent[nEvent];
+	const int64_t	nMargin	= std::max<int64_t>(1, event.nLength / 20);
+	nStart	= event.nStart - nMargin;
+	nEnd	= event.nStart + event.nLength - 1 + nMargin;
+	ClampRange(nStart, nEnd);
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMuFTDRDoc::ShowEvent
+// [機能]	区間を操作中の面に表示する
+// [引数]	nEvent	: イベントの番号(0 から)
+// [戻値]	true:表示した、false:番号がない
+// [備考]	「前の表示に戻す」で戻れる
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+bool CMuFTDRDoc::ShowEvent(int64_t nEvent)
+{
+	if (!HasData() || nEvent < 0 || nEvent >= m_anal.event.aEvent.GetSize())
+	{
+		return false;
+	}
+	int64_t	nStart	= 0;
+	int64_t	nEnd	= 0;
+	GetEventRange(nEvent, nStart, nEnd);
+	SetRange(nStart, nEnd);
+	return true;
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMuFTDRDoc::FindEvent
+// [機能]	表示範囲の中央を基準に、次か前のイベントを探す
+// [引数]	bNext	: true:後、false:前
+// [戻値]	イベントの番号。なければ -1
+// [備考]	比べるのは、そのイベントを表示したときの中央。端で余白が切れても、同じイベントを選び直さない
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+int64_t CMuFTDRDoc::FindEvent(bool bNext) const
+{
+	if (!HasData())
+	{
+		return -1;
+	}
+	const int64_t	nCenter	= GetStart() + GetEnd();		// 中央の2倍
+	const int64_t	nCount	= m_anal.event.aEvent.GetSize();
+	for (int64_t k = 0; k < nCount; ++k)
+	{
+		const int64_t	i		= bNext ? k : nCount - 1 - k;
+		int64_t			nStart	= 0;
+		int64_t			nEnd	= 0;
+		GetEventRange(i, nStart, nEnd);
+		if (bNext ? nStart + nEnd > nCenter : nStart + nEnd < nCenter)
+		{
+			return i;
+		}
+	}
+	return -1;
 }

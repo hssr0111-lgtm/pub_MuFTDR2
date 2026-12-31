@@ -1,17 +1,19 @@
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 //	装置		:	MuFTDR2 時系列データ表示・解析（画面）
 //	ファイル名	:	EditDlgs.cpp
-//	目的		:	データの編集の画面
+//	目的		:	データの編集の画面と、チャンネルの拡張情報の画面
 //	作成		:	2026/12/23	渡辺　裕朗
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 #include "EditDlgs.h"
 
 #include <wx/button.h>
 #include <wx/choice.h>
+#include <wx/grid.h>
 #include <wx/sizer.h>
 #include <wx/stattext.h>
 
 #include "Dialogs.h"
+#include "DlgGrid.h"
 #include "SelectTagDlg.h"
 #include "UiHost.h"
 #include "WxText.h"
@@ -352,3 +354,290 @@ int CNoDataDlg::GetChannel() const			{ return m_pBase->GetSelection();		}
 // [備考]	なし
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 double CNoDataDlg::GetThreshold() const		{ return m_pThreshold->GetNumber();		}
+
+namespace
+{
+	//-----------------------------------------------------------------------------------------------------------------
+	//	目的:	拡張情報の型の表示名。HS_EXT_TYPE_REAL からの順
+	//-----------------------------------------------------------------------------------------------------------------
+	const char* const	EXT_TYPES[]		= { "実数", "整数", "文字列" };
+	constexpr int		EXT_TYPE_COUNT	= 3;
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	ExtValueText
+	// [機能]	拡張情報の値を、表に出す文字にする
+	// [引数]	ext		: 拡張情報
+	//			nIndex	: 項目の番号
+	// [戻値]	文字。知らない型は空
+	// [備考]	実数は、読み直して同じ値になる桁数にする
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	wxString ExtValueText(const CHsExtInfo& ext, int nIndex)
+	{
+		const CHsString	strName	= ext.GetName(nIndex);
+		CHsString		strText;
+		int64_t			nValue	= 0;
+		double			dValue	= 0.0;
+		switch (ext.GetType(nIndex))
+		{
+		case HS_EXT_TYPE_REAL:
+			{
+				ext.GetReal(strName, dValue);
+				wxString	str		= wxString::Format("%.15g", dValue);
+				double		dBack	= 0.0;
+				if (!str.ToCDouble(&dBack) || dBack != dValue)
+				{
+					str = wxString::Format("%.17g", dValue);
+				}
+				return str;
+			}
+		case HS_EXT_TYPE_INT:
+			ext.GetInt(strName, nValue);
+			return wxString::Format("%lld", static_cast<long long>(nValue));
+		case HS_EXT_TYPE_TEXT:
+			ext.GetText(strName, strText);
+			return wxString::FromUTF8(strText.GetData());
+		default:
+			return wxString();
+		}
+	}
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CExtInfoDlg::CExtInfoDlg
+// [機能]	拡張情報の画面を作る
+// [引数]	pParent	: 親ウィンドウ
+//			strTag	: タイトルに出すタグ名
+//			ext		: 今の拡張情報
+// [戻値]	なし
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+CExtInfoDlg::CExtInfoDlg(wxWindow* pParent, const wxString& strTag, const CHsExtInfo& ext)
+	: wxDialog(pParent, wxID_ANY, U("拡張情報") + " - " + strTag, wxDefaultPosition, wxDefaultSize,
+		wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER)
+	, m_source(ext)
+	, m_result(ext)
+{
+	HsInitDialog(*this);
+	// 表===========================================================================================
+	m_pGrid = new CHsDlgGrid(this, ID_GRID);
+	m_pGrid->Make(ext.GetCount(), COLS);
+	m_pGrid->HideRowLabels();
+	const char* const	apszHeader[COLS]	= { "名前", "型", "値" };
+	for (int i = 0; i < COLS; ++i)
+	{
+		m_pGrid->SetColLabelValue(i, U(apszHeader[i]));
+	}
+	wxArrayString	astrType;
+	for (const char* psz : EXT_TYPES)
+	{
+		astrType.Add(U(psz));
+	}
+	m_pGrid->SetChoiceColumn(COL_TYPE, astrType);
+	m_pGrid->SetTextColumn(COL_NAME);
+	m_pGrid->SetTextColumn(COL_VALUE);
+	// 内容の表示-----------------------------------------------------------------------------------
+	for (int y = 0; y < ext.GetCount(); ++y)
+	{
+		const int	nType	= ext.GetType(y);
+		const bool	bKnown	= nType >= HS_EXT_TYPE_REAL && nType <= HS_EXT_TYPE_TEXT;
+		m_anSource.Add(y);
+		m_pGrid->SetCellValue(y, COL_NAME, wxString::FromUTF8(ext.GetName(y).GetData()));
+		m_pGrid->SetCellValue(y, COL_TYPE, U(bKnown ? EXT_TYPES[nType - HS_EXT_TYPE_REAL] : "(不明)"));
+		m_pGrid->SetCellValue(y, COL_VALUE, ExtValueText(ext, y));
+		for (int x = 0; !bKnown && x < COLS; ++x)
+		{
+			m_pGrid->EnableCell(y, x, false);
+		}
+	}
+	m_pGrid->FitColumns();
+	m_pGrid->SetColSize(COL_NAME, std::max(m_pGrid->GetColSize(COL_NAME), FromDIP(100)));
+	m_pGrid->SetColSize(COL_VALUE, std::max(m_pGrid->GetColSize(COL_VALUE), FromDIP(200)));
+	m_pGrid->SetMinSize(FromDIP(wxSize(400, 220)));
+
+	// 配置とボタン=================================================================================
+	wxBoxSizer*	pBody	= new wxBoxSizer(wxVERTICAL);
+	pBody->Add(m_pGrid, 1, wxEXPAND);
+	pBody->Add(new wxStaticText(this, wxID_ANY, U("拡張情報は、BLOSC2 の TMD にだけ保存されます。")), 0, wxTOP, FromDIP(6));
+	wxButton*	pOk		= HsNewDluButton(this, wxID_OK, "OK");
+	pOk->SetDefault();
+	HsFinishDialog(*this, pBody, HsSpreadButtons({ HsNewDluButton(this, ID_ADD, "行の追加", 43),
+		HsNewDluButton(this, ID_DELETE, "行の削除", 43), pOk, HsNewDluButton(this, wxID_CANCEL, "ｷｬﾝｾﾙ") }));
+
+	// 操作のイベント===============================================================================
+	Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { OnAdd(); }, ID_ADD);
+	Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { OnDelete(); }, ID_DELETE);
+	Bind(wxEVT_BUTTON, [this](wxCommandEvent& event) { if (ReadGrid()) { event.Skip(); } }, wxID_OK);
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CExtInfoDlg::OnAdd
+// [機能]	末尾に空の行を加える。型は実数
+// [引数]	なし
+// [戻値]	なし
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CExtInfoDlg::OnAdd()
+{
+	m_pGrid->DisableCellEditControl();
+	const int	nRow	= m_pGrid->GetNumberRows();
+	if (m_anSource.Add(-1) < 0 || !m_pGrid->AppendRows(1))
+	{
+		return;
+	}
+	m_pGrid->SetCellValue(nRow, COL_TYPE, U(EXT_TYPES[0]));
+	m_pGrid->SetGridCursor(nRow, COL_NAME);
+	m_pGrid->MakeCellVisible(nRow, COL_NAME);
+	m_pGrid->SetFocus();
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CExtInfoDlg::OnDelete
+// [機能]	選んでいる行(なければ現在のセルの行)を削除する
+// [引数]	なし
+// [戻値]	なし
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CExtInfoDlg::OnDelete()
+{
+	m_pGrid->DisableCellEditControl();
+	// 削除する行に印を付ける
+	CHsBoolArray	abDelete;
+	if (!abDelete.SetSize(m_pGrid->GetNumberRows()))
+	{
+		return;
+	}
+	bool	bSelected	= false;
+	for (const wxGridBlockCoords& block : m_pGrid->GetSelectedBlocks())
+	{
+		for (int y = block.GetTopRow(); y <= block.GetBottomRow() && y < abDelete.GetSize(); ++y)
+		{
+			abDelete[y]	= 1;
+			bSelected	= true;
+		}
+	}
+	const int	nCursor	= m_pGrid->GetGridCursorRow();
+	if (!bSelected && nCursor >= 0 && nCursor < abDelete.GetSize())
+	{
+		abDelete[nCursor] = 1;
+	}
+	m_pGrid->ClearSelection();
+	for (int y = static_cast<int>(abDelete.GetSize()) - 1; y >= 0; --y)
+	{
+		if (abDelete[y])
+		{
+			m_pGrid->DeleteRows(y);
+			m_anSource.RemoveAt(y);
+		}
+	}
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CExtInfoDlg::Reject
+// [機能]	入力の誤りを知らせて、そのセルを選ぶ
+// [引数]	nRow		: 行
+//			nCol		: 列
+//			pszMessage	: 知らせる文(UTF-8)
+// [戻値]	false
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+bool CExtInfoDlg::Reject(int nRow, int nCol, const char* pszMessage)
+{
+	HsUi().Message(this, wxString::Format(U("%d 行目: "), nRow + 1) + U(pszMessage), wxICON_EXCLAMATION);
+	m_pGrid->SetGridCursor(nRow, nCol);
+	m_pGrid->MakeCellVisible(nRow, nCol);
+	m_pGrid->SetFocus();
+	return false;
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CExtInfoDlg::ReadGrid
+// [機能]	表の内容を調べて、確定した内容にする
+// [引数]	なし
+// [戻値]	true:正しい、false:誤り(知らせた)
+// [備考]	名前と値が両方空の行は、ないものとする。変えていない行は、値のバイト列をそのまま使う
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+bool CExtInfoDlg::ReadGrid()
+{
+	m_pGrid->DisableCellEditControl();		// 入力中のセルを確定する
+	CHsExtInfo	result;
+	for (int y = 0; y < m_pGrid->GetNumberRows() && y < m_anSource.GetSize(); ++y)
+	{
+		const wxString				strName		= m_pGrid->GetCellValue(y, COL_NAME);
+		const wxScopedCharBuffer	name		= strName.utf8_str();		// strName の内容を指すことがある
+		const wxString				strType		= m_pGrid->GetCellValue(y, COL_TYPE);
+		wxString					strValue	= m_pGrid->GetCellValue(y, COL_VALUE);
+		const int					nSource		= m_anSource[y];
+		if (name.length() == 0 && strValue.empty())
+		{
+			continue;
+		}
+		int	nType	= 0;
+		for (int i = 0; i < EXT_TYPE_COUNT; ++i)
+		{
+			if (strType == U(EXT_TYPES[i]))
+			{
+				nType = HS_EXT_TYPE_REAL + i;
+			}
+		}
+		// 変えていない行と、知らない型の行は、そのまま写す------------------------------------------
+		const bool	bSame	= nSource >= 0 && m_source.GetName(nSource) == name.data()
+			&& (nType == 0 || nType == m_source.GetType(nSource)) && strValue == ExtValueText(m_source, nSource);
+		if (!bSame && !CHsExtInfo::IsValidName(name.data()))
+		{
+			return Reject(y, COL_NAME, "名前は、半角の英数字と _ の 1～31 文字にしてください。");
+		}
+		if (result.Find(name.data()) >= 0)
+		{
+			return Reject(y, COL_NAME, "同じ名前があります(大文字と小文字は区別しません)。");
+		}
+		bool	bOk	= false;
+		if (bSame)
+		{
+			bOk = result.CopyItem(m_source, nSource);
+		}
+		else if (nType == HS_EXT_TYPE_REAL)
+		{
+			double	dValue	= 0.0;
+			if (!strValue.Trim(true).Trim(false).ToCDouble(&dValue))
+			{
+				return Reject(y, COL_VALUE, "実数を入力してください。");
+			}
+			bOk = result.SetReal(name.data(), dValue);
+		}
+		else if (nType == HS_EXT_TYPE_INT)
+		{
+			long long	nValue	= 0;
+			if (!strValue.Trim(true).Trim(false).ToLongLong(&nValue))
+			{
+				return Reject(y, COL_VALUE, "整数を入力してください。");
+			}
+			bOk = result.SetInt(name.data(), nValue);
+		}
+		else if (nType == HS_EXT_TYPE_TEXT)
+		{
+			const wxScopedCharBuffer	value	= strValue.utf8_str();
+			if (value.length() > static_cast<size_t>(HS_EXT_TEXT_MAX))
+			{
+				return Reject(y, COL_VALUE, "文字列は、UTF-8 で 4,095 byte までにしてください。");
+			}
+			bOk = result.SetText(name.data(), value.data());
+		}
+		else
+		{
+			return Reject(y, COL_TYPE, "型を選んでください。");
+		}
+		if (!bOk)
+		{
+			return Reject(y, COL_VALUE, "設定できませんでした。");
+		}
+	}
+	// 1チャンネル分の大きさの上限------------------------------------------------------------------
+	CHsByteArray	abRegion;
+	if (!result.Encode(abRegion, INT64_MAX) || abRegion.GetSize() > HS_EXT_REGION_MAX)
+	{
+		HsUi().Message(this, U("拡張情報が大きすぎます。項目を減らしてください。"), wxICON_EXCLAMATION);
+		return false;
+	}
+	m_result = result;
+	return true;
+}

@@ -8,6 +8,7 @@
 #include <wx/colourdata.h>
 #include <wx/dialog.h>
 
+#include "core/HsDistanceLayout.h"
 #include "lib/HsMeas/HsDataMF.h"
 #include "lib/HsMeas/HsLineChartCfg.h"
 
@@ -41,6 +42,9 @@ public:
 	virtual void		SetClipFontSize(int)			{}
 	//	true:グラフは遅れ時間を補正して描く
 	virtual bool		IsGraphDelayCorrected() const	{ return true;	}
+	//	距離順の配置の指定。実装しなければ既定値を返し、設定は無視する
+	virtual HsDistanceOption	GetDistanceOption() const			{ return HsDistanceOption();	}
+	virtual void				SetDistanceOption(const HsDistanceOption&)	{}
 };
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -70,6 +74,7 @@ public:
 		ID_SAVE,						// 設定保存
 		ID_AUTOSCALE,					// オートスケール
 		ID_COLOUR,						// 背景、テキスト、グリッド、読み取り線の4個が続く
+		ID_DISTANCE	= ID_COLOUR + 4,	// 距離順
 	};
 	static constexpr int	COLOURS	= 4;	// 色のボタンの数
 
@@ -107,6 +112,7 @@ private:
 	void		OnRangeText();
 	void		OnAllRange();
 	void		OnAutoScale();
+	void		OnDistance();
 	void		OnCellClick(wxGridEvent& event);
 	void		OnCellChanged(wxGridEvent& event);
 	void		OnSelectButton(wxCommandEvent& event);

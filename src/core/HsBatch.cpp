@@ -225,6 +225,25 @@ namespace
 			&& a.GetMin() == b.GetMin() && a.GetMax() == b.GetMax() && a.GetZero() == b.GetZero() && a.GetFull() == b.GetFull();
 	}
 
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	WithSourceExt
+	// [機能]	抽出の設定のチャンネルに、同じ TAG の抽出元の拡張情報を付ける
+	// [引数]	src	: 抽出元のデータ
+	//			aCh	: 抽出するチャンネルの設定
+	// [戻値]	拡張情報を入れ替えた設定。src にない TAG は、拡張情報なし
+	// [備考]	拡張情報は測った値に付くものなので、設定(開いている文書から作ることがある)の内容は使わない
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	CHsScaleDataArray WithSourceExt(const CHsDataMF& src, const CHsScaleDataArray& aCh)
+	{
+		CHsScaleDataArray	aScale	= aCh;
+		for (int64_t i = 0; i < aScale.GetSize(); ++i)
+		{
+			const int	nSrc	= src.Tag2Index(aScale[i].GetTagName());
+			aScale[i].SetExt(nSrc >= 0 ? src.GetChannel(nSrc).GetExt() : CHsExtInfo());
+		}
+		return aScale;
+	}
+
 	//-----------------------------------------------------------------------------------------------------------------
 	//	目的:	周波数ごとの表のまま抽出するときの、表の作り方
 	//-----------------------------------------------------------------------------------------------------------------
@@ -448,7 +467,7 @@ namespace
 		}
 		// データの組み立て=========================================================================
 		CHsDataMF			work;
-		const EHsLoadResult	eResult	= work.AssignGroups(src.GetFileHeader(), aCh, plan.anGroup, aInput, plan.nSteps);
+		const EHsLoadResult	eResult	= work.AssignGroups(src.GetFileHeader(), WithSourceExt(src, aCh), plan.anGroup, aInput, plan.nSteps);
 		if (eResult != EHsLoadResult::Ok)
 		{
 			return eResult == EHsLoadResult::NoMemory ? EHsPickupResult::NoMemory : EHsPickupResult::BadConfig;
@@ -660,7 +679,7 @@ EHsPickupResult HsPickupData(const CHsDataMF& src, const CHsScaleDataArray& aCh,
 			return HsPickupData(flat, aCh, dst, aMissing, pProgress);
 		}
 		CHsDataMF			work;
-		const EHsLoadResult	eBlank	= work.AssignBlank(src, aCh);
+		const EHsLoadResult	eBlank	= work.AssignBlank(src, WithSourceExt(src, aCh));
 		if (eBlank != EHsLoadResult::Ok)
 		{
 			return eBlank == EHsLoadResult::NoMemory ? EHsPickupResult::NoMemory : EHsPickupResult::BadConfig;

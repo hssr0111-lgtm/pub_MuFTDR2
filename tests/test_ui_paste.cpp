@@ -10,6 +10,8 @@
 #include <vector>
 
 #include <wx/button.h>
+#include <wx/checkbox.h>
+#include <wx/choice.h>
 #include <wx/frame.h>
 #include <wx/textctrl.h>
 
@@ -17,6 +19,8 @@
 #include "AutoLineDlgs.h"
 #include "BatchDlgs.h"
 #include "DlgGrid.h"
+#include "DistanceLayoutDlg.h"
+#include "HsTestStation.h"
 #include "HsTestTmd.h"
 #include "HsTestUi.h"
 #include "SelectTagDlg.h"
@@ -38,13 +42,14 @@ namespace
 		void Message(wxWindow*, const wxString& str, long) override		{ astrMessage.Add(str);	}
 		bool SetClipboard(const wxString& str) override					{ if (bClipFail) { return false; } strClip = str; return true;	}
 		bool GetClipboard(wxString& str) override						{ str = strClip; return true;	}
-		int ShowModal(wxDialog&) override								{ return wxID_CANCEL;	}
+		int ShowModal(wxDialog& dlg) override							{ return fnModal ? fnModal(dlg) : wxID_CANCEL;	}
 		bool AskColour(wxWindow*, uint32_t&) override					{ ++nColour; return false;	}
 
 		wxArrayString	astrMessage;		// 出したメッセージ
 		wxString		strClip;			// クリップボードの代わり
 		bool			bClipFail	= false;	// true:クリップボードへ写せない
 		int				nColour	= 0;		// 色の選択を開いた回数(詳細グラフ)
+		std::function<int(wxDialog&)>	fnModal;	// ダイアログの操作。なければ取消
 	};
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -59,7 +64,10 @@ namespace
 		void		OnGraphCfgFile(const wxString&) override				{}
 		int			GetGraphFontSize() const override						{ return 90;			}
 		void		SetGraphFontSize(int) override							{}
+		HsDistanceOption	GetDistanceOption() const override				{ return option;		}
+		void		SetDistanceOption(const HsDistanceOption& o) override	{ option = o;			}
 
+		HsDistanceOption		option;			// 距離順の配置の指定
 		CHsLineChartCfgArray	cfg;			// 適用された設定
 		int						nApply	= 0;	// 適用の回数
 	};
@@ -408,6 +416,13 @@ namespace
 		Cursor(layers, 1, D::LAYER_LABEL_FONT);
 		Paste(layers, "abc");
 		HS_CHECK(layers.GetCellValue(1, D::LAYER_LABEL_FONT) == strFont);
+		// 数値の形式と小数桁は、選択肢にある値だけを受け付ける
+		Cursor(layers, 1, D::LAYER_FORMAT);
+		Paste(layers, wxString::FromUTF8("指数\t3"));
+		HS_CHECK(layers.GetCellValue(1, D::LAYER_FORMAT) == wxString::FromUTF8("指数") && layers.GetCellValue(1, D::LAYER_DECIMAL) == "3");
+		Cursor(layers, 1, D::LAYER_FORMAT);
+		Paste(layers, wxString::FromUTF8("x\t16"));
+		HS_CHECK(layers.GetCellValue(1, D::LAYER_FORMAT) == wxString::FromUTF8("指数") && layers.GetCellValue(1, D::LAYER_DECIMAL) == "3");
 		// 項目は選択肢から選んだときと同じく、タグが変わる
 		Cursor(series, 1, dlg.GetSeriesColumn(D::SERIES_ITEM));
 		Paste(series, "3:C(C)");
@@ -638,7 +653,164 @@ namespace
 		HS_CHECK(s_ui.strClip.StartsWith("1\t" + strName + "\t"));
 	}
 
-	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	RunModal
+	// [機能]	ダイアログを実際にモーダルで開き、中で操作して「OK」を押す
+	// [引数]	dlg		: ダイアログ
+	//			fnSet	: 開いた後の操作
+	// [戻値]	閉じたときの値。「OK」で閉じなければ wxID_CANCEL
+	// [備考]	なし
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	int RunModal(wxDialog& dlg, const std::function<void()>& fnSet)
+	{
+		dlg.CallAfter([&dlg, &fnSet]
+		{
+			fnSet();
+			Button(dlg, wxID_OK);
+			if (dlg.GetReturnCode() != wxID_OK)		// 閉じなかったときは取り消す
+			{
+				dlg.EndModal(wxID_CANCEL);
+			}
+		});
+		dlg.Hide();		// 画像を保存した後でも、モーダルで開き直せるようにする
+		return dlg.ShowModal();
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	TestDistanceLayout
+	// [機能]	「距離順」の画面、指定の INI への保存、ファイルを開いたときの自動の配置を確かめる
+	// [引数]	frame	: 親のウィンドウ
+	// [戻値]	なし
+	// [備考]	--png の指定があれば、画面の画像を保存する
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	void TestDistanceLayout(wxFrame& frame)
+	{
+		// 24 の観測点の合成データ。番号の若い観測点ほど遠い
+		std::vector<std::string>	astrTag;
+		for (int i = 0; i < 24; ++i)
+		{
+			astrTag.push_back("JP.S" + std::to_string(100 + i) + ".00.BHZ");
+		}
+		std::vector<HsTestStation>	aStation;
+		for (int i = 0; i < 24; ++i)
+		{
+			aStation.push_back({ astrTag[static_cast<size_t>(i)].c_str(), 500.0 - 15.0 * i, 40.0 - 0.1 * i, 140.0 });
+		}
+		CHsDataMF	data;
+		HS_CHECK(HsTestStationData(data, s_dir, aStation, true));
+		const CHsLineChartCfgArray	base;
+		{
+			// 位置も距離もないデータでは使えない
+			CHsDataMF	plain;
+			HS_CHECK(HsTestStationData(plain, s_dir, { { "A", std::nan("") } }));
+			CGraphTarget	target;
+			CSetupGraphDlg	dlg(&frame, plain, base, target);
+			HS_CHECK(!dlg.FindWindow(CSetupGraphDlg::ID_DISTANCE)->IsEnabled());
+		}
+		CGraphTarget	target;
+		CSetupGraphDlg	dlg(&frame, data, base, target);
+		HS_CHECK(dlg.FindWindow(CSetupGraphDlg::ID_DISTANCE)->IsEnabled());
+		wxGrid&	grid	= static_cast<wxGrid&>(*dlg.FindWindow(CSetupGraphDlg::ID_GRID));
+		Capture(dlg, "distance_setup_before");
+
+		// 取消では何も変えない---------------------------------------------------------------------
+		const wxString	strFirst	= grid.GetCellValue(0, ITEM);
+		Button(dlg, CSetupGraphDlg::ID_DISTANCE);
+		HS_CHECK(grid.GetCellValue(0, ITEM) == strFirst && target.option.nMaxLines == HS_LAYOUT_LINES_DEFAULT);
+
+		// 初めの値のまま OK なら、記録の震央距離で並べる-------------------------------------------
+		s_ui.fnModal = [](wxDialog& sub)
+		{
+			const auto	Text	= [&sub](int nId) { return static_cast<wxTextCtrl*>(sub.FindWindow(nId))->GetValue();	};
+			HS_CHECK(Text(CDistanceLayoutDlg::ID_LAT) == "36" && Text(CDistanceLayoutDlg::ID_LON) == "140");
+			HS_CHECK(static_cast<wxCheckBox*>(sub.FindWindow(CDistanceLayoutDlg::ID_AUTO))->GetValue());
+			Capture(sub, "distance_dialog");
+			return RunModal(sub, [] {});
+		};
+		Button(dlg, CSetupGraphDlg::ID_DISTANCE);
+		HS_CHECK(grid.GetCellValue(0, ITEM).StartsWith("24:") && grid.GetCellValue(19, ITEM).StartsWith("5:"));
+		HS_CHECK(grid.GetCellValue(0, POS) == "0" && grid.GetCellValue(19, POS) == "95"
+			&& grid.GetCellValue(19, HEIGHT) == "5" && grid.GetCellValue(20, DISP).empty());
+		HS_CHECK(target.nApply == 0);
+		Capture(dlg, "distance_setup_after");
+
+		// 緯度を変えると計算し直す。誤りは知らせて閉じない-----------------------------------------
+		s_ui.astrMessage.clear();
+		s_ui.fnModal = [](wxDialog& sub)
+		{
+			return RunModal(sub, [&sub]
+			{
+				static_cast<wxTextCtrl*>(sub.FindWindow(CDistanceLayoutDlg::ID_LAT))->SetValue("abc");
+			});
+		};
+		Button(dlg, CSetupGraphDlg::ID_DISTANCE);
+		HS_CHECK(s_ui.astrMessage.size() == 1 && grid.GetCellValue(0, ITEM).StartsWith("24:"));
+		s_ui.astrMessage.clear();
+		s_ui.fnModal = [](wxDialog& sub)
+		{
+			return RunModal(sub, [&sub]
+			{
+				static_cast<wxTextCtrl*>(sub.FindWindow(CDistanceLayoutDlg::ID_LAT))->SetValue("41");
+				static_cast<wxTextCtrl*>(sub.FindWindow(CDistanceLayoutDlg::ID_LINES))->SetValue("3");
+				static_cast<wxCheckBox*>(sub.FindWindow(CDistanceLayoutDlg::ID_AUTO))->SetValue(false);
+			});
+		};
+		Button(dlg, CSetupGraphDlg::ID_DISTANCE);
+		HS_CHECK(grid.GetCellValue(0, ITEM).StartsWith("1:") && grid.GetCellValue(2, ITEM).StartsWith("3:")
+			&& grid.GetCellValue(3, DISP).empty());
+		HS_CHECK(s_ui.astrMessage.empty() && target.option.nMaxLines == 3 && !target.option.bAuto);
+		// 対象がなければ知らせる
+		s_ui.fnModal = [](wxDialog& sub)
+		{
+			return RunModal(sub, [&sub]
+			{
+				static_cast<wxChoice*>(sub.FindWindow(CDistanceLayoutDlg::ID_TARGET))->SetSelection(
+					static_cast<int>(EHsLayoutTarget::Intensity));
+			});
+		};
+		Button(dlg, CSetupGraphDlg::ID_DISTANCE);
+		HS_CHECK(s_ui.astrMessage.size() == 1 && target.option.eTarget == EHsLayoutTarget::CompZ);
+		s_ui.fnModal = nullptr;
+		s_ui.astrMessage.clear();
+		// 「適用」で反映する
+		Button(dlg, wxID_APPLY);
+		HS_CHECK(target.nApply == 1 && target.cfg[1].m_strTag == "JP.S100.00.BHZ" && target.cfg[1].m_nDispRNG == 33);
+
+		// 指定は INI に残る========================================================================
+		const wxString	strIni	= ToWx(s_dir / "a.ini");
+		{
+			CAppSettings	settings(strIni);
+			HS_CHECK(settings.m_distance.bAuto && settings.m_distance.nMaxLines == HS_LAYOUT_LINES_DEFAULT);
+			settings.m_distance = { EHsLayoutTarget::Disp, 7, false };
+			HS_CHECK(settings.Save());
+		}
+		{
+			const CAppSettings	settings(strIni);
+			HS_CHECK(settings.m_distance.eTarget == EHsLayoutTarget::Disp && settings.m_distance.nMaxLines == 7
+				&& !settings.m_distance.bAuto);
+		}
+
+		// ファイルを開くと、距離順になる===========================================================
+		const fs::path		path	= s_dir / "eq.tmd";
+		HsTmdSaveOption		option;
+		option.eMagic		= EHsTmdMagic::Mk3;
+		option.nCompress	= HS_TMD_COMPRESS_BLOSC2;
+		const std::u8string	str		= path.u8string();
+		HS_CHECK(HsSaveTmd(data, std::string(str.begin(), str.end()).c_str(), option) == EHsSaveResult::Ok);
+		CMainFrame*	pMain	= new CMainFrame(wxString());
+		pMain->SetSize(1000, 750);
+		HS_CHECK(pMain->OpenFile(ToWx(path)));
+		const CMuFTDRDoc&	doc	= pMain->GetDoc();
+		HS_CHECK(doc.GetCfg()[1].m_strTag == "JP.S123.00.BHZ" && doc.GetCfg()[20].m_bDisp && !doc.GetCfg()[21].m_bDisp);
+		pMain->SwitchView(VIEW_GRAPH);
+		Capture(*pMain, "distance_graph");
+		pMain->SwitchView(VIEW_GRAPH_DUAL);
+		Capture(*pMain, "distance_graph_dual");
+		pMain->Destroy();
+		Pump();
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	// [関数]	RunTests
 	// [機能]	一時フォルダーにデータを作り、全部の試験を行う
 	// [引数]	なし
@@ -661,6 +833,7 @@ namespace
 				TestReadOnlyGrid(*pFrame, doc);
 				TestClearCut(*pFrame, doc);
 				TestOtherScreens(*pFrame, doc);
+				TestDistanceLayout(*pFrame);
 				pFrame->Destroy();
 			}
 		}

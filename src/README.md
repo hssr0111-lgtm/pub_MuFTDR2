@@ -7,13 +7,13 @@ MuFTDR2 のソース。移植元の共通ライブラリ `Lib` と `include` か
 | [app/](app) | 画面、描画、印刷、アプリの起動。計算はしない | `AppMC/MuFTDR` の画面 | 使う | `hs_graph`、`hs_gui`、`MuFTDR2` |
 | [doc/](doc) | 文書。表示中のデータ、設定、解析の条件と結果を持ち、変更を知らせる | `AppMC/MuFTDR` の文書 | 使わない | `hs_doc` |
 | [core/](core) | アプリに固有のデータ処理（統計、積算、2次元頻度、間引き、一括処理など） | `AppMC/MuFTDR` の文書と画面の中の計算 | 使わない | `hs_core` |
-| [import/](import) | 計測データの取込みの入口と、TMD以外の公開する形式（区切りテキスト、miniSEED、NetCDF）の読込み | `AppMC/MuFTDR/Plugin` | 使わない | `hs_import`（入口）、`hs_import_read`、`hs_import_netcdf`（各形式。プラグインだけが使う） |
+| [import/](import) | 計測データの取込みの入口と、TMD以外の公開する形式（区切りテキスト、miniSEED、NetCDF）の読込み | `AppMC/MuFTDR/Plugin` | 使わない | `hs_import`（入口）、`hs_import_read`、`hs_import_netcdf`（各形式。プラグインと、読込設定の画面が使う） |
 | [plugin/](plugin) | 取込みのプラグイン（Windows は `.dll`、Linux は `.so`）。公開する形式の説明書と設定ファイルを含む | `AppMC/MuFTDR/Plugin` | 使わない | `hs_plugin_形式名` |
 | [lib/](lib) | 共通ライブラリ。ほかのアプリでも使えるクラス | `Lib`、`include` | 一部だけ使う | `hs_lib`、`hs_libgui` |
 | [platform/](platform) | OSに依存する処理。Win32 API はここだけで使う | 各所に分散 | 使わない | 使う側に含める |
 | [cmake/](cmake) | ビルド時に使うスクリプト | なし（新規） | - | - |
 
-試験は `tests/` にあり、`src` には含めない。
+試験は `tests/` にあり、`src` には含めない。処理の流れは [docs/07_code_overview.md](../docs/07_code_overview.md)、データの持ち方と TMD の構造は [docs/08_data_structure.md](../docs/08_data_structure.md)。
 
 ## 依存の向き
 
@@ -33,10 +33,10 @@ plugin ──> import
 | 分類 | ファイル |
 |---|---|
 | 起動、設定 | `MainApp`、`SingleInstance`、`AppSettings` |
-| メインウィンドウ | `MainFrame`（処理は `MainFrameAnalysis`、`MainFrameBatch`、`MainFrameCommand`（コマンドの表。コマンドはここに1行で加える）、`MainFrameEdit`、`MainFrameFile`、`MainFrameGraph`、`MainFrameLine`、`MainFrameMenu`、`MainFrameSave` に分ける）、`CommandBar`、`CommandIds.h`、`DataFileText`、`StatusBar` |
+| メインウィンドウ | `MainFrame`（処理は `MainFrameAnalysis`、`MainFrameBatch`、`MainFrameCommand`（コマンドの表。コマンドはここに1行で加える）、`MainFrameEdit`、`MainFrameEvent`、`MainFrameFile`、`MainFrameGraph`、`MainFrameLine`、`MainFrameMenu`、`MainFrameSave` に分ける）、`CommandBar`、`CommandIds.h`、`DataFileText`、`StatusBar` |
 | グラフ | `GraphView`、`GraphRenderer`、`ExtGraphView`、`ExtGraphRenderer`、`MargeGraph` |
 | 情報と結果の表 | `DataViews`、`InfoPages`、`TableGrid` |
-| 設定画面 | `Dialogs`、`AnalysisDlgs`、`AutoLineDlgs`、`BatchDlgs`、`EditDlgs`、`MargeDlg`、`SelectTagDlg`、`SetupGraphDlg`、`SetupExtGraphDlg`、`AboutDlg`、`DlgGrid` |
+| 設定画面 | `Dialogs`、`AnalysisDlgs`、`AutoLineDlgs`、`BatchDlgs`、`EditDlgs`、`EventListDlg`、`MargeDlg`、`SelectTagDlg`、`SetupGraphDlg`、`DistanceLayoutDlg`（距離順の配置）、`FilterListDlg`（フィルターの条件の並び）、`SetupExtGraphDlg`、`AboutDlg`、`DlgGrid` |
 | 印刷 | `Printing`、`PrintPreview`、`PrintTable` |
 | 進捗、利用者の環境への操作 | `Progress`、`UiHost` |
 | 取込みのプラグインの読込み | `ImportPlugins`（画面に依存しない。`hs_plugin_host`） |
@@ -56,13 +56,18 @@ plugin ──> import
 |---|---|
 | `HsStatAnal`、`HsIntegAnal`、`HsHist2D` | 統計、積算、2次元頻度の計算 |
 | `HsAnalTable`、`HsTableText` | 結果の表と情報ページの文字列 |
-| `HsDecimate`、`HsDispLimit`、`HsChartScale` | グラフ用の間引き、表示制限、軸の自動調整 |
+| `HsDecimate`、`HsDecimateMulti` | グラフ用の間引き。`HsDecimateMulti` は全チャンネルをまとめて並列に行う |
+| `HsDispLimit`、`HsChartScale` | 表示制限、軸の自動調整 |
+| `HsDistanceLayout` | 震源からの距離の順の配置 |
+| `HsFilterList`、`HsFilterSetting` | フィルターの条件の並び（`.flc`）、フィルターの初期値 |
 | `HsAutoLine` | 読み取り線の自動追加 |
+| `HsEventList` | イベント一覧。区間の検索と、区間ごとの値 |
+| `HsSpectrum` | スペクトルの計算と、数値のコピーの表 |
 | `HsBatch`、`HsSaveRange` | 一括処理、保存する範囲の換算 |
 
 ## import
 
-旧版にない形式は、地震波形の miniSEED 2（`HsReadMSEED`、*.mseed、復号は複数のスレッド。周波数が混じるファイルは、周波数と開始の位相のグループごとの表にして、プラグインの境界の版2のイメージで渡す）と、NetCDF の classic、64bit offset、CDF5、NetCDF-4（`HsReadNETCDF`、*.nc など）。`HsReadNETCDF` は NetCDF の C ライブラリを使うので、別の `hs_import_netcdf` にして、そのプラグインと試験だけに結び付ける。Linux では libnetcdf がなければ、このプラグインだけが読み込めない。
+旧版にない形式は、地震波形の miniSEED 2（`HsReadMSEED`、*.mseed、復号は複数のスレッド。周波数が混じるファイルは、周波数と開始の位相のグループごとの表にして、プラグインの境界の版2のイメージで渡す。長い欠測は版3、拡張情報は版4で渡す）と、NetCDF の classic、64bit offset、CDF5、NetCDF-4（`HsReadNETCDF`、*.nc など）。`HsReadNETCDF` は NetCDF の C ライブラリを使うので、別の `hs_import_netcdf` にして、そのプラグインと試験だけに結び付ける。Linux では libnetcdf がなければ、このプラグインだけが読み込めない。
 
 周波数ごとの表を持つデータでは、グラフは元の点を直線で結び、統計、積算、2次元頻度、フィルター、計算式は元の点で計算する。`CHsDataMF::AssignGroupView`（1つのグループを普通の表に見せる）と `CHsGroupViews` を通して、1つの周波数のデータと同じ計算の関数を使う。引き伸ばしの要る保存と編集の前には `IHsProgress::OnExpand` か `HsConfirmExpand` で確認する。
 
@@ -73,9 +78,14 @@ TMD以外の形式はプラグインで読む。本体には入っていない�
 | ファイル | 内容 |
 |---|---|
 | `HsImport` | プラグインの登録と、形式を判定して読む入口 |
-| `HsImportPlugin.h` | 本体とプラグインの境界（C の形）。版2。版1のプラグインも使える |
+| `HsImportPlugin.h` | 本体とプラグインの境界（C の形）。版4。版1からのプラグインを使える |
+| `HsTextCfg` | 区切りテキストの読込設定の推定と、`MF_TXT.cfg` への差し込み。設定の画面と `HsReadMF_TXT` が使う |
 | `HsImportCommon`、`HsImportCfg`、`HsImportOld` | 各形式が共用する行の読み方、設定ファイル、旧版と同じ変換 |
 | `HsTmdImage` | 読んだ内容をTMDの形に組み立てる |
+| `HsMseedMeta`、`HsStationTable` | miniSEED の設定、観測点とチャンネルと震源の表 |
+| `HsMseedCalc`、`HsSeismicCalc` | 読込時の計算。`HsSeismicCalc` は微分、積分、合成、震度の計算そのもので、形式に依存しない |
+| `HsMseedClip` | 振り切れの検出 |
+| `HsMseedInternal.h` | miniSEED の読込みの中で共用する型 |
 
 設定ファイル（UTF-8。Shift_JIS のcfgも読める）の元は `plugin/cfg/` にある。ビルドすると `plugins` のプラグインと同じ場所に出て、試験用の写しがビルドのフォルダーの `cfg/` に出る。`MF_TXT.cfg` は「JEPXスポット」と旧版の区分の1つ、`MSEED.cfg` と `NETCDF.cfg` は新版で加えたもの。
 
@@ -97,12 +107,14 @@ TMD以外の形式はプラグインで読む。本体には入っていない�
 |---|---|---|
 | `base/` | `HsString`、`HsStringArray`、`HsArray`、`HsFile` | `include` の `HsString`、`HsArray`、`HsBufferedFile` |
 | | `HsConv`、`HsNumText` | 新規。文字コードの変換と、VC6と同じ数値の文字列化 |
+| | `HsParallel`、`HsCrc32` | 新規。複数のスレッドへの割り振り、CRC-32 |
 | `HsMisc/` | `HsProfile`、`BalloonTip` | `Lib/HsMisc` の `HsProfile`、`HsBalloonHelp` |
 | | `HsProgress` | 新規。進捗の通知と中止の窓口 |
 | `HsMath/` | `HsMathVC6` | 新規。VC6と同じ結果になる数学関数 |
 | `HsFuncParser/` | `HsFuncParser`、`HsFuncParserFunc`、`HsFuncParserTables` | `Lib/HsFuncParser` |
 | `HsMeas/` | `HsDataMF`、`HsScaleData`、`HsTmdFormat`、`HsTmdText`、`HsValueText`、`HsNifsq8`、`HsDateTime`（日時と経過時間の文字列、時間帯。新版で追加） | `Lib/HsMeas` の `HsDataMF`、`HsScaleData`、`TMD.h`、`HsNifsq8Ex`、`include` の `Nifsq8` |
 | | `HsDataEdit`、`HsFilter`、`HsSaveTmd`、`HsSaveText`、`HsAnalResult` | `HsDataMF` の結合、フィルター、保存を分けたもの |
+| | `HsDataGroup`、`HsBlosc2`、`HsExtInfo`、`HsEpicenter` | 新規。周波数ごとの表（欠測の塊を省ける）、BLOSC2 の圧縮、チャンネルの拡張情報、震央距離と方位 |
 | | `HsFftBand` | 新規。PocketFFT で周波数の範囲を残す。`include/HsMath` の `HSMFFT4` の代わり |
 | | `HsGroupEdit` | 新規。周波数の違うチャンネルを持つデータの編集 |
 | | `HsFormulaAnal`、`HsFuncParserEx`、`HsIntegralData`、`HsLineChartCfg`、`HsReadLine` | `Lib/HsMeas` の同じ名前のもの（`HsReadLine` は `HsDataReadLine`） |

@@ -94,6 +94,8 @@ public:
 	{
 		return m_bExpandOk || HsConfirmExpand(m_pParent, nNow, nExpanded, false);
 	}
+	//	窓を出すまでの時間 [ms] を変える
+	void	SetDelay(long nDelay)	{ m_nDelay = nDelay;	}
 	//	画面側で先に確認したときは、もう聞かない
 	void	ApproveExpand()		{ m_bExpandOk = true;	}
 
@@ -106,6 +108,7 @@ private:
 	HsProgressStage						m_stage;						// 段に分ける処理の内容
 	bool								m_bStage	= false;			// true:段の内容がある
 	bool								m_bExpandOk	= false;			// true:引き伸ばしは確認済み
+	long								m_nDelay	= -1;				// 窓を出すまでの時間 [ms]。負は既定
 	wxScopedPtr<CHsProgressWnd>			m_pWnd;		// このクラスの寿命で閉じる
 };
 

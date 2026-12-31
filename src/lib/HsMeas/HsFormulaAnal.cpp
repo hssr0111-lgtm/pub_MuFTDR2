@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <new>
 #include <utility>
 
@@ -303,11 +304,14 @@ namespace
 	//			pdVal	: 値の格納先
 	//			pParam	: HsStepContext
 	// [戻値]	true
-	// [備考]	有効範囲の外の値もそのまま返す(直接の読み出しと同じ)。ほかの引数は使わない
+	// [備考]	欠測は非数にする(直接の読み出しと同じ)。ほかの引数は使わない
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	bool GetRowData(int /*nDtIdx*/, int nIdx, int /*nType*/, int64_t nPos, double* pdVal, void* pParam)
 	{
-		static_cast<const HsStepContext*>(pParam)->Read(nIdx, nPos, *pdVal);
+		if (!static_cast<const HsStepContext*>(pParam)->Read(nIdx, nPos, *pdVal))
+		{
+			*pdVal = std::numeric_limits<double>::quiet_NaN();
+		}
 		return true;
 	}
 

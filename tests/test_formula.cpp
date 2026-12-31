@@ -10,6 +10,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <map>
 #include <set>
 #include <string>
@@ -1056,9 +1057,14 @@ namespace
 		int			nBad	= 0;
 		for (int64_t y = 0; y < data.GetSteps(); ++y)
 		{
-			const float		f	= y < 3 ? 0.0f : static_cast<float>(data.GetData(0, y) + data.GetData(1, y));
+			double			a	= 0.0;
+			double			b	= 0.0;
+			const bool		bA	= data.GetData(0, y, a);
+			const bool		bB	= data.GetData(1, y, b);
+			const float		f	= y < 3 ? 0.0f : static_cast<float>(a + b);
 			const double	d	= work.GetData(nOut, y);
-			nBad += d != static_cast<double>(f);
+			// 欠測を読んだ行は非数
+			nBad += (y >= 3 && !(bA && bB)) ? !std::isnan(d) : d != static_cast<double>(f);
 		}
 		HS_CHECK(nBad == 0);
 		// 途中の中止では変わらない
@@ -1113,6 +1119,226 @@ namespace
 	}
 }
 
+namespace
+{
+	// 欠測=========================================================================================
+	constexpr double	HS_NAN	= std::numeric_limits<double>::quiet_NaN();
+
+	// 非数どうしも等しいとみなす
+	bool SameValue(double d, double dWant)
+	{
+		return std::isnan(dWant) ? std::isnan(d) : d == dWant;
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	CalcMissing
+	// [機能]	出力を加えて式を適用する
+	// [引数]	data		: 対象のデータ
+	//			aOut		: 出力の TAG
+	//			pszFormula	: 毎ステップ式
+	//			nThreads	: スレッド数
+	//			pUsed		: 使ったスレッド数の格納先。nullptr 可
+	// [戻値]	true:成功
+	// [備考]	事前式は s=0
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	bool CalcMissing(CHsDataMF& data, const std::vector<const char*>& aOut, const char* pszFormula, int nThreads = 0,
+		int* pUsed = nullptr)
+	{
+		CHsFormulaAnal	FA;
+		for (const char* pszTag : aOut)
+		{
+			FA.AddOutput(pszTag, pszTag, "", 0, 100, -1);
+		}
+		FA.SetPreFormaula("s=0");
+		FA.SetFormaula(pszFormula);
+		FA.SetThreads(nThreads);
+		const bool	bOk	= FA.CalcSingleData(data, 0, data.GetSteps()) == EHsCalcResult::Ok;
+		if (pUsed)
+		{
+			*pUsed = FA.GetUsedThreads();
+		}
+		return bOk;
+	}
+
+	// TAG のチャンネルの値が、aWant と同じか
+	bool CheckChannel(const CHsDataMF& data, const char* pszTag, const std::vector<double>& aWant)
+	{
+		const int	nCh	= data.Tag2Index(pszTag);
+		bool		bOk	= nCh >= 0;
+		for (size_t i = 0; bOk && i < aWant.size(); ++i)
+		{
+			const double	d	= data.GetData(nCh, static_cast<int64_t>(i));
+			if (!SameValue(d, aWant[i]))
+			{
+				std::printf("NG %s[%d] = %.17g, want %.17g\n", pszTag, static_cast<int>(i), d, aWant[i]);
+				bOk = false;
+			}
+		}
+		return bOk;
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	TestMissingGroups
+	// [機能]	周波数の違うグループと、欠測の塊を省いた表で、欠測を読む
+	// [引数]	temp	: 作業用のフォルダー
+	// [戻値]	なし
+	// [備考]	A は 10Hz、B は 5Hz。A は 1000 点目から先が欠測(省いた表でも同じ結果になる)
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	void TestMissingGroups(const fs::path& temp)
+	{
+		constexpr int64_t	STEPS	= 200000;
+		HSS_TMD_DATAINFO	a		= HsTestInfo("A");
+		a.fMinLimit	= 0.0f;
+		a.fMaxLimit	= 60000.0f;
+		HSS_TMD_DATAINFO	b		= a;
+		std::strcpy(b.szTagName, "B");
+		CHsDataMF	base;
+		HS_CHECK(HsTestLoadU16(base, temp, { a, b }, { 1, 2 }));
+		CHsScaleDataArray	aCh;
+		aCh.Add(base.GetChannel(0));
+		aCh.Add(base.GetChannel(1));
+		CHsIntArray	anGroup;
+		anGroup.Add(0);
+		anGroup.Add(1);
+		CHsScaleDataArray	aOffset	= aCh;
+		CHsDWordArray		adwStep;
+		HS_CHECK(CHsDataMF::MakeGroupOffsets(aOffset, anGroup, 2, adwStep));
+		// A は1000点目まで値があり、3の倍数の点は欠測。B は5の倍数の点が欠測
+		const auto	ValueA	= [](int64_t i) { return (i < 1000 && i % 3 != 0) ? static_cast<int>(i % 100) + 1 : 0; };
+		const auto	ValueB	= [](int64_t i) { return i % 5 != 0 ? static_cast<int>(i % 50) + 1 : 0; };
+		CHsArray<HsDataGroupInput>	aInput;
+		HS_CHECK(aInput.SetSize(2));
+		for (int g = 0; g < 2; ++g)
+		{
+			HsDataGroupInput&	input	= aInput[g];
+			input.dSmpRate	= g == 0 ? 10.0 : 5.0;
+			input.nRateType	= HS_TMD_TIME_SEC;
+			input.nRows		= g == 0 ? STEPS : STEPS / 2;
+			HS_CHECK(input.abData.SetSize(input.nRows * adwStep[g]));
+			for (int64_t r = 0; r < input.nRows; ++r)
+			{
+				aOffset[g].SetValue(input.abData.GetData() + r * adwStep[g], g == 0 ? ValueA(r) : ValueB(r));
+			}
+		}
+		HSS_TMD_HEADER	header	= base.GetFileHeader();
+		header.cSmpRateType		= HS_TMD_TIME_SEC;
+		CHsDataMF	dense;
+		HS_CHECK(dense.AssignGroups(header, aCh, anGroup, aInput, STEPS) == EHsLoadResult::Ok);
+		CHsDataMF	sparse	= dense;
+		const uint16_t	blank	= 0;
+		HS_CHECK(sparse.MakeSparse(0, reinterpret_cast<const uint8_t*>(&blank)) && sparse.IsSparse());
+
+		for (const CHsDataMF* pSrc : { &dense, &sparse })
+		{
+			CHsDataMF	work	= *pSrc;
+			HS_CHECK(CalcMissing(work, { "C", "D" }, "C=A+valid(B,0)\nD=valid(A,-1)"));
+			bool	bOk	= true;
+			const int	nC	= work.Tag2Index("C");
+			const int	nD	= work.Tag2Index("D");
+			for (int64_t i = 0; bOk && i < 3000; ++i)
+			{
+				const int	nA	= ValueA(i);
+				const int	nB	= ValueB(i / 2);
+				bOk = SameValue(work.GetData(nC, i), nA == 0 ? HS_NAN : nA + nB)
+					&& work.GetData(nD, i) == (nA == 0 ? -1 : nA);
+			}
+			HS_CHECK(bOk);
+		}
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	TestMissingThreads
+	// [機能]	欠測のあるデータで、複数のスレッドの結果が1スレッドと同じことを確かめる
+	// [引数]	temp	: 作業用のフォルダー
+	// [戻値]	なし
+	// [備考]	なし
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	void TestMissingThreads(const fs::path& temp)
+	{
+		constexpr int		STEPS	= 500000;
+		HSS_TMD_DATAINFO	a		= HsTestInfo("A");
+		a.fMinLimit	= 0.0f;
+		a.fMaxLimit	= 60000.0f;
+		std::vector<uint16_t>	raw(STEPS);
+		for (int i = 0; i < STEPS; ++i)
+		{
+			raw[static_cast<size_t>(i)] = static_cast<uint16_t>(i % 7);
+		}
+		CHsDataMF	DT;
+		HS_CHECK(HsTestLoadU16(DT, temp, { a }, raw));
+		const char*	pszFormula	= "C=A*2+1\nD=valid(C,-1)\nE=(A==3)+(A>3)";
+		CHsDataMF	one		= DT;
+		CHsDataMF	many	= DT;
+		int			nUsed	= 0;
+		HS_CHECK(CalcMissing(one, { "C", "D", "E" }, pszFormula, 1));
+		HS_CHECK(CalcMissing(many, { "C", "D", "E" }, pszFormula, 8, &nUsed) && nUsed > 1);
+		HS_CHECK(one.GetRawSize() == many.GetRawSize()
+			&& std::memcmp(one.GetRawData(), many.GetRawData(), static_cast<size_t>(one.GetRawSize())) == 0);
+		HS_CHECK(std::isnan(one.GetData(1, 7)) && one.GetData(2, 7) == -1 && one.GetData(2, 8) == 3);
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	TestMissing
+	// [機能]	欠測の値を読む式、valid() 関数、グループのあるデータ、複数のスレッドを確かめる
+	// [引数]	temp	: 作業用のフォルダー
+	// [戻値]	なし
+	// [備考]	記録値 0 が欠測になる整数のチャンネルを使う
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	void TestMissing(const fs::path& temp)
+	{
+		HSS_TMD_DATAINFO	a	= HsTestInfo("A");
+		a.fMinLimit	= 0.0f;
+		a.fMaxLimit	= 60000.0f;
+		HSS_TMD_DATAINFO	b	= a;
+		std::strcpy(b.szTagName, "B");
+		CHsDataMF	DT;
+		HS_CHECK(HsTestLoadU16(DT, temp, { a, b }, { 1, 10, 0, 20, 3, 0, 60000, 40, 5, 50 }));
+		const double	N	= HS_NAN;
+
+		// 欠測の値は非数になる。出力に書いた値を、同じステップで読める-----------------------------
+		CHsDataMF	work	= DT;
+		HS_CHECK(CalcMissing(work, { "C", "D", "E", "V", "G" },
+			"C=A+B\nD=A>2\ns=s+valid(A,0)\nE=s\nV=valid(A,-1)\nG=valid(C,-2)"));
+		HS_CHECK(CheckChannel(work, "C", { 11, N, N, N, 55 }));
+		HS_CHECK(CheckChannel(work, "D", { 0, 0, 1, 0, 1 }));		// 非数との > は 0
+		HS_CHECK(CheckChannel(work, "E", { 1, 1, 4, 4, 9 }));
+		HS_CHECK(CheckChannel(work, "V", { 1, -1, 3, -1, 5 }));
+		HS_CHECK(CheckChannel(work, "G", { 11, -2, -2, -2, 55 }));
+		// 非数を記録したチャンネルを読み直しても同じ
+		HS_CHECK(CalcMissing(work, { "H" }, "H=valid(C,-3)"));
+		HS_CHECK(CheckChannel(work, "H", { 11, -3, -3, -3, 55 }));
+
+		// valid という名前の変数と TAG は、今までどおり使える---------------------------------------
+		work = DT;
+		HS_CHECK(CalcMissing(work, { "F", "G" }, "valid=5\nF=valid+valid(B,valid)\nG = valid + 1"));
+		HS_CHECK(CheckChannel(work, "F", { 15, 25, 10, 45, 55 }));
+		HS_CHECK(CheckChannel(work, "G", { 6, 6, 6, 6, 6 }));
+		HSS_TMD_DATAINFO	v	= a;
+		std::strcpy(v.szTagName, "valid");
+		CHsDataMF	named;
+		HS_CHECK(HsTestLoadU16(named, temp, { v }, { 7, 0, 9 }));
+		HS_CHECK(CalcMissing(named, { "F" }, "F=valid(valid,-1)+valid"));
+		HS_CHECK(CheckChannel(named, "F", { 14, N, 18 }));
+		// 引数が足りなければ 0。無限大も置き換える
+		work = DT;
+		HS_CHECK(CalcMissing(work, { "F", "G" }, "F=valid(A)\nG=valid(B/(B-B),-4)"));
+		HS_CHECK(CheckChannel(work, "F", { 0, 0, 0, 0, 0 }));
+		HS_CHECK(CheckChannel(work, "G", { -4, -4, -4, -4, -4 }));
+
+		// Step が 2 以上は、有効な点だけの平均(今までと同じ)---------------------------------------
+		work = DT;
+		CHsFormulaAnal	step;
+		step.AddOutput("C", "", "", 0, 100, -1);
+		step.SetFormaula("C=A");
+		step.SetStep(2);
+		HS_CHECK(step.CalcSingleData(work, 0, work.GetSteps()) == EHsCalcResult::Ok);
+		HS_CHECK(CheckChannel(work, "C", { 1, 1, 3, 3, 5 }));
+
+		TestMissingGroups(temp);
+		TestMissingThreads(temp);
+	}
+}
+
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 // [関数]	main
 // [機能]	計算式の試験を実行する。正解データやサンプルがない分は飛ばす
@@ -1129,6 +1355,7 @@ int main()
 	TestLimits();
 	TestIndependent();
 	TestAnal(temp);
+	TestMissing(temp);
 	TestBrokenFile(temp);
 	TestParallel(temp);
 

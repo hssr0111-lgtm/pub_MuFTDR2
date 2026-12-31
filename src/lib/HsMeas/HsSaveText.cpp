@@ -6,6 +6,8 @@
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 #include "lib/HsMeas/HsSaveText.h"
 
+#include <cmath>
+#include <limits>
 #include <new>
 
 #include "lib/HsMeas/HsValueText.h"
@@ -55,7 +57,7 @@ namespace
 //			option		: 範囲、間隔、区切り文字、文字コードの指定
 //			pProgress	: 進捗の通知先。nullptr なら通知しない
 // [戻値]	保存の結果
-// [備考]	失敗と中止ではファイルを変えない
+// [備考]	失敗と中止ではファイルを変えない。欠測(有効範囲の外と非数)は、前後の文字列も書かずに空欄にする
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 EHsSaveResult HsSaveText(const CHsDataMF& data, const char* pszUtf8Path, const HsTextSaveOption& option,
 	IHsProgress* pProgress)
@@ -133,7 +135,7 @@ EHsSaveResult HsSaveText(const CHsDataMF& data, const char* pszUtf8Path, const H
 			}
 			const int64_t	y		= nStart + i * nStep;
 			const int64_t	nPos	= (option.bFromZero ? y - nStart : y) + (nStep > 1 ? nStep / 2 : 0);
-			// 2行以上の間隔は、全チャンネルの平均を求める------------------------------------------
+			// 2行以上の間隔は、全チャンネルの有効な値の平均を求める。1点もなければ非数------------
 			if (nStep > 1)
 			{
 				// 末尾はデータの終わりまで(指定の終了を超えることがある)
@@ -141,11 +143,17 @@ EHsSaveResult HsSaveText(const CHsDataMF& data, const char* pszUtf8Path, const H
 				for (int x = 0; x < nChannels; ++x)
 				{
 					double	dSum	= 0;
+					int64_t	nValid	= 0;
 					for (int64_t l = 0; l < nCount; ++l)
 					{
-						dSum += data.GetData(x, y + l);
+						double	dVal	= 0;
+						if (data.GetData(x, y + l, dVal))
+						{
+							dSum += dVal;
+							++nValid;
+						}
 					}
-					adAvg[x] = dSum / static_cast<double>(nCount);
+					adAvg[x] = nValid > 0 ? dSum / static_cast<double>(nValid) : std::numeric_limits<double>::quiet_NaN();
 				}
 			}
 			// 時間の列と、保存対象の値-------------------------------------------------------------
@@ -157,9 +165,13 @@ EHsSaveResult HsSaveText(const CHsDataMF& data, const char* pszUtf8Path, const H
 				const double		dValue	= nStep > 1 ? adAvg[nCh]
 					: data.GetData(nCh, y);
 				writer.strBuf += pszDel;
-				writer.strBuf += scale.GetPreString();
-				writer.strBuf += HsFormatByDigit(scale.GetDigit(), dValue);
-				writer.strBuf += scale.GetPostString();
+				// 欠測は空欄
+				if (nStep > 1 ? !std::isnan(dValue) : scale.IsValidValue(dValue))
+				{
+					writer.strBuf += scale.GetPreString();
+					writer.strBuf += HsFormatByDigit(scale.GetDigit(), dValue);
+					writer.strBuf += scale.GetPostString();
+				}
 			}
 			writer.strBuf += "\n";
 			// 大きくなったら途中で書き出す

@@ -152,6 +152,27 @@ bool HsImportIsUtf8(const CHsByteArray& abText)
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	HsImportUtf8ToSjis
+// [機能]	UTF-8 の文字列を、似た文字への置換えをしてから Shift_JIS にする
+// [引数]	pszUtf8	: UTF-8 の文字列
+// [戻値]	Shift_JIS の文字列
+// [備考]	² は 2、³ は 3、µ(U+00B5)は μ(U+03BC)。ほかの Shift_JIS にない文字は '?' になる
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+CHsString HsImportUtf8ToSjis(const char* pszUtf8)
+{
+	// 置き換える文字の1byte目がなければ、写しを作らない
+	if (!std::strchr(pszUtf8, '\xC2'))
+	{
+		return CHsConv::Utf8ToSjis(pszUtf8);
+	}
+	CHsString	str	= pszUtf8;
+	str.Replace("\xC2\xB2", "2");
+	str.Replace("\xC2\xB3", "3");
+	str.Replace("\xC2\xB5", "\xCE\xBC");
+	return CHsConv::Utf8ToSjis(str);
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 // [関数]	CHsImportTextReader::Open
 // [機能]	ファイルを開き、読込みの状態を初期化する
 // [引数]	pszUtf8Path	: ファイルのパス(UTF-8)

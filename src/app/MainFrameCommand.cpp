@@ -31,6 +31,7 @@ namespace
 	constexpr unsigned	NEED_MULTI		= 1u << 9;		// 複数区間解析の条件がある
 	constexpr unsigned	NEED_IDC		= 1u << 10;		// 積算の条件がある
 	constexpr unsigned	NEED_FILTER		= 1u << 11;		// フィルター設定の条件がある
+	constexpr unsigned	NEED_EVENT		= 1u << 12;		// イベント一覧にイベントがある
 
 	//-----------------------------------------------------------------------------------------------------------------
 	//	目的:	履歴の項目が使える条件。種類ごとに、使える画面が違う。EHsHistory の順
@@ -79,6 +80,7 @@ const CMainFrame::SCommand* CMainFrame::GetCommands(size_t& nCount)
 		{ ID_FILE_REOPEN,			NEED_NONE,							[](CMainFrame& f) { f.Reopen(); },
 			nullptr,
 			[](CMainFrame& f) { return !f.m_doc.GetPath().IsEmpty(); } },
+		{ ID_TEXT_CFG,				NEED_NONE,							[](CMainFrame& f) { f.OnTextCfg(); } },
 		{ ID_FORCE_COPY,			NEED_NONE,
 			[](CMainFrame& f) { f.m_bForceCopy = !f.m_bForceCopy; },
 			[](CMainFrame& f) { return f.m_bForceCopy; } },
@@ -89,6 +91,7 @@ const CMainFrame::SCommand* CMainFrame::GetCommands(size_t& nCount)
 		{ wxID_SAVE,				NEED_DATA,							[](CMainFrame& f) { f.Save(); } },
 		{ wxID_SAVEAS,				NEED_DATA,							[](CMainFrame& f) { f.SaveAs(); } },
 		{ ID_SAVE_TEXT,				NEED_DATA,							[](CMainFrame& f) { f.SaveText(); } },
+		{ ID_EXT_SAVE_SVG,				NEED_DATA | NEED_EXT,				[](CMainFrame& f) { f.SaveSvg(); } },
 		{ ID_SAVE_DISPLAY,			NEED_GRAPH,							[](CMainFrame& f) { f.SaveDisplayRange(); } },
 		{ ID_SET_SAVE_RANGE,		NEED_GRAPH,							[](CMainFrame& f) { f.SetSaveRange(); } },
 		// 貼り付けと編集モード---------------------------------------------------------------------
@@ -223,6 +226,11 @@ const CMainFrame::SCommand* CMainFrame::GetCommands(size_t& nCount)
 		{ ID_HIST2D,				NEED_GRAPH,							[](CMainFrame& f) { f.OnHist2D(); } },
 		{ ID_VIEW_SHOW_SELECTED,	NEED_NONE,							[](CMainFrame& f) { f.ToggleShowSelected(); },
 			[](CMainFrame& f) { return f.m_doc.Anal().bShowSelected; } },
+		{ ID_SPECTRUM,				NEED_DATA,							[](CMainFrame& f) { f.OnSpectrum(); } },
+		// イベント一覧-----------------------------------------------------------------------------
+		{ ID_EVENT_LIST,			NEED_DATA,							[](CMainFrame& f) { f.OnEventList(); } },
+		{ ID_EVENT_PREV,			NEED_GRAPH | NEED_EVENT,			[](CMainFrame& f) { f.JumpEvent(false); } },
+		{ ID_EVENT_NEXT,			NEED_GRAPH | NEED_EVENT,			[](CMainFrame& f) { f.JumpEvent(true); } },
 		// 演算処理---------------------------------------------------------------------------------
 		{ ID_FORMULA_OPEN,			NEED_NONE,							[](CMainFrame& f) { f.OnOpenFormula(); },
 			[](CMainFrame& f) { return f.m_doc.Anal().formula.IsValid(); } },
@@ -257,6 +265,9 @@ const CMainFrame::SCommand* CMainFrame::GetCommands(size_t& nCount)
 		{ ID_ADD_BLANK,				NEED_DATA,							[](CMainFrame& f) { f.OnAddBlank(); } },
 		{ ID_ADD_CHANNEL,			NEED_DATA,							[](CMainFrame& f) { f.OnAddChannel(); } },
 		{ ID_REMOVE_NODATA,			NEED_DATA,							[](CMainFrame& f) { f.OnRemoveNoData(); } },
+		{ ID_CHANNEL_EXT,			NEED_DATA,							[](CMainFrame& f) { f.OnChannelExt(); },
+			nullptr,
+			[](CMainFrame& f) { return f.GetExtChannel() >= 0; } },
 		// その他-----------------------------------------------------------------------------------
 		{ wxID_ABOUT,				NEED_NONE,							[](CMainFrame& f) { f.OnAbout(); } },
 		{ ID_PLUGIN_INFO,			NEED_NONE,							[](CMainFrame& f) { f.OnPluginInfo(); } },
@@ -314,6 +325,7 @@ unsigned CMainFrame::GetCommandState()
 	Set(NEED_MULTI, anal.multi.IsMulti());
 	Set(NEED_IDC, anal.idc.IsValid());
 	Set(NEED_FILTER, !anal.filterList.IsEmpty());
+	Set(NEED_EVENT, !anal.event.aEvent.IsEmpty());
 	return nState;
 }
 

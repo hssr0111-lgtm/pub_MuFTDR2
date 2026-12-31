@@ -22,12 +22,15 @@
 #include <wx/checkbox.h>
 #include <wx/choice.h>
 #include <wx/dcmemory.h>
+#include <wx/ffile.h>
 #include <wx/grid.h>
 #include <wx/image.h>
 #include <wx/listbox.h>
 #include <wx/menu.h>
+#include <wx/splitter.h>
 #include <wx/stopwatch.h>
 #include <wx/textctrl.h>
+#include <wx/textfile.h>
 #ifdef _WIN32
 #include <wx/msw/wrapwin.h>
 #endif
@@ -40,7 +43,11 @@
 #include "HsTest.h"
 #include "HsTestTmd.h"
 #include "HsTestUi.h"
+#include "EventListDlg.h"
 #include "MainFrame.h"
+#include "SpectrumDlg.h"
+#include "SpectrumGraph.h"
+#include "SpectrumPictureDlg.h"
 #include "UiHost.h"
 #include "core/HsAnalTable.h"
 
@@ -57,7 +64,22 @@ namespace
 	{
 	public:
 		void Message(wxWindow*, const wxString& str, long) override		{ astrMessage.Add(str);	}
+		bool AskFont(wxWindow*, CHsGraphFont& font, bool) override
+		{
+			if (adwFontHeight.empty())
+			{
+				return false;
+			}
+			font.nHeight = adwFontHeight.front();
+			adwFontHeight.erase(adwFontHeight.begin());
+			return true;
+		}
 		bool SetClipboard(const wxString& str) override					{ strClip = str; return true;	}
+		bool SetClipboardPicture(wxWindow*, const CHsGraphPicture& picture) override
+		{
+			nPicture += HsTestVector(picture).IsEmpty() ? 0 : 1;
+			return true;
+		}
 		bool GetClipboard(wxString& str) override						{ str = strClip; return true;	}
 		void WarpPointer(wxWindow&, const wxPoint&) override			{}
 		bool IsAltDown() override										{ return false;	}
@@ -161,6 +183,8 @@ namespace
 		std::deque<std::function<int(wxDialog&)>>	adlg;					// 設定画面を操作する関数。開くごとに先頭から使う
 		std::function<void()>					fnProgress;					// 解析の進捗のたびに呼ぶ関数
 		int										nProgress = 0, nDialog = 0;	// 進捗の通知と、設定画面を開いた回数
+		std::vector<int>						adwFontHeight;				// 次に選ぶフォントの大きさ [1/10pt]
+		int										nPicture = 0;				// 図をコピーした回数
 		bool									bCancel = false;			// 解析を中止する
 	};
 
@@ -494,6 +518,7 @@ namespace
 	{
 		// 使えないコマンドと、使えるコマンド-------------------------------------------------------
 		for (const int nId : { ID_STAT, ID_STAT_BETWEEN, ID_STAT_ALTERNATE, ID_STAT_RANGE, ID_FILTER, ID_HIST2D,
+			ID_EVENT_LIST, ID_EVENT_PREV, ID_EVENT_NEXT,
 			ID_COPY_STAT, ID_FORMULA_RUN, ID_FORMULA_IN_RANGE, ID_FILTER_RUN, ID_MULTI_RUN, ID_INTEG_CLOSE, ID_INTEG_RUN })
 		{
 			HS_CHECK(!Enabled(frame, nId));
@@ -1452,6 +1477,7 @@ namespace
 		frame.GetEventHandler()->ProcessEvent(event);
 		HS_CHECK(Has("統計データ全コピー") && Has("解析/データクリップ(C)...") && Has("解析/統計処理(A)...") && Has("解析/演算処理")
 			&& Has("解析/積算計算") && Has("解析/複数区間解析") && Has("解析/フィルタリング(F)..."));
+		HS_CHECK(Has("解析/スペクトル..."));
 		// 結果-------------------------------------------------------------------------------------
 		frame.SwitchView(VIEW_RESULT);
 		Right(frame.GetResult().GetGrid(0).GetGrid());
@@ -1962,6 +1988,394 @@ namespace
 	// [戻値]	なし
 	// [備考]	なし
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	TestEvents
+	// [機能]	イベント一覧の条件の画面、結果のページ、行からグラフへの移動、前後の移動、コピーを確かめる
+	// [引数]	frame	: メインウィンドウ
+	// [戻値]	なし
+	// [備考]	欠測が3か所ある 2000点のデータと、震度のチャンネルを使う
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	void TestEvents(CMainFrame& frame)
+	{
+		// データ-----------------------------------------------------------------------------------
+		std::vector<HSS_TMD_DATAINFO>	info	= { HsTestInfo("ACC"), HsTestInfo("STN_INT") };
+		for (HSS_TMD_DATAINFO& item : info)
+		{
+			item.fMax		= 65535.0f;
+			item.fFull		= 65535.0f;
+			item.fMinLimit	= -1.0f;
+			item.fMaxLimit	= 60000.0f;
+		}
+		std::vector<uint16_t>	data;
+		for (int i = 0; i < 2000; ++i)
+		{
+			const bool	bGap	= i == 0 || i == 200 || i == 600;
+			data.push_back(static_cast<uint16_t>(bGap ? 65535 : i % 700));
+			data.push_back(static_cast<uint16_t>(i < 600 ? 3 : 5));
+		}
+		const fs::path	dir	= s_dir / "events";
+		fs::create_directories(dir);
+		CHsDataMF	mf;
+		HS_CHECK(HsTestLoadU16(mf, dir, info, data));
+		HS_CHECK(frame.OpenFile(ToWx(dir / "t.tmd")));
+		CMuFTDRDoc&		doc		= frame.GetDoc();
+		CAnalysisState&	anal	= doc.Anal();
+		doc.EditFileInfo(EHsFileItem::StartTime, "2026/01/02-03:04:05");
+		doc.SetModified(false);
+		HS_CHECK(Enabled(frame, ID_EVENT_LIST) && !Enabled(frame, ID_EVENT_PREV) && !Enabled(frame, ID_EVENT_NEXT));
+
+		// 取消では何も変わらない-------------------------------------------------------------------
+		frame.SwitchView(VIEW_GRAPH);
+		s_ui.adlg.push_back([](wxDialog& dlg)
+		{
+			HS_CHECK(dynamic_cast<CEventListDlg*>(&dlg) != nullptr);
+			Choose(dlg, CEventListDlg::ID_KIND, 1);
+			return static_cast<int>(wxID_CANCEL);
+		});
+		Menu(frame, ID_EVENT_LIST);
+		HS_CHECK(!anal.event.bDone && anal.eventCond.eKind == EHsEventKind::Missing && frame.GetView() == VIEW_GRAPH);
+
+		// 条件の画面。欠測の長さは、欠測で区切るときだけ-------------------------------------------
+		s_ui.adlg.push_back([](wxDialog& dlg)
+		{
+			wxWindow*	pMissing	= dlg.FindWindow(CEventListDlg::ID_MISSING);
+			Choose(dlg, CEventListDlg::ID_KIND, 2);
+			HS_CHECK(!pMissing->IsEnabled());
+			CaptureOffscreen(dlg, "dlg_event_pair");
+			Choose(dlg, CEventListDlg::ID_KIND, 0);
+			HS_CHECK(pMissing->IsEnabled());
+			CaptureOffscreen(dlg, "dlg_event");
+			return Ok(dlg);
+		});
+		Menu(frame, ID_EVENT_LIST);
+		HS_CHECK(frame.GetView() == VIEW_RESULT && frame.GetResult().GetPage() == RESULT_EVENT);
+		HS_CHECK(anal.event.aEvent.GetSize() == 3 && Table(frame, RESULT_EVENT).GetRows() == 4);
+		HS_CHECK(Table(frame, RESULT_EVENT).GetText(2, CHsEventTable::COL_START) == "201");
+		HS_CHECK(Table(frame, RESULT_EVENT).GetText(2, CHsEventTable::COL_STATION) == "STN_INT");
+		HS_CHECK(Enabled(frame, ID_EVENT_NEXT) == false);		// グラフの画面だけ
+		frame.SetClientSize(frame.FromDIP(wxSize(960, 600)));
+		CaptureOffscreen(frame, "res_event");
+
+		// コピー-----------------------------------------------------------------------------------
+		CTableGrid&	table	= frame.GetResult().GetGrid(RESULT_EVENT);
+		wxGrid&		grid	= table.GetGrid();
+		grid.SelectRow(2);
+		s_ui.strClip.clear();
+		Menu(frame, wxID_COPY);
+		HS_CHECK(s_ui.strClip.Contains("201") && s_ui.strClip.Contains("STN_INT"));
+
+		// 行の Enter とダブルクリックで、区間を表示する--------------------------------------------
+		grid.SetGridCursor(2, 1);
+		Key(grid, wxEVT_KEY_DOWN, WXK_RETURN);
+		HS_CHECK(frame.GetView() == VIEW_GRAPH && doc.GetStart() == 182 && doc.GetEnd() == 618);
+		Menu(frame, ID_VIEW_PREVIOUS);
+		HS_CHECK(doc.GetStart() == 0 && doc.GetEnd() == 1999);
+		frame.SwitchView(VIEW_RESULT);
+		wxGridEvent	event(grid.GetId(), wxEVT_GRID_CELL_LEFT_DCLICK, &grid, 1, 1);
+		grid.GetEventHandler()->ProcessEvent(event);
+		HS_CHECK(frame.GetView() == VIEW_GRAPH && doc.GetStart() == 0 && doc.GetEnd() == 216);
+
+		// 前後のイベント---------------------------------------------------------------------------
+		HS_CHECK(Enabled(frame, ID_EVENT_PREV) && Enabled(frame, ID_EVENT_NEXT));
+		Menu(frame, ID_EVENT_NEXT);
+		HS_CHECK(doc.GetStart() == 182 && doc.GetEnd() == 618);
+		Menu(frame, ID_EVENT_NEXT);
+		const int64_t	nStart	= doc.GetStart();
+		HS_CHECK(nStart > 182);
+		Menu(frame, ID_EVENT_NEXT);			// この先はない
+		HS_CHECK(doc.GetStart() == nStart);
+		Menu(frame, ID_EVENT_PREV);
+		HS_CHECK(doc.GetStart() == 182 && doc.GetEnd() == 618);
+		CaptureOffscreen(frame, "graph_event");
+
+		// 中止では前の一覧を保つ。読み直すと消える-------------------------------------------------
+		s_ui.adlg.push_back([](wxDialog& dlg)
+		{
+			Choose(dlg, CEventListDlg::ID_KIND, 1);
+			return Ok(dlg);
+		});
+		s_ui.bCancel = true;
+		Menu(frame, ID_EVENT_LIST);
+		s_ui.bCancel = false;
+		HS_CHECK(anal.event.aEvent.GetSize() == 3 && frame.GetView() == VIEW_GRAPH);
+		HS_CHECK(frame.OpenFile(ToWx(s_dir / "main" / "t.tmd")));
+		HS_CHECK(!anal.event.bDone && Table(frame, RESULT_EVENT).GetRows() == 1);
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	Mouse
+	// [機能]	図にマウスのイベントを送る
+	// [引数]	graph	: 図
+	//			type	: イベントの種類
+	//			x, y	: 画像の画素の位置
+	// [戻値]	なし
+	// [備考]	なし
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	void Mouse(CSpectrumGraph& graph, wxEventType type, int x, int y)
+	{
+		const double	d	= graph.GetContentScaleFactor();
+		wxMouseEvent	event(type);
+		event.SetPosition(wxPoint(static_cast<int>(x / d), static_cast<int>(y / d)));
+		event.SetEventObject(&graph);
+		graph.GetEventHandler()->ProcessEvent(event);
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	TestSpectrum
+	// [機能]	スペクトルの画面の条件の変更、拡大、マウスの位置の表示、コピー、中止を確かめる
+	// [引数]	frame	: メインウィンドウ
+	// [戻値]	なし
+	// [備考]	100Hz で、5Hz と 12Hz の正弦波を持つ 2チャンネル
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	void TestSpectrum(CMainFrame& frame)
+	{
+		// データ-----------------------------------------------------------------------------------
+		std::vector<HSS_TMD_DATAINFO>	info	= { HsTestInfo("A"), HsTestInfo("B") };
+		for (HSS_TMD_DATAINFO& item : info)
+		{
+			item.fMax	= 65535.0f;
+			item.fFull	= 65535.0f;
+		}
+		std::vector<uint16_t>	data;
+		for (int i = 0; i < 4000; ++i)
+		{
+			const double	t	= i / 100.0;
+			data.push_back(static_cast<uint16_t>(30000 + 1000 * std::sin(2 * 3.14159265358979 * 5 * t)
+				+ 300 * std::sin(2 * 3.14159265358979 * 12 * t)));
+			data.push_back(static_cast<uint16_t>(30000 + 500 * std::sin(2 * 3.14159265358979 * 12 * t)));
+		}
+		const fs::path	dir	= s_dir / "spectrum";
+		fs::create_directories(dir);
+		CHsDataMF	mf;
+		HS_CHECK(HsTestLoadU16(mf, dir, info, data, 100.0f));
+		HS_CHECK(frame.OpenFile(ToWx(dir / "t.tmd")));
+		CMuFTDRDoc&				doc	= frame.GetDoc();
+		CHsLineChartCfgArray	cfg	= doc.GetCfg();
+		for (int i = 1; i < cfg.GetSize(); ++i)
+		{
+			cfg[i].m_bDisp		= i <= 2;
+			cfg[i].m_nChannel	= i <= 2 ? i - 1 : 0;
+		}
+		doc.ApplyCfg(cfg);
+		doc.GetLines().Add(0);
+		doc.GetLines().Add(3000);
+		doc.NotifyLines();
+		doc.ShowAll();
+		doc.Anal().spectrum = HsSpectrumSetting();
+		frame.SwitchView(VIEW_GRAPH);
+		HS_CHECK(Enabled(frame, ID_SPECTRUM));
+
+		// 最初の計算の中止では、画面を開かない-----------------------------------------------------
+		const int	nDialog	= s_ui.nDialog;
+		s_ui.bCancel = true;
+		Menu(frame, ID_SPECTRUM);
+		s_ui.bCancel = false;
+		HS_CHECK(s_ui.nDialog == nDialog);
+
+		// 画面の操作-------------------------------------------------------------------------------
+		s_ui.adlg.push_back([](wxDialog& dlg)
+		{
+			CSpectrumDlg*	p	= dynamic_cast<CSpectrumDlg*>(&dlg);
+			HS_CHECK(p != nullptr);
+			dlg.Move(-30000, -30000);
+			dlg.ShowWithoutActivating();
+			dlg.Move(-30000, -30000);
+			Pump();
+			const CHsSpectrumResult&	result	= p->GetResult();
+			HS_CHECK(result.aLine.GetSize() == 2 && result.aLine[0].nFft == 512);
+			const CHsSpectrumLine&	a	= result.aLine[0];
+			HS_CHECK(std::fabs(a.GetFreq(a.FindPeak(0, 50)) - 5.0) < 0.2);
+			CSpectrumGraph*	pGraph	= Child<CSpectrumGraph>(dlg, CSpectrumDlg::ID_GRAPH);
+			wxWindow*		pInfo	= dlg.FindWindow(CSpectrumDlg::ID_INFO_FIRST);
+			HS_CHECK(pInfo->GetLabel().Contains(U("区切り 14")));
+			CaptureOffscreen(dlg, "dlg_spectrum");
+
+			// マウスの位置の表示と、ドラッグの拡大-------------------------------------------------
+			const wxRect	rc	= pGraph->GetPlotRect();
+			wxWindow*		pHover	= dlg.FindWindow(CSpectrumDlg::ID_HOVER);
+			Mouse(*pGraph, wxEVT_MOTION, rc.x + rc.width / 2, rc.y + rc.height / 2);
+			HS_CHECK(pHover->GetLabel().Contains(U("周波数")) && pHover->GetLabel().Contains(U("周期")));
+			double	dLo	= 0.0;
+			double	dHi	= 0.0;
+			pGraph->GetXRange(dLo, dHi);
+			HS_CHECK(std::fabs(dLo - 100.0 / 512) < 1e-9 && std::fabs(dHi - 50.0) < 1e-9);
+			Mouse(*pGraph, wxEVT_LEFT_DOWN, rc.x + rc.width / 2, rc.y + 5);
+			Mouse(*pGraph, wxEVT_MOTION, rc.x + rc.width * 3 / 4, rc.y + 5);
+			Mouse(*pGraph, wxEVT_LEFT_UP, rc.x + rc.width * 3 / 4, rc.y + 5);
+			double	dLo2	= 0.0;
+			double	dHi2	= 0.0;
+			pGraph->GetXRange(dLo2, dHi2);
+			HS_CHECK(pGraph->IsZoomed() && dLo2 > dLo && dHi2 < dHi && dLo2 < dHi2);
+			CaptureOffscreen(dlg, "dlg_spectrum_zoom");
+			Mouse(*pGraph, wxEVT_LEFT_DCLICK, rc.x + 10, rc.y + 10);
+			HS_CHECK(!pGraph->IsZoomed());
+
+			// 量と軸-------------------------------------------------------------------------------
+			Choose(dlg, CSpectrumDlg::ID_QUANTITY, 2);
+			Child<wxCheckBox>(dlg, CSpectrumDlg::ID_LOG_X)->SetValue(false);
+			Fire(dlg, wxEVT_CHECKBOX, CSpectrumDlg::ID_LOG_X);
+			pGraph->GetXRange(dLo, dHi);
+			HS_CHECK(dLo == 0.0);
+			Child<wxCheckBox>(dlg, CSpectrumDlg::ID_LOG_Y)->SetValue(false);
+			Fire(dlg, wxEVT_CHECKBOX, CSpectrumDlg::ID_LOG_Y);
+			pGraph->GetYRange(dLo, dHi);
+			HS_CHECK(dLo == 0.0 && dHi > 0.0);
+			CaptureOffscreen(dlg, "dlg_spectrum_linear");
+
+			// 点数、窓、範囲の変更で計算し直す。中止では前のまま-----------------------------------
+			Choose(dlg, CSpectrumDlg::ID_FFT, 3);
+			HS_CHECK(p->GetResult().aLine[0].nFft == 1024);
+			Choose(dlg, CSpectrumDlg::ID_WINDOW, 2);
+			Choose(dlg, CSpectrumDlg::ID_RANGE, 2);
+			HS_CHECK(p->GetResult().aLine[0].nPoints == 3000 && p->GetSetting().eRange == EHsSpecRange::Lines);
+			s_ui.bCancel = true;
+			Choose(dlg, CSpectrumDlg::ID_RANGE, 1);
+			s_ui.bCancel = false;
+			HS_CHECK(p->GetResult().aLine[0].nPoints == 3000 && p->GetSetting().eRange == EHsSpecRange::Lines
+				&& Child<wxChoice>(dlg, CSpectrumDlg::ID_RANGE)->GetSelection() == 2);
+			// 点数が足りなければ、計算できない
+			Choose(dlg, CSpectrumDlg::ID_FFT, 6);
+			HS_CHECK(!p->GetResult().aLine[0].IsValid() && pInfo->GetLabel().Contains(U("計算できない")));
+			Choose(dlg, CSpectrumDlg::ID_FFT, 3);
+
+			// コピー-------------------------------------------------------------------------------
+			s_ui.strClip.clear();
+			Push(dlg, CSpectrumDlg::ID_COPY_VALUE);
+			HS_CHECK(s_ui.strClip.StartsWith(U("周波数[Hz]\tA")) && s_ui.strClip.Freq('\n') >= 513);
+			HS_CHECK(s_ui.strClip.BeforeFirst('\n').Freq('\t') == 2);
+			const int	nPicture	= s_ui.nPicture;
+			Push(dlg, CSpectrumDlg::ID_COPY_GRAPH);
+			HS_CHECK(s_ui.nPicture == nPicture + 1);
+			// SVG の保存。取消と、書けない場所では知らせるだけ
+			const fs::path	svg	= s_dir / "spectrum" / u8"図.svg";
+			s_ui.astrFile.push_back(ToWx(svg));
+			Push(dlg, CSpectrumDlg::ID_SAVE_SVG);
+			wxString	strSvg;
+			{
+				wxFFile	file(ToWx(svg), "rb");
+				HS_CHECK(file.IsOpened() && file.ReadAll(&strSvg, wxConvUTF8));
+			}
+			HS_CHECK(strSvg.Contains("<svg") && strSvg.Contains("</svg>") && strSvg.Contains(U("周波数")));
+			if (!g_strHsTestPng.empty())
+			{
+				wxCopyFile(ToWx(svg), g_strHsTestPng + "/spectrum.svg");
+			}
+			// 縦軸の項目名は回転して書き、線の幅は 0.75pt (300dpi で 3画素)
+			HS_CHECK(strSvg.Contains("rotate(-90") && strSvg.Contains("stroke-width:3") && !strSvg.Contains("stroke-width:8"));
+			// 一覧のコピー。見出しと、線ごとの1行
+			Push(dlg, CSpectrumDlg::ID_COPY_LIST);
+			HS_CHECK(s_ui.strClip.StartsWith(U("項目名\t最大の周波数[Hz]\t周期[s]\t区切り[個]\t欠測で除外[個]\nA\t"))
+				&& s_ui.strClip.Freq('\n') == 2 && s_ui.strClip.Freq('\t') == 12);
+			double	dPeak	= 0.0;		// 一覧の表示と同じ値
+			const wxString	strPeak	= s_ui.strClip.AfterFirst('\n').AfterFirst('\t').BeforeFirst('\t');
+			HS_CHECK(strPeak.ToCDouble(&dPeak) && std::fabs(dPeak - 5.0) < 0.1 && pInfo->GetLabel().Contains(strPeak));
+			// 図の設定。取消では変えない
+			s_ui.adlg.push_back([](wxDialog& set)
+			{
+				Child<wxTextCtrl>(set, CSpectrumPictureDlg::ID_LINE_WIDTH)->ChangeValue("5");
+				return static_cast<int>(wxID_CANCEL);
+			});
+			Push(dlg, CSpectrumDlg::ID_PICTURE_SETTING);
+			// 範囲外の線の幅では閉じない。フォントを選んで、OK で覚える
+			s_ui.adlg.push_back([](wxDialog& set)
+			{
+				wxTextCtrl*	pWidth	= Child<wxTextCtrl>(set, CSpectrumPictureDlg::ID_LINE_WIDTH);
+				HS_CHECK(pWidth->GetValue() == "0.75");
+				pWidth->ChangeValue("20");
+				const size_t	n	= s_ui.astrMessage.size();
+				HS_CHECK(Ok(set) == wxID_CANCEL && s_ui.astrMessage.size() == n + 1);
+				pWidth->ChangeValue("2");
+				Child<wxTextCtrl>(set, CSpectrumPictureDlg::ID_FRAME_WIDTH)->ChangeValue("1.5");
+				Child<wxTextCtrl>(set, CSpectrumPictureDlg::ID_GRID_WIDTH)->ChangeValue("0.25");
+				s_ui.adwFontHeight = { 140, 180, 120, 100 };
+				Push(set, CSpectrumPictureDlg::ID_VALUE_FONT);
+				Push(set, CSpectrumPictureDlg::ID_LABEL_FONT);
+				Push(set, CSpectrumPictureDlg::ID_LEGEND_FONT);
+				Push(set, CSpectrumPictureDlg::ID_CAPTION_FONT);
+				HS_CHECK(set.FindWindow(CSpectrumPictureDlg::ID_VALUE_TEXT)->GetLabel().EndsWith(",14.0"));
+				CaptureOffscreen(set, "dlg_spectrum_setting");
+				return Ok(set);
+			});
+			Push(dlg, CSpectrumDlg::ID_PICTURE_SETTING);
+			{
+				wxTextFile	ini(ToWx(s_dir / "ui.ini"));
+				wxString	strIni;
+				HS_CHECK(ini.Open(wxConvISO8859_1));
+				for (size_t i = 0; i < ini.GetLineCount(); ++i)
+				{
+					strIni += ini[i] + "\n";
+				}
+				HS_CHECK(strIni.Contains("[Spectrum Picture]") && strIni.Contains("LineWidth=2\n")
+					&& strIni.Contains("ValueSize=140\n") && strIni.Contains("LabelSize=180\n")
+					&& strIni.Contains("LegendSize=120\n") && strIni.Contains("CaptionSize=100\n")
+					&& strIni.Contains("FrameWidth=1.5\n") && strIni.Contains("GridWidth=0.25\n"));
+			}
+			s_ui.astrFile.push_back(ToWx(svg));
+			Push(dlg, CSpectrumDlg::ID_SAVE_SVG);
+			{
+				wxFFile	file(ToWx(svg), "rb");
+				HS_CHECK(file.IsOpened() && file.ReadAll(&strSvg, wxConvUTF8));
+			}
+			HS_CHECK(strSvg.Contains("stroke-width:8"));
+			// 次に開くと読み、既定に戻すで戻る
+			s_ui.adlg.push_back([](wxDialog& set)
+			{
+				HS_CHECK(Child<wxTextCtrl>(set, CSpectrumPictureDlg::ID_LINE_WIDTH)->GetValue() == "2");
+				Push(set, CSpectrumPictureDlg::ID_DEFAULT);
+				HS_CHECK(Child<wxTextCtrl>(set, CSpectrumPictureDlg::ID_LINE_WIDTH)->GetValue() == "0.75");
+				return Ok(set);
+			});
+			Push(dlg, CSpectrumDlg::ID_PICTURE_SETTING);
+			const size_t	nFailed	= s_ui.astrMessage.size();
+			s_ui.astrFile.push_back(wxString());
+			Push(dlg, CSpectrumDlg::ID_SAVE_SVG);
+			HS_CHECK(s_ui.astrMessage.size() == nFailed);
+			s_ui.astrFile.push_back(ToWx(s_dir / "nodir" / "a.svg"));
+			Push(dlg, CSpectrumDlg::ID_SAVE_SVG);
+			HS_CHECK(s_ui.astrMessage.size() == nFailed + 1);
+			// 一覧の幅。画面を広げても保つ
+			wxSplitterWindow*	pSplitter	= Child<wxSplitterWindow>(dlg, CSpectrumDlg::ID_SPLITTER);
+			HS_CHECK(std::abs(p->GetListWidth() - 230) <= 2);
+			pSplitter->SetSashPosition(pSplitter->GetSashPosition() - dlg.FromDIP(100));
+			HS_CHECK(std::abs(p->GetListWidth() - 330) <= 2);
+			dlg.SetSize(dlg.GetSize() + wxSize(120, 40));
+			Pump();
+			HS_CHECK(std::abs(p->GetListWidth() - 330) <= 2);
+			CaptureOffscreen(dlg, "dlg_spectrum_wide");
+			// 線のチェックを外すと、コピーからも除く
+			Child<wxCheckBox>(dlg, CSpectrumDlg::ID_LINE_FIRST)->SetValue(false);
+			Fire(dlg, wxEVT_CHECKBOX, CSpectrumDlg::ID_LINE_FIRST);
+			Push(dlg, CSpectrumDlg::ID_COPY_VALUE);
+			HS_CHECK(s_ui.strClip.StartsWith(U("周波数[Hz]\tB")) && s_ui.strClip.BeforeFirst('\n').Freq('\t') == 1);
+			Child<wxCheckBox>(dlg, CSpectrumDlg::ID_LINE_FIRST + 1)->SetValue(false);
+			Fire(dlg, wxEVT_CHECKBOX, CSpectrumDlg::ID_LINE_FIRST + 1);
+			const size_t	nMessage	= s_ui.astrMessage.size();
+			Push(dlg, CSpectrumDlg::ID_COPY_VALUE);
+			HS_CHECK(s_ui.astrMessage.size() == nMessage + 1);
+			Push(dlg, CSpectrumDlg::ID_COPY_LIST);
+			HS_CHECK(s_ui.astrMessage.size() == nMessage + 2);
+			dlg.Hide();
+			return static_cast<int>(wxID_CANCEL);
+		});
+		Menu(frame, ID_SPECTRUM);
+		HS_CHECK(doc.Anal().spectrum.eRange == EHsSpecRange::Lines && doc.Anal().spectrum.nFft == 1024
+			&& doc.Anal().spectrum.eQuantity == EHsSpecQuantity::Psd && !doc.Anal().spectrum.bLogY);
+
+		// 条件は覚えている-------------------------------------------------------------------------
+		s_ui.adlg.push_back([](wxDialog& dlg)
+		{
+			HS_CHECK(Child<wxChoice>(dlg, CSpectrumDlg::ID_FFT)->GetSelection() == 3);
+			HS_CHECK(std::abs(dynamic_cast<CSpectrumDlg&>(dlg).GetListWidth() - 330) <= 2);
+			HS_CHECK(!Child<wxCheckBox>(dlg, CSpectrumDlg::ID_LOG_X)->GetValue());
+			return static_cast<int>(wxID_CANCEL);
+		});
+		Menu(frame, ID_SPECTRUM);
+		doc.Anal().spectrum = HsSpectrumSetting();
+		doc.GetLines().RemoveAll();
+		doc.NotifyLines();
+		doc.SetModified(false);
+	}
+
 	void RunTests()
 	{
 		// 一時フォルダーとデータの用意-------------------------------------------------------------
@@ -1995,6 +2409,10 @@ namespace
 		TestReload(*pFrame, strFile);
 		std::printf("-- FilterList\n");
 		TestFilterList(*pFrame);
+		std::printf("-- Events\n");
+		TestEvents(*pFrame);
+		std::printf("-- Spectrum\n");
+		TestSpectrum(*pFrame);
 		pFrame->Destroy();
 		Pump();
 		// 実データの試験と後始末-------------------------------------------------------------------

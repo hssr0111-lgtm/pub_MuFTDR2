@@ -17,11 +17,13 @@
 //	pszName を探す。pszCfgDir は nullptr 可
 bool				HsImportFindCfgFile(const char* pszDataPath, const char* pszCfgDir, const char* pszName, CHsString& strPath);
 
-//	cfg の内容が UTF-8 なら Shift_JIS にする。false はメモリ不足
-bool				HsImportCfgToSjis(CHsByteArray& abText);
+//	cfg の内容が UTF-8 なら Shift_JIS にする。false はメモリ不足。
+//	bReplace が true なら、Shift_JIS にない ² ³ µ を似た文字にする(HsImportUtf8ToSjis)
+bool				HsImportCfgToSjis(CHsByteArray& abText, bool bReplace = false);
 
 //	cfg の内容を Shift_JIS で読む。ファイルは UTF-8 でもよい。ファイルがなければ空で Ok。大きすぎるファイルは Corrupt
-EHsImportResult		HsImportLoadCfg(const char* pszDataPath, const char* pszCfgDir, const char* pszName, CHsByteArray& abCfg);
+EHsImportResult		HsImportLoadCfg(const char* pszDataPath, const char* pszCfgDir, const char* pszName, CHsByteArray& abCfg,
+						bool bReplace = false);
 
 //---------------------------------------------------------------------------------------------------------------------
 //	目的:	cfg のチャンネル定義の1行(旧版の CHsScaleData::Set)。文字列は Shift_JIS のまま

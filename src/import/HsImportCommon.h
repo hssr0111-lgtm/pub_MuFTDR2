@@ -120,6 +120,8 @@ private:
 
 //	cfg の内容が UTF-8 かを調べる。ASCII だけなら false(Shift_JIS として読んでも同じ)
 bool			HsImportIsUtf8(const CHsByteArray& abText);
+//	UTF-8 を Shift_JIS にする。Shift_JIS にない ² ³ µ は、2 3 μ に置き換える(区切りテキストの cfg とデータ)
+CHsString		HsImportUtf8ToSjis(const char* pszUtf8);
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 // [機能]	Shift_JIS のテキストを1行ずつ読み、UTF-8 にする。cfg は UTF-8 でもよい

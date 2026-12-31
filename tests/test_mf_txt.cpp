@@ -5,6 +5,9 @@
 //					サンプルは要らない
 //	作成		:	2026/12/29	渡辺　裕朗
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+#include <algorithm>
+#include <cfloat>
+#include <cmath>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -12,7 +15,13 @@
 #include <string>
 #include <utility>
 
+#include "core/HsDecimate.h"
+#include "core/HsStatAnal.h"
 #include "import/HsImportCommon.h"
+#include "import/HsImportOld.h"
+#include "lib/HsMeas/HsFormulaAnal.h"
+#include "lib/HsMeas/HsSaveText.h"
+#include "lib/HsMeas/HsValueText.h"
 #include "lib/base/HsConv.h"
 #include "HsTest.h"
 
@@ -305,6 +314,265 @@ namespace
 		HS_CHECK(image.header.dwChNum == 5 && image.header.dwStepNum > 0);
 		HS_CHECK(std::strcmp(ChannelOf(image, 1).szTagName, "TEMP") == 0);
 	}
+
+	// 2つの読込みの結果が、1byte も違わないか
+	bool SameImage(const Image& a, const Image& b)
+	{
+		return a.eResult == EHsImportResult::Ok && b.eResult == EHsImportResult::Ok && a.tmd.GetSize() == b.tmd.GetSize()
+			&& std::memcmp(a.tmd.GetData(), b.tmd.GetData(), static_cast<size_t>(a.tmd.GetSize())) == 0;
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	TestUtf8
+	// [機能]	UTF-8 のデータが、同じ内容の Shift_JIS のデータと同じ結果になることを確かめる
+	// [引数]	dir	: 作業用のフォルダー
+	// [戻値]	なし
+	// [備考]	² ³ µ は、cfg とデータのどちらにあっても 2 3 μ になる
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	void TestUtf8(const fs::path& dir)
+	{
+		const fs::path	dirTo	= dir / "utf8";
+		fs::create_directories(dirTo);
+		const fs::path	path	= dirTo / "a.csv";
+		const auto		Text	= [](const std::u8string& str) { return std::string(str.begin(), str.end()); };
+		const std::u8string	strCfg	= u8"[日本語]\r\nDelimita=,\r\nDayDelimita=/\r\nDayCol=1\r\nTag Line=1\r\nData Line=2\r\n"
+			u8"Check Line=1\r\nCheck String=日時,電流\r\nInclude=面積\r\n"
+			u8"日時\tTIME\t\t13\t0\t1\t0\t1\t1\t0\t0\t0\t日時\r\n"
+			u8"電流\tI\tµA\t6\t0\t10\t0\t10\t1\t0\t1\t0\t電流(µA)\r\n";
+		const std::u8string	strOld	= u8"日時,電流(μA),面積(m2),体積(m3),状態(μm)\n2026/04/01 00:00:00,1,2,3,4\n"
+			u8"2026/04/01 00:00:01,5,6,7,正常\n";
+		const std::u8string	strNew	= u8"日時,電流(µA),面積(m²),体積(m³),状態(µm)\n2026/04/01 00:00:00,1,2,3,4\n"
+			u8"2026/04/01 00:00:01,5,6,7,正常\n";
+		WriteText(dirTo / "MF_TXT.cfg", Text(strCfg));
+		Image	sjis;
+		WriteText(path, Sjis(strOld));
+		HS_CHECK(!HsImportDetectUtf8(ToUtf8(path).c_str()));
+		Read(path, nullptr, sjis);
+		HS_CHECK(sjis.eResult == EHsImportResult::Ok && sjis.header.dwChNum == 5);
+		HS_CHECK(std::string(ChannelOf(sjis, 1).szTagName) == "I");
+		HS_CHECK(std::string(ChannelOf(sjis, 1).szUnit) == Sjis(u8"μA"));
+		HS_CHECK(std::string(ChannelOf(sjis, 2).szUnit) == "m2");
+		// UTF-8、BOM 付き、置き換える文字を含む UTF-8----------------------------------------------
+		for (const std::string& str : { Text(strOld), "\xEF\xBB\xBF" + Text(strOld), Text(strNew), "\xEF\xBB\xBF" + Text(strNew) })
+		{
+			WriteText(path, str);
+			HS_CHECK(HsImportDetectUtf8(ToUtf8(path).c_str()));
+			Image	image;
+			Read(path, nullptr, image);
+			HS_CHECK(SameImage(sjis, image));
+		}
+		// Shift_JIS の cfg でも同じ
+		std::u8string	strCfgSjis	= strCfg;
+		for (size_t n; (n = strCfgSjis.find(u8"µ")) != std::u8string::npos; )
+		{
+			strCfgSjis.replace(n, std::u8string(u8"µ").size(), u8"μ");
+		}
+		WriteText(dirTo / "MF_TXT.cfg", Sjis(strCfgSjis));
+		Image	image;
+		Read(path, nullptr, image);
+		HS_CHECK(SameImage(sjis, image));
+		// ASCII だけなら UTF-8 にしない
+		WriteText(path, DATA);
+		HS_CHECK(!HsImportDetectUtf8(ToUtf8(path).c_str()));
+		// 半角カナだけの Shift_JIS は、UTF-8 としても正しい並びでも UTF-8 にしない。単位の記号だけなら UTF-8
+		WriteText(path, "\xD2\xB1,\xC3\xBD\n");
+		HS_CHECK(!HsImportDetectUtf8(ToUtf8(path).c_str()));
+		for (const std::u8string& str : { std::u8string(u8"T(°C)\n"), std::u8string(u8"µm,Ω,m²\n"), std::u8string(u8"°C,ﾒｱ\n") })
+		{
+			WriteText(path, Text(str));
+			HS_CHECK(HsImportDetectUtf8(ToUtf8(path).c_str()));
+		}
+		// 調べる先頭の 1MiB の切れ目で、文字が途中になるファイル------------------------------------
+		for (int nBefore = 0; nBefore <= 3; ++nBefore)
+		{
+			std::string	str	= Text(u8"時");
+			str.append(1024 * 1024 - str.size() - nBefore, 'a');
+			str += Text(u8"刻\n");
+			WriteText(path, str);
+			HS_CHECK(HsImportDetectUtf8(ToUtf8(path).c_str()));
+		}
+		// 切れ目より後だけに ASCII 以外があれば、判らないので Shift_JIS
+		WriteText(path, std::string(1024 * 1024 - 1, 'a') + Text(u8"時刻\n"));
+		HS_CHECK(!HsImportDetectUtf8(ToUtf8(path).c_str()));
+		// Shift_JIS は、切れ目をまたいでも UTF-8 にしない
+		std::string	strLong	= Sjis(u8"時刻");
+		strLong.append(1024 * 1024 - strLong.size() - 1, 'a');
+		WriteText(path, strLong + Sjis(u8"時刻\n"));
+		HS_CHECK(!HsImportDetectUtf8(ToUtf8(path).c_str()));
+	}
+
+	// 欠測の試験の列。先頭の full は空にしない
+	const char* const	MISS_TAG[]	= { "full", "f4", "f8", "u16", "s16", "u32", "s32", "u16n", "s16n", "u32n", "s32n" };
+	constexpr int		MISS_TYPE[]	= { 0, 6, 7, 0, 1, 2, 3, 0, 1, 2, 3 };
+	const char* const	MISS_SLOPE[]= { "1", "1", "1", "0.1", "1", "1", "1", "-0.5", "-1", "-1", "-0.001" };
+
+	// 欠測の試験の cfg。strKey は区分に加える行
+	std::string MissCfg(const std::string& strKey)
+	{
+		std::string	str	= "[M]\r\nDelimita=,\r\nDayDelimita=/\r\nDayCol=1\r\nTag Line=1\r\nData Line=2\r\nInclude=f4\r\n" + strKey
+			+ "d\tTIME\t\t13\t0\t1\t0\t1\t1\t0\t0\t0\tDateTime\r\n";
+		for (size_t i = 0; i < std::size(MISS_TAG); ++i)
+		{
+			str += std::string("n\t") + MISS_TAG[i] + "\t\t" + std::to_string(MISS_TYPE[i]) + "\t0\t10\t0\t10\t"
+				+ MISS_SLOPE[i] + "\t0\t-1\t0\t" + MISS_TAG[i] + "\r\n";
+		}
+		return str;
+	}
+
+	// 有効かどうかを、行の順に 'o'(有効)と '-'(欠測)で表す
+	std::string Valid(const CHsDataMF& data, int nCh)
+	{
+		std::string	str;
+		for (int64_t i = 0; i < data.GetAbsSteps(); ++i)
+		{
+			double	d	= 0;
+			str += data.GetData(nCh, i, d, false) ? 'o' : '-';
+		}
+		return str;
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	TestEmptyMissing
+	// [機能]	空の欄が欠測になり、グラフ、表、統計、計算式、保存で値として数えないことを確かめる
+	// [引数]	dir	: 作業用のフォルダー
+	// [戻値]	なし
+	// [備考]	なし
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	void TestEmptyMissing(const fs::path& dir)
+	{
+		const fs::path	dirTo	= dir / "missing";
+		fs::create_directories(dirTo);
+		const fs::path	path	= dirTo / "a.csv";
+		std::string		strData	= "DateTime";
+		for (const char* psz : MISS_TAG)
+		{
+			strData += std::string(",") + psz;
+		}
+		strData += ",def\n"
+			"2026/04/01 00:00:00,7,1.5,2.5,5,-5,5,-5,-50,5,-5,1,3\n"
+			// 引用符と空白だけの欄も空
+			"2026/04/01 00:00:01,65535,,\"\",\" \",  ,,\"\",, \"\" ,,,\n"
+			// 列が足りない行
+			"2026/04/01 00:00:02,7,1.5\n"
+			// 欠測の値に近い、有効な値
+			"2026/04/01 00:00:03,7,1.5,2.5,6553.3,-32767,4294966000,-2147483000,-32767,32767,-4294966000,2147483,3\n";
+		WriteText(path, strData);
+		WriteText(dirTo / "MF_TXT.cfg", MissCfg("EmptyMissing=1\r\n"));
+		Image		image;
+		Read(path, nullptr, image);
+		CHsDataMF	data;
+		HS_CHECK(image.eResult == EHsImportResult::Ok
+			&& data.LoadImage(image.tmd.GetData(), image.tmd.GetSize(), "a.csv") == EHsLoadResult::Ok);
+		if (data.GetChannels() != 13 || data.GetAbsSteps() != 4)
+		{
+			HS_CHECK(false);
+			return;
+		}
+		// チャンネル 0 は時刻、1 は full、12 は定義のない列
+		HS_CHECK(Valid(data, 1) == "oooo");
+		HS_CHECK(data.GetData(1, 1, false) == 65535 && data.GetChannel(1).GetMaxLimit() == FLT_MAX);
+		for (int nCh = 2; nCh < data.GetChannels(); ++nCh)
+		{
+			HS_CHECK(Valid(data, nCh) == (nCh == 2 ? "o-oo" : "o--o"));
+			// 実数の型は、限界を変えない
+			const CHsScaleData&	channel	= data.GetChannel(nCh);
+			if (channel.GetDataType() == HS_TMD_TYPE_R32 || channel.GetDataType() == HS_TMD_TYPE_R64)
+			{
+				HS_CHECK(channel.GetMinLimit() == -FLT_MAX && channel.GetMaxLimit() == FLT_MAX);
+				HS_CHECK(std::isnan(data.GetData(nCh, 1, false)));
+			}
+			// 表は空欄、グラフは点の数と最小、最大に含めない
+			HS_CHECK(HsFormatData(data, nCh, 1, false, "").IsEmpty() && !HsFormatData(data, nCh, 0, false, "").IsEmpty());
+			HsPlotColumn	col		= {};
+			const double	d0		= data.GetData(nCh, 0, false);
+			const double	d3		= data.GetData(nCh, 3, false);
+			HS_CHECK(HsDecimate(data, nCh, 0, 4, 1, &col, nullptr, false) && col.nValid == (nCh == 2 ? 3 : 2));
+			HS_CHECK(col.dMin == std::min(d0, d3) && col.dMax == std::max(d0, d3));
+		}
+		// 統計---------------------------------------------------------------------------------------
+		CHsStatSegmentArray	aSegment;
+		CHsStatResult		stat;
+		HS_CHECK(HsStatAddSegment(data, false, 0, 4, aSegment)
+			&& HsCalcStat(data, aSegment, false, stat) == EHsAnalResult::Ok);
+		for (int nCh = 2; !stat.IsEmpty() && nCh < data.GetChannels(); ++nCh)
+		{
+			const double	d0	= data.GetData(nCh, 0, false);
+			const double	d3	= data.GetData(nCh, 3, false);
+			HS_CHECK(stat.GetValue(HS_STAT_MIN, 0, nCh) == std::min(d0, d3));
+			HS_CHECK(stat.GetValue(HS_STAT_MAX, 0, nCh) == std::max(d0, d3));
+			HS_CHECK(std::isfinite(stat.GetValue(HS_STAT_AVG, 0, nCh)));
+		}
+		// 保存して読み直しても、同じ所が欠測----------------------------------------------------------
+		for (const int32_t nCompress : { HS_TMD_COMPRESS_NONE, HS_TMD_COMPRESS_NIFSQ8, HS_TMD_COMPRESS_BLOSC2 })
+		{
+			const fs::path	pathTmd	= dirTo / "a.tmd";
+			HsTmdSaveOption	option;
+			option.nCompress	= nCompress;
+			CHsDataMF	load;
+			HS_CHECK(HsSaveTmd(data, ToUtf8(pathTmd).c_str(), option) == EHsSaveResult::Ok
+				&& load.Load(ToUtf8(pathTmd).c_str()) == EHsLoadResult::Ok);
+			HS_CHECK(load.GetChannels() == data.GetChannels() && load.GetAbsSteps() == 4);
+			for (int nCh = 1; load.GetChannels() == data.GetChannels() && nCh < data.GetChannels(); ++nCh)
+			{
+				HS_CHECK(Valid(load, nCh) == Valid(data, nCh));
+				HS_CHECK(HsFormatData(load, nCh, 3, false) == HsFormatData(data, nCh, 3, false));
+			}
+		}
+		// テキストの保存。欠測は空欄になる(test_save で確かめる)。ここでは失敗しないことだけを確かめる
+		HsTextSaveOption	text;
+		HS_CHECK(HsSaveText(data, ToUtf8(dirTo / "a.txt").c_str(), text) == EHsSaveResult::Ok);
+		// 計算式。欠測の点の結果は欠測で、Step の平均は有効な値だけを使う-------------------------------
+		for (const uint32_t dwStep : { 1u, 4u })
+		{
+			CHsDataMF		work;
+			CHsFormulaAnal	formula;
+			HS_CHECK(work.LoadImage(image.tmd.GetData(), image.tmd.GetSize(), "a.csv") == EHsLoadResult::Ok);
+			formula.AddOutput("x", "", "", 0, 10, -1);
+			formula.AddOutput("y", "", "", 0, 10, -1);
+			formula.SetStep(dwStep);
+			formula.SetFormaula("x=f4*2\ny=u16*2");
+			HS_CHECK(formula.CalcSingleData(work, 0, work.GetSteps()) == EHsCalcResult::Ok);
+			const int	nX	= work.GetChannels() - 2;
+			if (dwStep == 1)
+			{
+				// Step が 1 の式も、整数の欠測の値は欠測にする
+				HS_CHECK(Valid(work, nX) == "o-oo");
+				HS_CHECK(Valid(work, nX + 1) == "o--o" && std::fabs(work.GetData(nX + 1, 0, false) - 2 * data.GetData(4, 0, false)) < 0.01);
+			}
+			else
+			{
+				HS_CHECK(Valid(work, nX) == "oooo" && work.GetData(nX, 0, false) == 3.0);
+				HS_CHECK(Valid(work, nX + 1) == "oooo" && work.GetData(nX + 1, 0, false) < 7000.0);
+			}
+		}
+		// DirectInt でも同じ-------------------------------------------------------------------------
+		WriteText(dirTo / "MF_TXT.cfg", MissCfg("EmptyMissing=1\r\nDirectInt=1\r\n"));
+		Image		direct;
+		Read(path, nullptr, direct);
+		CHsDataMF	dataDirect;
+		HS_CHECK(direct.eResult == EHsImportResult::Ok
+			&& dataDirect.LoadImage(direct.tmd.GetData(), direct.tmd.GetSize(), "a.csv") == EHsLoadResult::Ok);
+		for (int nCh = 2; nCh < dataDirect.GetChannels(); ++nCh)
+		{
+			HS_CHECK(Valid(dataDirect, nCh).substr(1, 2) == (nCh == 2 ? "-o" : "--"));
+		}
+		// 指定しなければ、空の欄は 0、列が足りない行は直前の項目----------------------------------------
+		for (const char* pszKey : { "", "EmptyMissing=0\r\n" })
+		{
+			WriteText(dirTo / "MF_TXT.cfg", MissCfg(pszKey));
+			Image		old;
+			Read(path, nullptr, old);
+			CHsDataMF	dataOld;
+			HS_CHECK(old.eResult == EHsImportResult::Ok
+				&& dataOld.LoadImage(old.tmd.GetData(), old.tmd.GetSize(), "a.csv") == EHsLoadResult::Ok);
+			HS_CHECK(dataOld.GetData(2, 1, false) == 0 && dataOld.GetData(3, 2, false) == 1.5);
+			for (int nCh = 1; nCh < dataOld.GetChannels(); ++nCh)
+			{
+				HS_CHECK(Valid(dataOld, nCh) == "oooo" && dataOld.GetChannel(nCh).GetMinLimit() == -FLT_MAX
+					&& dataOld.GetChannel(nCh).GetMaxLimit() == FLT_MAX);
+			}
+		}
+	}
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -325,6 +593,8 @@ int main()
 	TestCfgEncoding(dir);
 	TestUnmatched(dir);
 	TestEmptyLine(dir);
+	TestUtf8(dir);
+	TestEmptyMissing(dir);
 	TestDocSample();
 	fs::remove_all(dir, ec);
 	std::printf("%d checks, %d failed\n", g_nHsTestCount, g_nHsTestFail);

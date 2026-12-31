@@ -570,6 +570,14 @@ namespace
 		HS_CHECK(printout.ForcesLandscape() && !printout.IsEmpty() && printout.GetDialogMaxPage() == 1);
 		const wxImage	image	= A4_150.Draw(printout, 1);
 		HS_CHECK(printout.GetPageCount() == 1 && !printout.HasPage(2));
+		// 縦の用紙の図は縦向きに印刷する
+		CHsExtGraph	tall	= graph;
+		tall.SetPaper(1);
+		const CHsExtGraphPrintout	portrait(tall, &mf, context, "C:\\data\\sample.tmd");
+		HS_CHECK(!portrait.ForcesLandscape() && portrait.ForcesPortrait() && !printout.ForcesPortrait());
+		const CHsPrintSettings	settings;
+		HS_CHECK(settings.MakePrintData(false, true).GetOrientation() == wxPORTRAIT);
+		HS_CHECK(settings.MakePrintData(true, false).GetOrientation() == wxLANDSCAPE);
 		// 直接描いた画像と比べる-------------------------------------------------------------------
 		// 配置は、用紙の矩形に RenderExtGraph で描いたものと同じ
 		wxBitmap	bitmap(A4_150.sizePage.x, A4_150.sizePage.y, 24);
@@ -1101,7 +1109,7 @@ namespace
 		HS_CHECK(HsCopyExtGraphPicture(nullptr, OneLayer(), &mf, CHsExtGraphContext()) && s_ui.nClip == 2);
 #ifdef _WIN32
 		header = Header(s_ui.abClip);
-		HS_CHECK(header.szlMillimeters.cx == 297 && header.szlDevice.cx == 1753);
+		HS_CHECK(header.szlMillimeters.cx == 297 && header.szlDevice.cx == 7015);
 #else
 		HS_CHECK(SvgHas(s_ui.abClip, "viewBox=\"0 0 1754 1240\"") && SvgHas(s_ui.abClip, "width=\"29.70cm\" height=\"21.00cm\""));
 #endif

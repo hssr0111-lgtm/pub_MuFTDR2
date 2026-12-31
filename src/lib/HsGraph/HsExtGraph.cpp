@@ -11,6 +11,8 @@
 #include <cfloat>
 #include <climits>
 #include <cmath>
+#include <cstdlib>
+#include <cstring>
 
 #include "lib/HsMeas/HsValueText.h"
 #include "lib/HsMeas/HsDateTime.h"
@@ -24,10 +26,16 @@ namespace
 	constexpr int		FONT_FIELDS		= 14;
 	constexpr double	MAX_MAJOR_TICKS	= 10000.0;		// これより細かい目盛は描かない
 	constexpr double	MAX_MINOR_TICKS	= 100000.0;
+	constexpr int		MAX_AUTO_DECIMALS	= 15;			// 桁をそろえるときの小数の桁の上限
 	constexpr int		MAX_DECIMALS	= 100;
 	constexpr int		MAX_COORD		= 1 << 24;		// 描画先に渡す座標の範囲
 	constexpr int		MAX_FONT		= 8000;			// 文字の高さの上限(画素)
 	constexpr int		MIN_FONT_DRAW	= 10;			// これ以下の指定の数値と軸ラベルは描かない
+	constexpr int		PAPER_DPI		= 300;			// 用紙を選んだときの解像度
+	constexpr int		PAPER_MARGIN	= 10;			// 用紙の大きさが同じとみなす差 [0.01mm]
+	// 用紙の幅と高さ [0.01mm]。A4 横、A4 縦、レター横、レター縦
+	constexpr int		PAPER_SIZE[HS_EXT_PAPERS][2]	=
+		{ { 29700, 21000 }, { 21000, 29700 }, { 27940, 21590 }, { 21590, 27940 } };
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	// [関数]	Sat
@@ -125,7 +133,6 @@ namespace
 		rc.b = Sat(static_cast<int64_t>(rc.t) + HsValueToInt(static_cast<double>(nHmH) * layer.dHeight / 100.0));
 		return rc;
 	}
-
 
 	// 軸===========================================================================================
 	//-----------------------------------------------------------------------------------------------------------------
@@ -268,6 +275,18 @@ namespace
 	{
 		int		nWidth	= 0;		// 数値の最大の幅
 		int		nHeight	= 0;
+		int		nLeft	= INT_MAX;	// 数値の左端。数値がなければ INT_MAX
+	};
+
+	//-----------------------------------------------------------------------------------------------------------------
+	//	目的:	位置をそろえて後で描く、縦軸の項目名
+	//-----------------------------------------------------------------------------------------------------------------
+	struct YTitle
+	{
+		const CHsExtGraphAxis*	pAxis;	// 軸の設定
+		int		x, y;					// 基準の位置(画素)。x は項目名の右端
+		int		nEsc;					// 文字の向き
+		int		nLeft;					// 層の左端(0.01mm)
 	};
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -281,6 +300,137 @@ namespace
 	CHsString TickText(double d, int nDecPlace)
 	{
 		return nDecPlace < 0 ? HsFormatG(d) : HsFormatF(d, std::min(nDecPlace, MAX_DECIMALS));
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	DecimalsOf
+	// [機能]	値を表すのに要る小数の桁を返す
+	// [引数]	d	: 値
+	// [戻値]	桁(0～MAX_AUTO_DECIMALS)
+	// [備考]	有効10桁で見るので、足し算の誤差(0.30000000000000004 など)では増えない
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	int DecimalsOf(double d)
+	{
+		const CHsString	str	= HsFormatG(d, 10);
+		const char*		p	= str.GetData();
+		const char*		pExp	= std::strchr(p, 'e');
+		const char*		pEnd	= pExp ? pExp : p + str.GetLength();
+		const char*		pDot	= std::strchr(p, '.');
+		int				n		= pDot ? static_cast<int>(pEnd - pDot) - 1 : 0;
+		if (pExp)
+		{
+			n -= std::atoi(pExp + 1);
+		}
+		return std::clamp(n, 0, MAX_AUTO_DECIMALS);
+	}
+
+	//-----------------------------------------------------------------------------------------------------------------
+	//	目的:	1つの軸の数値でそろえる形式
+	//-----------------------------------------------------------------------------------------------------------------
+	struct TickFormat
+	{
+		int		nDec	= 0;		// 小数の桁(指数の形式では仮数の桁)
+		int		nExp	= 0;		// 指数
+		bool	bZero	= false;	// 指数の形式で、全部の値が 0
+		double	dSnap	= 0.0;		// 絶対値がこれより小さい値は 0 にする(足し算の誤差)
+	};
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	MakeTickFormat
+	// [機能]	軸の全部の数値から、そろえる桁と指数を決める
+	// [引数]	axis	: 軸の設定(形式は標準でないこと)
+	//			adValue	: 描く値
+	// [戻値]	形式
+	// [備考]	指数は絶対値が最大の値に合わせ、仮数を 10 未満にする
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	TickFormat MakeTickFormat(const CHsExtGraphAxis& axis, const CHsArray<double>& adValue)
+	{
+		TickFormat	format;
+		format.dSnap	= std::fabs(axis.dInc) * 1e-9;
+		const bool	bAuto	= axis.nDecPlace < 0;
+		format.nDec		= bAuto ? 0 : std::min(axis.nDecPlace, MAX_DECIMALS);
+		double	dMax	= 0.0;
+		for (int64_t i = 0; i < adValue.GetSize(); ++i)
+		{
+			if (std::fabs(adValue[i]) >= format.dSnap)
+			{
+				dMax = std::max(dMax, std::fabs(adValue[i]));
+			}
+		}
+		double	dUnit	= 1.0;
+		if (axis.nTickFormat == HS_EXT_TICK_EXPONENT)
+		{
+			if (!(dMax > 0.0) || !std::isfinite(dMax))
+			{
+				format.bZero = true;
+				return format;
+			}
+			format.nExp	= static_cast<int>(std::floor(std::log10(dMax)));
+			dUnit		= std::pow(10.0, format.nExp);
+			// 丸めて 10 になるときは、指数を1つ上げる
+			const CHsString	strMax	= bAuto ? HsFormatG(dMax / dUnit, 10) : HsFormatF(dMax / dUnit, format.nDec);
+			if (std::fabs(std::atof(strMax.GetData())) >= 10.0)
+			{
+				++format.nExp;
+				dUnit = std::pow(10.0, format.nExp);
+			}
+		}
+		if (bAuto)
+		{
+			for (int64_t i = 0; i < adValue.GetSize(); ++i)
+			{
+				if (std::fabs(adValue[i]) >= format.dSnap)
+				{
+					format.nDec = std::max(format.nDec, DecimalsOf(adValue[i] / dUnit));
+				}
+			}
+		}
+		return format;
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	FormatTick
+	// [機能]	そろえた形式で、数値の本体と指数の文字列を作る
+	// [引数]	axis	: 軸の設定
+	//			format	: MakeTickFormat の結果
+	//			d		: 値
+	//			strExp	: 指数の出力先。指数がなければ空
+	// [戻値]	本体の文字列
+	// [備考]	指数を付ける軸の 0 は "0" だけ
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	CHsString FormatTick(const CHsExtGraphAxis& axis, const TickFormat& format, double d, CHsString& strExp)
+	{
+		strExp.Empty();
+		if (format.bZero)
+		{
+			return "0";
+		}
+		// 指数が 0 の軸は、×10^0 を付けない
+		const bool	bExponent	= axis.nTickFormat == HS_EXT_TICK_EXPONENT && format.nExp != 0;
+		if (std::fabs(d) < format.dSnap || d == 0.0)
+		{
+			d = 0.0;
+			if (bExponent)
+			{
+				return "0";
+			}
+		}
+		if (bExponent)
+		{
+			d /= std::pow(10.0, format.nExp);
+		}
+		CHsString	str	= HsFormatF(d, format.nDec);
+		// 丸めて 0 になった負の値の符号は付けない
+		if (str.GetData()[0] == '-' && !std::strpbrk(str.GetData(), "123456789"))
+		{
+			str = HsFormatF(0.0, format.nDec);
+		}
+		if (bExponent)
+		{
+			str += "\xC3\x97" "10";		// ×10
+			strExp.Format("%d", format.nExp);
+		}
+		return str;
 	}
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -348,23 +498,87 @@ namespace
 			return size;
 		}
 		const SHsExtRect	rcPage	= { 0, 0, map.nPxW, map.nPxH };
+		// 桁や指数をそろえるときは、先に軸の全部の値を調べる
+		TickFormat	format;
+		if (axis.nTickFormat != HS_EXT_TICK_STANDARD)
+		{
+			CHsArray<double>	adValue;
+			for (double dL = dStart; dL <= dEnd; dL += dStep)
+			{
+				if (!(dL < axis.dFrom))
+				{
+					adValue.Add(dL);
+				}
+				if (!(dL + dStep > dL))
+				{
+					break;
+				}
+			}
+			format = MakeTickFormat(axis, adValue);
+		}
+		// 指数の文字。軸の文字の 0.7 倍
+		CHsGraphFont	fontExp	= axis.fontTick;
+		fontExp.nHeight	= fontExp.nHeight * 7 / 10;
+		const double	dTurn	= Radian(axis.fontTick.nEscapement / 10.0);
 		for (double dL = dStart; dL <= dEnd; dL += dStep)
 		{
 			if (!(dL < axis.dFrom))
 			{
-				// 横軸は時間。6桁で隣の目盛と区別できないときは桁を増やす
-				const bool		bDigits	= geo.bX && axis.nDecPlace < 0 && HsTimeDigits(dL, dStep) > 6;
-				const CHsString	str		= bDigits ? HsFormatG(dL, std::min(HsTimeDigits(dL, dStep) + 2, 15))
-					: TickText(dL, axis.nDecPlace);
-				const int		x	= Sat(static_cast<int64_t>(xs)
+				CHsString	str;
+				CHsString	strExp;
+				if (axis.nTickFormat != HS_EXT_TICK_STANDARD)
+				{
+					str = FormatTick(axis, format, dL, strExp);
+				}
+				else
+				{
+					// 横軸は時間。6桁で隣の目盛と区別できないときは桁を増やす
+					const bool	bDigits	= geo.bX && axis.nDecPlace < 0 && HsTimeDigits(dL, dStep) > 6;
+					str = bDigits ? HsFormatG(dL, std::min(HsTimeDigits(dL, dStep) + 2, 15))
+						: TickText(dL, axis.nDecPlace);
+				}
+				const int	x	= Sat(static_cast<int64_t>(xs)
 					+ HsValueToInt((dL - axis.dFrom) * dLenR * sinA) + xOff);
-				const int		y	= Sat(static_cast<int64_t>(ys)
+				const int	y	= Sat(static_cast<int64_t>(ys)
 					- HsValueToInt((dL - axis.dFrom) * dLenR * cosA) + yOff);
-				canvas.Text(Coord(x), Coord(y), str, eAlign, false, style.dwColor, rcPage);
 				int	cx	= 0;
 				int	cy	= 0;
-				canvas.GetTextSize(str, cx, cy);
+				if (strExp.IsEmpty())
+				{
+					canvas.Text(Coord(x), Coord(y), str, eAlign, false, style.dwColor, rcPage);
+					canvas.GetTextSize(str, cx, cy);
+				}
+				else
+				{
+					// 本体と指数の幅を測り、合わせた幅で寄せる
+					canvas.GetTextSize(str, cx, cy);
+					const int	nBase	= cx;
+					int			nExpCell	= 0;
+					int			nExpMax		= 0;
+					canvas.SetFont(fontExp, map.FontHeight(fontExp.nHeight), fontExp.nEscapement, nExpCell, nExpMax);
+					int	ex	= 0;
+					int	ey	= 0;
+					canvas.GetTextSize(strExp, ex, ey);
+					cx	+= ex;
+					canvas.SetFont(axis.fontTick, map.FontHeight(axis.fontTick.nHeight), axis.fontTick.nEscapement, nCell, nMaxW);
+					const int	nRaise	= nCell / 10;
+					if (!canvas.TextExponent(Coord(x), Coord(y), str, strExp, eAlign, nRaise, style.dwColor))
+					{
+						// 文字の向き(左回り)に沿って、左端と指数の位置を求める
+						const double	dLeft	= eAlign == EHsExtAlignX::Right ? cx : cx / 2.0;
+						const int		x0		= Coord(x - HsValueToInt(dLeft * std::cos(dTurn)));
+						const int		y0		= Coord(y + HsValueToInt(dLeft * std::sin(dTurn)));
+						canvas.Text(x0, y0, str, EHsExtAlignX::Left, false, style.dwColor, rcPage);
+						canvas.SetFont(fontExp, map.FontHeight(fontExp.nHeight), fontExp.nEscapement, nExpCell, nExpMax);
+						canvas.Text(
+							Coord(x0 + static_cast<int64_t>(HsValueToInt(nBase * std::cos(dTurn) - nRaise * std::sin(dTurn)))),
+							Coord(y0 - static_cast<int64_t>(HsValueToInt(nBase * std::sin(dTurn) + nRaise * std::cos(dTurn)))),
+							strExp, EHsExtAlignX::Left, false, style.dwColor, rcPage);
+						canvas.SetFont(axis.fontTick, map.FontHeight(axis.fontTick.nHeight), axis.fontTick.nEscapement, nCell, nMaxW);
+					}
+				}
 				size.nWidth = std::max(size.nWidth, cx);
+				size.nLeft	= std::min(size.nLeft, Coord(x) - (eAlign == EHsExtAlignX::Right ? cx : cx / 2));
 			}
 			// 間隔が小さすぎて値が進まないときは打ち切る
 			if (!(dL + dStep > dL))
@@ -384,11 +598,12 @@ namespace
 	//			style	: 全軸で共通の設定
 	//			geo		: 軸の位置
 	//			rcLayer	: 層の矩形 [0.01mm]
+	//			pTitle	: nullptr でなければ軸ラベルは描かず、置く位置を返す。描くものがなければ pAxis は変えない
 	// [戻値]	なし
 	// [備考]	なし
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	void DrawAxis(IHsExtGraphCanvas& canvas, const PageMap& map, const CHsExtGraphAxis& axis,
-		const CHsExtGraphStyle& style, const AxisGeometry& geo, const HmRect& rcLayer)
+		const CHsExtGraphStyle& style, const AxisGeometry& geo, const HmRect& rcLayer, YTitle* pTitle = nullptr)
 	{
 		// 線の太さ、向き、長さ=====================================================================
 		const int		nAxisW	= map.Y(style.nAxisWidth);
@@ -538,10 +753,16 @@ namespace
 		int			nCell	= 0;
 		int			nMaxW	= 0;
 		canvas.SetFont(axis.fontLabel, map.FontHeight(axis.fontLabel.nHeight), nEsc, nCell, nMaxW);
+		if (pTitle)
+		{
+			// 数値(なければ軸と目盛)の左端から、文字の高さの 0.4 倍だけ離す
+			*pTitle = { &axis, Sat(static_cast<int64_t>(std::min(size.nLeft, bounds.l)) - nCell * 2 / 5), Coord(yText),
+				nEsc, rcLayer.l };
+			return;
+		}
 		canvas.Text(Coord(xText), Coord(yText), axis.strLabel, EHsExtAlignX::Center, !geo.bX, style.dwColor,
 			SHsExtRect{ 0, 0, map.nPxW, map.nPxH });
 	}
-
 
 	// 曲線=========================================================================================
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -732,6 +953,55 @@ namespace
 		}
 	}
 
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	DrawYTitles
+	// [機能]	縦軸の項目名を描く。層の左端が同じ軸は、一番左の位置にそろえる
+	// [引数]	canvas	: 描画先
+	//			map		: 0.01mm と画素の換算
+	//			dwColor	: 色
+	//			aTitle	: 項目名と、軸ごとの位置
+	// [戻値]	なし
+	// [備考]	用紙の左へはみ出すときは、用紙の中で止める
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	void DrawYTitles(IHsExtGraphCanvas& canvas, const PageMap& map, uint32_t dwColor, const CHsArray<YTitle>& aTitle)
+	{
+		const SHsExtRect	rcPage	= { 0, 0, map.nPxW, map.nPxH };
+		for (int64_t i = 0; i < aTitle.GetSize(); ++i)
+		{
+			const YTitle&	title	= aTitle[i];
+			int				x		= title.x;
+			for (int64_t j = 0; j < aTitle.GetSize(); ++j)
+			{
+				if (aTitle[j].nLeft == title.nLeft)
+				{
+					x = std::min(x, aTitle[j].x);
+				}
+			}
+			const CHsExtGraphAxis&	axis	= *title.pAxis;
+			int						nCell	= 0;
+			int						nMaxW	= 0;
+			int						cx		= 0;
+			int						cy		= 0;
+			canvas.SetFont(axis.fontLabel, map.FontHeight(axis.fontLabel.nHeight), title.nEsc, nCell, nMaxW);
+			canvas.GetTextSize(axis.strLabel, cx, cy);
+			canvas.Text(std::max(x, cy), title.y, axis.strLabel, EHsExtAlignX::Center, true, dwColor, rcPage);
+		}
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	SeriesName
+	// [機能]	線の名前(凡例の文字列)を作る
+	// [引数]	data	: 対象のデータ
+	//			series	: 系列の設定
+	//			nCh		: 系列のチャンネル
+	// [戻値]	コメント。空ならデータ名と振り切れの印
+	// [備考]	なし
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	CHsString SeriesName(const CHsDataMF& data, const CHsExtGraphSeries& series, int nCh)
+	{
+		return series.strComment.IsEmpty()
+			? data.GetChannel(nCh).GetDataName() + data.GetChannel(nCh).GetClipMark() : series.strComment;
+	}
 
 	// .grp の読み書き==============================================================================
 	//-----------------------------------------------------------------------------------------------------------------
@@ -838,6 +1108,12 @@ namespace
 		profile.Get(pszSec, "First Tick", axis.dFirstTick);
 		profile.Get(pszSec, "Number of Minor Ticks", axis.nMinorTicks);
 		profile.Get(pszSec, "Tick Decimal", axis.nDecPlace);
+		axis.nTickFormat = HS_EXT_TICK_STANDARD;		// キーがなければ標準
+		profile.Get(pszSec, "Tick Format", axis.nTickFormat);
+		if (axis.nTickFormat < HS_EXT_TICK_STANDARD || axis.nTickFormat > HS_EXT_TICK_EXPONENT)
+		{
+			axis.nTickFormat = HS_EXT_TICK_STANDARD;
+		}
 		profile.GetB(pszSec, "Show Major Inside", axis.bMajorInside);
 		profile.GetB(pszSec, "Show Major Outside", axis.bMajorOutside);
 		profile.GetB(pszSec, "Show Minor Inside", axis.bMinorInside);
@@ -866,6 +1142,11 @@ namespace
 		profile.Set(pszSec, "First Tick", axis.dFirstTick);
 		profile.Set(pszSec, "Number of Minor Ticks", axis.nMinorTicks);
 		profile.Set(pszSec, "Tick Decimal", axis.nDecPlace);
+		// 標準で元のファイルにもキーがなければ、書かない(旧版の形式のまま)
+		if (axis.nTickFormat != HS_EXT_TICK_STANDARD || profile.HasKey(pszSec, "Tick Format"))
+		{
+			profile.Set(pszSec, "Tick Format", axis.nTickFormat);
+		}
 		profile.SetB(pszSec, "Show Major Inside", axis.bMajorInside);
 		profile.SetB(pszSec, "Show Major Outside", axis.bMajorOutside);
 		profile.SetB(pszSec, "Show Minor Inside", axis.bMinorInside);
@@ -1012,6 +1293,8 @@ bool CHsExtGraph::Load(const CHsProfile& profile, int nViewMode, int& nTimeMode)
 	profile.Get(SEC_MAIN, "Height", m_nHeight);
 	profile.Get(SEC_MAIN, "Resolution X", m_nResX);
 	profile.Get(SEC_MAIN, "Resolution Y", m_nResY);
+	m_bAlignYTitles = false;		// キーがなければ、旧版の位置
+	profile.GetB(SEC_MAIN, "Align Y Titles", m_bAlignYTitles);
 
 	// 系列=========================================================================================
 	int	nSeries	= 0;
@@ -1163,6 +1446,11 @@ void CHsExtGraph::Save(CHsProfile& profile, int nTimeMode) const
 	profile.Set(SEC_MAIN, "Height", m_nHeight);
 	profile.Set(SEC_MAIN, "Resolution X", m_nResX);
 	profile.Set(SEC_MAIN, "Resolution Y", m_nResY);
+	// OFF で元のファイルにもキーがなければ、書かない(旧版の形式のまま)
+	if (m_bAlignYTitles || profile.HasKey(SEC_MAIN, "Align Y Titles"))
+	{
+		profile.SetB(SEC_MAIN, "Align Y Titles", m_bAlignYTitles);
+	}
 
 	// 系列=========================================================================================
 	profile.Set(SEC_DATA, "Channel Num", static_cast<int>(m_aSeries.GetSize()));
@@ -1310,6 +1598,65 @@ void CHsExtGraph::GetPageHm(int& nWidth, int& nHeight) const
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CHsExtGraph::GetPaper
+// [機能]	今の用紙の大きさから、用紙の種類を求める
+// [引数]	なし
+// [戻値]	用紙の種類、どれでもなければ -1
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+int CHsExtGraph::GetPaper() const
+{
+	int	nWidth	= 0;
+	int	nHeight	= 0;
+	GetPageHm(nWidth, nHeight);
+	for (int i = 0; i < HS_EXT_PAPERS; ++i)
+	{
+		if (std::abs(nWidth - PAPER_SIZE[i][0]) <= PAPER_MARGIN && std::abs(nHeight - PAPER_SIZE[i][1]) <= PAPER_MARGIN)
+		{
+			return i;
+		}
+	}
+	return -1;
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CHsExtGraph::GetPaperHm
+// [機能]	用紙の種類の正確な大きさを返す
+// [引数]	nPaper	: 用紙の種類
+//			nWidth	: 幅を返す [0.01mm]
+//			nHeight	: 高さを返す [0.01mm]
+// [戻値]	なし
+// [備考]	GetPageHm は画素の数から求めるので、0.01mm の桁がずれる
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CHsExtGraph::GetPaperHm(int nPaper, int& nWidth, int& nHeight)
+{
+	if (nPaper >= 0 && nPaper < HS_EXT_PAPERS)
+	{
+		nWidth	= PAPER_SIZE[nPaper][0];
+		nHeight	= PAPER_SIZE[nPaper][1];
+	}
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CHsExtGraph::SetPaper
+// [機能]	用紙の大きさと解像度を、用紙の種類に合わせる
+// [引数]	nPaper	: 用紙の種類
+// [戻値]	なし
+// [備考]	層の位置と大きさは用紙に対する割合なので変えない
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CHsExtGraph::SetPaper(int nPaper)
+{
+	if (nPaper < 0 || nPaper >= HS_EXT_PAPERS)
+	{
+		return;
+	}
+	m_nResX		= PAPER_DPI;
+	m_nResY		= PAPER_DPI;
+	m_nWidth	= MulDivRound(PAPER_SIZE[nPaper][0], PAPER_DPI, 2540);
+	m_nHeight	= MulDivRound(PAPER_SIZE[nPaper][1], PAPER_DPI, 2540);
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 // [関数]	CHsExtGraph::CalcPageSize
 // [機能]	矩形に縦横比を保って左上に寄せたときの、用紙の画素数を求める
 // [引数]	nRectWidth	: 矩形の幅 [画素]
@@ -1384,6 +1731,7 @@ void CHsExtGraph::Draw(IHsExtGraphCanvas& canvas, int nPageWidth, int nPageHeigh
 	const auto	SeriesCount	= std::min<int64_t>(m_aSeries.GetSize(), HS_EXT_MAX_SERIES);
 
 	// 層ごとの軸と曲線=============================================================================
+	CHsArray<YTitle>	aTitle;		// 位置をそろえる縦軸の項目名
 	for (int64_t i = 0; i < LayerCount; ++i)
 	{
 		const CHsExtGraphLayer&	layer	= m_aLayer[i];
@@ -1396,20 +1744,32 @@ void CHsExtGraph::Draw(IHsExtGraphCanvas& canvas, int nPageWidth, int nPageHeigh
 		{
 			DrawAxis(canvas, map, m_axisX, m_style, { rc.l, rc.b, rc.r, rc.b, true }, rc);
 		}
-		DrawAxis(canvas, map, layer.axisY, m_style, { rc.l, rc.b, rc.l, rc.t, false }, rc);
+		YTitle	title	= {};
+		DrawAxis(canvas, map, layer.axisY, m_style, { rc.l, rc.b, rc.l, rc.t, false }, rc,
+			m_bAlignYTitles ? &title : nullptr);
+		if (title.pAxis)
+		{
+			aTitle.Add(title);
+		}
 		if (!bData)
 		{
 			continue;
 		}
 		for (int64_t j = 0; j < SeriesCount; ++j)
 		{
-			if (m_aSeries[j].nLayer == i)
+			const CHsExtGraphSeries&	series	= m_aSeries[j];
+			const int					nCh		= series.nLayer == i ? pData->Tag2Index(series.strTag) : -1;
+			if (nCh >= 0)
 			{
-				DrawSeries(canvas, map, *pData, m_aSeries[j], layer, m_axisX, context.nTimeMode,
+				canvas.BeginSeries(SeriesName(*pData, series, nCh));
+				DrawSeries(canvas, map, *pData, series, layer, m_axisX, context.nTimeMode,
 					SeriesStart(*pData, context, j));
+				canvas.EndSeries();
 			}
 		}
 	}
+
+	DrawYTitles(canvas, map, m_style.dwColor, aTitle);
 
 	// 凡例。層の右に、層の順、系列の順で並べる
 	if (!pData)
@@ -1447,8 +1807,7 @@ void CHsExtGraph::Draw(IHsExtGraphCanvas& canvas, int nPageWidth, int nPageHeigh
 			const int	y	= Coord((yTop + (yTop + nCell)) / 2);
 			canvas.SetPen(EHsExtPen::Legend, map.Y(series.nLineWidth), series.dwColor);
 			canvas.Line(Coord(xLine), y, Coord(xEnd), y);
-			const CHsString&	strText	= series.strComment.IsEmpty()
-				? pData->GetChannel(nCh).GetDataName() : series.strComment;
+			const CHsString	strText	= SeriesName(*pData, series, nCh);
 			canvas.Text(Coord(xText), Coord(yTop), strText, EHsExtAlignX::Left, false, series.dwColor,
 				SHsExtRect{ Coord(xText), Coord(yTop), map.nPxW, Coord(yTop + nLineHeight) });
 			yTop += nLineHeight;

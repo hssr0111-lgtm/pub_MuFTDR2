@@ -8,6 +8,7 @@
 #include <cfloat>
 #include <cstdint>
 
+#include "lib/HsMeas/HsExtInfo.h"
 #include "lib/HsMeas/HsTmdFormat.h"
 #include "lib/base/HsArray.h"
 #include "lib/base/HsString.h"
@@ -55,6 +56,8 @@ public:
 	const CHsString&	GetDeviceName() const		{ return m_strDeviceName;	}
 	const CHsString&	GetTagName() const			{ return m_strTagName;		}
 	const CHsString&	GetDataName() const			{ return m_strDataName;		}
+	// グラフの凡例の名前の後ろに付ける印。拡張情報 clip_n が 1 以上なら " [振り切れ]"、ほかは空
+	CHsString			GetClipMark() const;
 	const CHsString&	GetUnit() const				{ return m_strUnit;			}
 	const CHsString&	GetMeasUnit() const			{ return m_strMeasUnit;		}
 
@@ -84,6 +87,11 @@ public:
 	const CHsString&	GetPostString() const				{ return m_strPost;		}
 	void				SetPreString(const char* psz)		{ m_strPre = psz;		}
 	void				SetPostString(const char* psz)		{ m_strPost = psz;		}
+
+	// 拡張情報。TMD では BLOSC2(TMD_MK3)だけに記録される
+	const CHsExtInfo&	GetExt() const						{ return m_ext;			}
+	CHsExtInfo&			GetExt()							{ return m_ext;			}
+	void				SetExt(const CHsExtInfo& ext)		{ m_ext = ext;			}
 
 	// 読み込んだときの欄の内容。予約領域などを保って書くのに使う
 	const HSS_TMD_DATAINFO&	GetSourceInfo() const		{ return m_info;		}
@@ -169,6 +177,7 @@ private:
 	bool				m_bSourceUtf8	= false;	// true:読み込んだ文字列は UTF-8
 	CHsString			m_strPre;					// テキスト保存の前置文字
 	CHsString			m_strPost;					// テキスト保存の後置文字
+	CHsExtInfo			m_ext;						// 拡張情報
 	HSS_TMD_DATAINFO	m_info			= {};		// 読み込んだときの欄の内容
 };
 

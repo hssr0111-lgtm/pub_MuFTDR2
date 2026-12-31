@@ -73,6 +73,7 @@ void CMainFrame::CreateMenu()
 	pFile->Append(wxID_OPEN, U("開く(&O)...\tCtrl+O"));
 	pFile->Append(ID_FILE_REOPEN, U("再度開く(&R)...\tAlt+R"));
 	pFile->AppendCheckItem(ID_FORCE_COPY, U("コピーしてから開く"));
+	pFile->Append(ID_TEXT_CFG, U("CSV の読込設定を作る(&V)..."));
 	pFile->AppendSeparator();
 	AppendSaveItems(*pFile);
 	pFile->Append(ID_BATCH_CONVERT, U("一括変換(&C)..."));
@@ -135,7 +136,7 @@ void CMainFrame::CreateMenu()
 
 	// ヘルプ=======================================================================================
 	wxMenu*	pHelp	= new wxMenu;
-	pHelp->Append(ID_HELP_MANUAL, U("ヘルプ(&H)"));
+	pHelp->Append(ID_HELP_MANUAL, U("ヘルプ(&H)\tF1"));
 	pHelp->Append(wxID_ABOUT, U("ﾊﾞｰｼﾞｮﾝ情報(MuFTDR2) (&A)..."));
 	pHelp->Append(ID_PLUGIN_INFO, U("プラグイン情報(P)"));
 
@@ -339,6 +340,7 @@ void CMainFrame::AppendSaveItems(wxMenu& menu)
 	menu.Append(wxID_SAVE, U("保存(&S)\tCtrl+S"));
 	menu.Append(wxID_SAVEAS, U("名前を付けて保存(&A)..."));
 	menu.Append(ID_SAVE_DISPLAY, U("表示範囲を保存..."));
+	menu.Append(ID_EXT_SAVE_SVG, U("SVGとして保存..."));
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -390,6 +392,7 @@ wxMenu* CMainFrame::CreateFileMenu()
 	pFile->Append(wxID_OPEN, U("開く(&O)...\tCtrl+O"));
 	pFile->Append(ID_FILE_REOPEN, U("再度開く(&R)...\tAlt+R"));
 	pFile->AppendCheckItem(ID_FORCE_COPY, U("コピーしてから開く"));
+	pFile->Append(ID_TEXT_CFG, U("CSV の読込設定を作る(&V)..."));
 	pFile->AppendSeparator();
 	AppendSaveItems(*pFile);
 	pFile->Append(ID_BATCH_CONVERT, U("一括変換(&C)..."));
@@ -539,6 +542,12 @@ void CMainFrame::ShowInfoPopup()
 		return;
 	}
 	wxMenu	menu;
+	// チャンネル情報の表では、拡張情報の項目を先頭に出す
+	if (m_pInfo->GetPage() == INFO_CHANNEL)
+	{
+		menu.Append(ID_CHANNEL_EXT, U("拡張情報..."));
+		menu.AppendSeparator();
+	}
 	menu.AppendSubMenu(CreateFileMenu(), U("ﾌｧｲﾙ(&F)"));
 	wxMenu*	pEdit	= new wxMenu;
 	pEdit->Append(wxID_COPY, U("コピー(&C)\tCtrl+C"));
@@ -576,6 +585,7 @@ void CMainFrame::ShowExtGraphPopup(CExtGraphView& view)
 	menu.AppendSubMenu(CreateHistoryMenu(HISTORY_GDL), U("グラフ表示制限"));
 	menu.AppendSubMenu(CreateViewMenu(), U("表示(&V)"));
 	menu.Append(ID_COPY_PICTURE, U("図としてコピー\tCtrl+J"));
+	menu.Append(ID_EXT_SAVE_SVG, U("SVGとして保存..."));
 	menu.AppendSeparator();
 	AppendHistory(menu, HISTORY_GRP);
 	ShowPopup(view, menu);
@@ -702,6 +712,11 @@ wxMenu* CMainFrame::CreateStatMenu()
 	pMenu->Append(ID_STAT_RANGE, U("表示範囲において等間隔で統計処理..."));
 	pMenu->Append(ID_FILTER, U("フィルタリング(&F)...\tAlt+F"));
 	pMenu->Append(ID_HIST2D, U("２次元頻度解析..."));
+	pMenu->Append(ID_SPECTRUM, U("スペクトル...\tAlt+P"));
+	pMenu->AppendSeparator();
+	pMenu->Append(ID_EVENT_LIST, U("イベント一覧..."));
+	pMenu->Append(ID_EVENT_PREV, U("前のイベント\tF7"));
+	pMenu->Append(ID_EVENT_NEXT, U("次のイベント\tF8"));
 	return pMenu;
 }
 

@@ -28,9 +28,10 @@ enum class EHsExtBackground
 wxRect	RenderExtGraph(wxDC& dc, const wxRect& rect, const CHsExtGraph& graph, const CHsDataMF* pData,
 			const CHsExtGraphContext& context, EHsExtBackground eBackground);
 
-//	詳細グラフの図。大きさは用紙、座標は 150dpi
+//	詳細グラフの図。大きさは用紙、座標は 600dpi (Windows 以外は 150dpi)。
+//	nDpi は座標の細かさを変えるときに指定する(旧版の 150dpi との照合)。0 は上の既定
 bool	CreateExtGraphPicture(const CHsExtGraph& graph, const CHsDataMF* pData, const CHsExtGraphContext& context,
-			CHsGraphPicture& picture);
+			CHsGraphPicture& picture, int nDpi = 0);
 
 //	通常グラフの図。250×176mm、座標は 300dpi。背景と読み取り線はない。
 //	option.nFontSize にはコピー用の文字の大きさを指定する。option.bBackground は使わない

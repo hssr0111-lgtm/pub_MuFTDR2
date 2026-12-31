@@ -375,6 +375,36 @@ namespace
 	}
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	TestClipMark
+	// [機能]	振り切れのあるチャンネルだけ、凡例が変わることを確かめる
+	// [引数]	dir	: 作業用のフォルダー
+	// [戻値]	なし
+	// [備考]	凡例の項目名の表示のどれでも印を付ける
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	void TestClipMark(const std::filesystem::path& dir)
+	{
+		CHsDataMF	mf;
+		HS_CHECK(HsTestLoadU16(mf, dir, { HsTestInfo("A") }, std::vector<uint16_t>(1000, 500)));
+		CHsLineChartCfgArray	cfg	= OneSeries(mf);
+		for (int nMode = 0; nMode < 4; ++nMode)
+		{
+			cfg.m_nLegendMode = nMode;
+			CHsExtInfo	ext;
+			HS_CHECK(mf.SetChannelExt(0, ext));
+			const wxImage	plain	= Draw(mf, cfg, 600, 300, 0, 999);
+			const auto	Same	= [&](int64_t n)
+			{
+				ext.SetInt("clip_n", n);
+				HS_CHECK(mf.SetChannelExt(0, ext));
+				const wxImage	image	= Draw(mf, cfg, 600, 300, 0, 999);
+				return std::memcmp(image.GetData(), plain.GetData(), 600 * 300 * 3) == 0;
+			};
+			HS_CHECK(Same(0));
+			HS_CHECK(!Same(5));
+		}
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	// [関数]	SavePng
 	// [機能]	データを描いた画像を PNG で保存し、描画の時間を表示する
 	// [引数]	args	: コマンドラインの引数(--png <tmd> <出力png> <幅> <高さ> [開始 終了])
@@ -447,6 +477,7 @@ int main(int argc, char** argv)
 	TestGrid(dir);
 	TestSparse(dir);
 	TestExtreme(dir);
+	TestClipMark(dir);
 	std::filesystem::remove_all(dir);
 	std::printf("%d checks, %d failed\n", g_nHsTestCount, g_nHsTestFail);
 	return g_nHsTestFail == 0 ? 0 : 1;

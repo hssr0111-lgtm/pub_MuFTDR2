@@ -639,3 +639,16 @@ int32_t CHsScaleDataArray::GetOffset(int64_t nCh) const
 {
 	return (nCh >= 0 && nCh < m_anOffset.GetSize()) ? m_anOffset[nCh] : 0;
 }
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CHsScaleData::GetClipMark
+// [機能]	凡例に付ける振り切れの印を返す
+// [引数]	なし
+// [戻値]	拡張情報 clip_n が 1 以上なら " [振り切れ]"(UTF-8)、ほかは空
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+CHsString CHsScaleData::GetClipMark() const
+{
+	int64_t	n	= 0;
+	return m_ext.GetInt("clip_n", n) && n > 0 ? CHsString(" [振り切れ]") : CHsString();
+}

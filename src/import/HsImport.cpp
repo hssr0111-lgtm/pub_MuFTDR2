@@ -81,10 +81,14 @@ namespace
 							const char* pszCfgDir);
 		const uint8_t*	GetData() const		{ return m_image.pData;	}
 		int64_t			GetSize() const		{ return m_image.nSize;	}
+		// 拡張情報。版4より前のプラグインでは、なし
+		const uint8_t*	GetExtData() const	{ return m_bExt ? m_image.pExt : nullptr;	}
+		int64_t			GetExtSize() const	{ return m_bExt && m_image.pExt ? m_image.nExt : 0;	}
 
 	private:
 		HsImportImage			m_image		= {};			// プラグインが設定したイメージ
 		const HsImportPlugin*	m_pPlugin	= nullptr;		// 解放が要るときのプラグイン
+		bool					m_bExt		= false;		// true:プラグインが拡張情報の欄を持つ版
 	};
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -143,6 +147,7 @@ namespace
 		ProgressRelay		relay	= { pProgress };
 		const HsImportHost	host	= { &relay, RelayProgress, pszCfgDir,
 			g_strTimeZone.IsEmpty() ? nullptr : g_strTimeZone.GetData() };
+		m_bExt = plugin.nAbi >= HS_IMPORT_PLUGIN_ABI_EXT;
 		const int32_t		nResult	= plugin.pfnRead(pszUtf8Path, &host, &m_image);
 		if (nResult == HS_IMPORT_PLUGIN_OK)
 		{
@@ -338,7 +343,8 @@ EHsImportResult HsImportFile(const char* pszUtf8Path, CHsDataMF& data, IHsProgre
 				return eRead;		// 中止やメモリ不足では次の形式を試さない
 			}
 			// 読めたイメージをデータに展開する-----------------------------------------------------
-			const EHsLoadResult	eLoad	= data.LoadImage(image.GetData(), image.GetSize(), pszUtf8Path);
+			const EHsLoadResult	eLoad	= data.LoadImage(image.GetData(), image.GetSize(), pszUtf8Path,
+				image.GetExtData(), image.GetExtSize());
 			if (eLoad == EHsLoadResult::NoMemory)
 			{
 				return EHsImportResult::NoMemory;

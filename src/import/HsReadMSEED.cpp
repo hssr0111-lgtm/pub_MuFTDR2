@@ -5,7 +5,9 @@
 //					レコード(48byteの固定ヘッダー、ブロケット、データ)の並び。network.station.location.channel ごとに
 //					1チャンネルにする。時間軸は一番高い周波数で共通にし、低い周波数のチャンネルは、周波数と開始の位相の
 //					グループごとの表に持つ(グループのイメージ)。周波数が1つなら、1つの表にする。
-//					長い欠測で大きさが減るときは、欠測の塊(4096行)の並びが同じチャンネルを表にまとめ、塊を省く
+//					長い欠測で大きさが減るときは、欠測の塊(4096行)の並びが同じチャンネルを表にまとめ、塊を省く。
+//					表があれば物理量に換算して拡張情報を付け(HsMseedMeta)、指定があれば加速度などを計算して
+//					チャンネルを加える(HsMseedCalc)
 //	作成		:	2026/12/28	渡辺　裕朗
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 #include <algorithm>
@@ -18,10 +20,18 @@
 #include "import/HsImportCfg.h"
 #include "import/HsImportCommon.h"
 #include "import/HsImportOld.h"
+#include "import/HsMseedCalc.h"
+#include "import/HsMseedClip.h"
+#include "import/HsMseedInternal.h"
+#include "import/HsMseedMeta.h"
+#include "import/HsSeismicCalc.h"
 #include "lib/HsMeas/HsDataGroup.h"
 #include "lib/HsMeas/HsDateTime.h"
+#include "lib/base/HsConv.h"
 #include "lib/base/HsFile.h"
 #include "lib/base/HsParallel.h"
+
+using namespace HsMseed;
 
 namespace
 {
@@ -31,48 +41,19 @@ namespace
 	constexpr int		RECORD_EXP_MAX		= 20;					// レコード長の指数の上限(1MiB)
 	// ブロケットの位置は16bitなので、最初のレコードの判定に要るのはここまで
 	constexpr int64_t	PROBE_SIZE			= 65536 + 16;
-	constexpr int		SAMPLES_MAX			= 65535;				// 1レコードの点数の上限(16bit)
-	constexpr int		ID_LEN				= 12;					// station(5) location(2) channel(3) network(2)
 	constexpr double	RATE_MIN			= 1.0e-6;				// 扱う周波数の下限 [Hz]
 	constexpr double	RATE_MAX			= 1.0e9;				// 扱う周波数の上限 [Hz]
-	constexpr double	SNAP_EPSILON		= 1.0e-6;				// 格子への丸めの計算誤差の余裕 [点]
 	constexpr int64_t	STEPS_MAX			= INT32_MAX;			// ステップ数の上限
 	constexpr int64_t	FILL_BLOCK			= 4096;					// 欠測の値で埋める処理の単位 [ステップ]
 	constexpr int64_t	SAMPLES_PER_THREAD	= 1 << 18;				// スレッドを増やす目安の点数
 	constexpr int64_t	DAY_SEC				= 86400;				// 1日の秒数
-	constexpr int64_t	US					= 1000000;				// 1秒のマイクロ秒
 	constexpr int64_t	EPOCH_SEC			= 11644473600;			// 1601/01/01 から 1970/01/01 までの秒
-	constexpr int32_t	MISSING_S32			= INT32_MIN;			// 整数の欠測の値
-	constexpr int32_t	LIMIT_S32			= INT32_MIN + 128;		// これ以下の整数は欠測(float で表せる次の値)
 	constexpr int		GROUP_MAX			= 256;					// グループの数の上限。超えたら周波数ごとに1つにする
 	constexpr double	PHASE_NEAR			= 0.25;					// 同じグループにする位相の差の上限 [共通のステップ]
 	constexpr double	PHASE_SAME			= 1.0e-6;				// 同じ位相とみなす計算誤差の余裕 [共通のステップ]
 	constexpr int64_t	SPARSE_GROUP_MAX	= 4096;					// 欠測の塊を省くときのグループの数の上限
 	constexpr int64_t	SPARSE_GAIN_MIN		= 1 << 20;				// 欠測の塊を省くのは、これ以上減るとき [byte]
 	constexpr int64_t	SPARSE_GAIN_RATIO	= 10;					// 欠測の塊を省くのは、この分の1以上減るとき
-
-	//-----------------------------------------------------------------------------------------------------------------
-	//	目的:	データの符号化(ブロケット1000の値)
-	//-----------------------------------------------------------------------------------------------------------------
-	enum
-	{
-		ENC_INT16	= 1,
-		ENC_INT32	= 3,
-		ENC_FLOAT	= 4,
-		ENC_DOUBLE	= 5,
-		ENC_STEIM1	= 10,
-		ENC_STEIM2	= 11
-	};
-
-	//-----------------------------------------------------------------------------------------------------------------
-	//	目的:	チャンネルに現れた符号化の種類(ビット)
-	//-----------------------------------------------------------------------------------------------------------------
-	enum
-	{
-		KIND_INT	= 1,
-		KIND_FLOAT	= 2,
-		KIND_DOUBLE	= 4
-	};
 
 	//-----------------------------------------------------------------------------------------------------------------
 	//	目的:	レコードのヘッダーから読んだ内容
@@ -88,23 +69,6 @@ namespace
 		int			nSamples	= 0;			// 点数
 		int64_t		nDataOffset	= 0;			// レコードの先頭からのデータの位置
 		uint8_t		abId[ID_LEN]	= {};		// station, location, channel, network(NUL は空白にする)
-	};
-
-	//-----------------------------------------------------------------------------------------------------------------
-	//	目的:	取り込むレコード
-	//-----------------------------------------------------------------------------------------------------------------
-	struct Record
-	{
-		int64_t		nData		= 0;			// データのファイル内の位置
-		int64_t		nDataLen	= 0;			// データに使える byte 数
-		int64_t		nTimeUs		= 0;			// 最初の点の時刻
-		double		dRate		= 0.0;			// サンプリング周波数 [Hz]
-		double		dAnchor		= 0.0;			// 続いているレコードの先頭の、格子上の位置
-		int64_t		nSkew		= 0;			// dAnchor の点から、このレコードの最初の点までの点数
-		int32_t		nCh			= 0;			// チャンネル番号
-		int32_t		nSamples	= 0;			// 点数
-		uint8_t		nEncoding	= 0;			// 符号化
-		bool		bBig		= true;			// データがビッグエンディアン
 	};
 
 	//-----------------------------------------------------------------------------------------------------------------
@@ -129,27 +93,7 @@ namespace
 		double					dFreq		= 0.0;		// 0 は一番高い周波数。正ならその周波数のチャンネルだけ
 		int64_t					nMaxSizeMB	= 4096;		// 展開後の大きさの上限 [MiB]
 		CHsArray<ChannelDef>	aDef;					// チャンネルの定義。先に一致したものを使う
-	};
-
-	//-----------------------------------------------------------------------------------------------------------------
-	//	目的:	1チャンネルの情報と、復号の結果
-	//-----------------------------------------------------------------------------------------------------------------
-	struct Channel
-	{
-		uint8_t		abId[ID_LEN]	= {};		// レコードのヘッダーの識別の欄
-		CHsString	strId;						// "network.station.location.channel"
-		CHsString	strStation;					// 観測点
-		int			nKind			= 0;		// KIND_xxx の組合せ
-		bool		bUse			= false;	// cfg の絞り込みで読む
-		int64_t		nFirst			= 0;		// レコードの順番の表の中の先頭
-		int64_t		nCount			= 0;		// レコードの数
-		int64_t		nOffset			= 0;		// 1ステップ(グループの1行)内の位置 [byte]
-		int			nGroup			= 0;		// 表の番号。0 は共通の時間軸の表
-		int			nType			= 0;		// 出力の型 HS_TMD_TYPE_xxx
-		double		dMin			= DBL_MAX;	// 読んだ値の最小
-		double		dMax			= -DBL_MAX;	// 読んだ値の最大
-		int64_t		nGood			= 0;		// 復号できたレコードの数
-		int64_t		nBroken			= 0;		// 復号できなかったレコードの数
+		MetaSettings			meta;					// 表、基線の補正、震源、計算
 	};
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -529,6 +473,10 @@ namespace
 		return n == nCount && nValue == nLast;
 	}
 
+}
+
+namespace HsMseed
+{
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	// [関数]	Decode
 	// [機能]	1レコードのデータを復号する
@@ -577,7 +525,10 @@ namespace
 		}
 		return false;
 	}
+}
 
+namespace
+{
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	// [関数]	LoadSettings
 	// [機能]	MSEED.cfg を読む。ファイルがなければ既定のまま
@@ -600,6 +551,7 @@ namespace
 		CHsString	strLine;
 		bool		bChannel	= false;		// true:[CHANNEL] の中
 		bool		bSetting	= false;		// true:[SETTING] の中
+		CHsString	strMeta;					// 表と計算の節の中なら、節の行
 		while (reader.ReadRawLine(strLine))
 		{
 			const CHsString	str	= HsImportTrim(strLine);
@@ -611,6 +563,20 @@ namespace
 			{
 				bSetting	= HsImportEqualNoCase(str, "[SETTING]");
 				bChannel	= HsImportEqualNoCase(str, "[CHANNEL]");
+				strMeta		= IsMetaSection(str) ? str : CHsString();
+				continue;
+			}
+			if (!strMeta.IsEmpty())
+			{
+				// 値の後の ';' からはコメント。値は最初の '=' より後の全部
+				const int		nComment	= str.Find(';');
+				const CHsString	strItem		= nComment >= 0 ? str.Left(nComment) : str;
+				const int		nEqual		= strItem.Find('=');
+				if (nEqual >= 0)
+				{
+					SetMetaItem(strMeta, HsImportTrim(strItem.Left(nEqual)), HsImportTrim(strItem.Mid(nEqual + 1)),
+						set.meta);
+				}
 				continue;
 			}
 			if (bSetting)
@@ -786,17 +752,6 @@ namespace
 		CHsInt64Array	m_anSlot;		// 大きさは2の累乗
 	};
 
-	//-----------------------------------------------------------------------------------------------------------------
-	//	目的:	ファイルを調べた結果
-	//-----------------------------------------------------------------------------------------------------------------
-	struct Scan
-	{
-		CHsArray<Channel>	aCh;					// ファイルに現れた順のチャンネル
-		CHsArray<Record>	aRec;					// ファイルの順のレコード
-		int64_t				nBroken			= 0;	// 壊れたレコードの数(ヘッダーで分かるもの)
-		int64_t				nUnsupported	= 0;	// 非対応の符号化のレコードの数
-	};
-
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	// [関数]	ScanRecords
 	// [機能]	全部のレコードのヘッダーを調べて、取り込むレコードとチャンネルを集める
@@ -881,32 +836,6 @@ namespace
 			++scan.aCh[nCh].nCount;
 		}
 		return EHsImportResult::Ok;
-	}
-
-	//-----------------------------------------------------------------------------------------------------------------
-	//	目的:	共通の時間軸
-	//-----------------------------------------------------------------------------------------------------------------
-	struct TimeAxis
-	{
-		int64_t		nStartUs	= 0;		// 格子の 0 番の時刻(最初の点の時刻を、ちょうどの秒に切り下げる)
-		int64_t		nDataUs		= 0;		// 一番早い点の時刻
-		double		dRate		= 0.0;		// 格子の周波数 [Hz]
-		int64_t		nSteps		= 0;		// ステップ数
-	};
-
-	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-	// [関数]	GridPos
-	// [機能]	レコードの点が入る格子の位置を求める
-	// [引数]	rec		: レコード
-	//			axis	: 時間軸
-	//			nIndex	: 点の番号(点数を指定すると、最後の点の次)
-	// [戻値]	格子の位置
-	// [備考]	格子の時刻より半点未満遅い点は、その時刻の点とする
-	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-	double GridPos(const Record& rec, const TimeAxis& axis, int64_t nIndex)
-	{
-		return std::floor(rec.dAnchor + static_cast<double>(rec.nSkew + nIndex) * axis.dRate / rec.dRate
-			+ 0.5 + SNAP_EPSILON);
 	}
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -999,22 +928,6 @@ namespace
 		axis.nSteps = std::max<int64_t>(1, static_cast<int64_t>(dSteps));
 		return EHsImportResult::Ok;
 	}
-
-	//-----------------------------------------------------------------------------------------------------------------
-	//	目的:	復号した値を書く表。0番は共通の時間軸で、ほかは周波数と位相の違うグループ
-	//-----------------------------------------------------------------------------------------------------------------
-	struct Table
-	{
-		CHsDataGroup	axis;					// 周波数、ずれ、行数と、行と位置の対応
-		int64_t			nStepSize	= 0;		// 1行の大きさ [byte]
-		uint32_t		dwColumns	= 0;		// 列の数
-		uint8_t*		pData		= nullptr;	// イメージの中の表の先頭
-		bool			bCommon		= false;	// true:共通の時間軸(位置がそのまま行)
-		CHsByteArray	abHeld;					// 欠測の塊を省くとき: 塊ごとに持つなら 1。空なら全部の行を持つ
-		CHsInt64Array	anChunk;				// 欠測の塊を省くとき: 塊ごとの、持っている行の中の最初の行
-		int64_t			nStored		= 0;		// 持っている行数
-		CHsByteArray	abBlank;				// 欠測の1行
-	};
 
 	//-----------------------------------------------------------------------------------------------------------------
 	//	目的:	位相とその重み
@@ -1213,22 +1126,6 @@ namespace
 	}
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-	// [関数]	RowPos
-	// [機能]	レコードの点が入るグループの行を求める
-	// [引数]	rec		: レコード
-	//			axis	: 共通の時間軸
-	//			group	: グループの対応
-	//			nIndex	: 点の番号(点数を指定すると、最後の点の次)
-	// [戻値]	行
-	// [備考]	点の時刻に一番近い行。同じ周波数で続く点は、行も1つずつ進む
-	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-	double RowPos(const Record& rec, const TimeAxis& axis, const CHsDataGroup& group, int64_t nIndex)
-	{
-		const double	dPos	= rec.dAnchor + static_cast<double>(rec.nSkew + nIndex) * axis.dRate / rec.dRate;
-		return std::floor((dPos - group.GetOffsetSteps()) * group.GetRatioDen() / group.GetRatioNum() + 0.5 + SNAP_EPSILON);
-	}
-
-	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	// [関数]	SetGroupAxis
 	// [機能]	まとまりの周波数と位相から、グループの対応と行数を決める
 	// [引数]	cluster	: まとまり
@@ -1389,33 +1286,20 @@ namespace
 	}
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-	// [関数]	SampleRow
-	// [機能]	レコードの点が入る、表の行を求める
-	// [引数]	rec		: レコード
-	//			axis	: 時間軸
-	//			table	: 表
-	//			nIndex	: 点の番号(点数を指定すると、最後の点の次)
-	// [戻値]	行。0 以上
-	// [備考]	点は、この行から次の点の行の手前までに書く
-	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-	int64_t SampleRow(const Record& rec, const TimeAxis& axis, const Table& table, int64_t nIndex)
-	{
-		return static_cast<int64_t>(table.bCommon ? GridPos(rec, axis, nIndex)
-			: std::max(0.0, RowPos(rec, axis, table.axis, nIndex)));
-	}
-
-	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	// [関数]	SplitSparse
 	// [機能]	欠測の塊を省くと大きさが十分に減るときは、塊の並びが同じチャンネルごとの表に分ける
 	// [引数]	scan		: ファイルを調べた結果。チャンネルの nType を使い、nGroup を設定し直す
 	//			anOrder		: チャンネルごとのレコードの番号
 	//			axis		: 時間軸
+	//			calc, source	: 加えたチャンネルが値を書く行を調べるもの
 	//			aTable		: 表。分けるときは作り直す
 	// [戻値]	Ok:成功(分けないときは変えない)、NoMemory:メモリ不足
-	// [備考]	塊の有無は、レコードの点を書く行から決める(復号の前に決まる)。どのチャンネルにも点のない表は、
+	// [備考]	塊の有無は、レコードの点を書く行から決める(復号の前に決まる)。計算して加えたチャンネルは、
+	//			計算できる区間の行(3成分は、3成分ともある区間)。どのチャンネルにも点のない表は、
 	//			先頭の塊を持つ。10% 以上かつ 1MB 以上減り、表が 4096 個以下のときだけ分ける
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-	EHsImportResult SplitSparse(Scan& scan, const CHsInt64Array& anOrder, const TimeAxis& axis, CHsArray<Table>& aTable)
+	EHsImportResult SplitSparse(Scan& scan, const CHsInt64Array& anOrder, const TimeAxis& axis,
+		const CHsMseedCalc& calc, const SourceData& source, CHsArray<Table>& aTable)
 	{
 		// チャンネルごとの塊のビット列=============================================================
 		const int64_t			nChannels	= scan.aCh.GetSize();
@@ -1429,7 +1313,7 @@ namespace
 		for (int64_t c = 0; c < nChannels; ++c)
 		{
 			const Channel&	ch	= scan.aCh[c];
-			if (ch.nCount == 0)
+			if (!ch.IsOut())
 			{
 				continue;
 			}
@@ -1442,6 +1326,10 @@ namespace
 			if (anCh.Add(c) < 0 || !abBits.SetSize((CHsDataGroup::ChunkCount(nRows) + 7) / 8))
 			{
 				return EHsImportResult::NoMemory;
+			}
+			if (ch.nCalc >= 0)
+			{
+				calc.MarkRows(ch.nCalc, table, source, abBits);
 			}
 			for (int64_t i = 0; i < ch.nCount; ++i)
 			{
@@ -1588,32 +1476,106 @@ namespace
 	}
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-	// [関数]	MakeChannel
-	// [機能]	チャンネル情報を作る
-	// [引数]	ch			: チャンネル
-	//			settings	: cfg の内容
-	// [戻値]	チャンネル情報
-	// [備考]	欠測の値(整数は INT32_MIN、実数は -FLT_MAX)を換算した値が、有効範囲の外になるようにする
+	// [関数]	SetRange
+	// [機能]	チャンネル情報の型、傾き、表示範囲を設定する
+	// [引数]	info		: 設定先(ほかは 0 にする)
+	//			nType		: データの型
+	//			fSlope		: 傾き
+	//			dLo, dHi	: 表示の下限と上限。同じなら広げる
+	//			nDigit		: 小数点以下の桁数
+	// [戻値]	なし
+	// [備考]	なし
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-	HSS_TMD_DATAINFO MakeChannel(const Channel& ch, const Settings& settings)
+	void SetRange(HSS_TMD_DATAINFO& info, int nType, float fSlope, double dLo, double dHi, int nDigit)
 	{
-		HSS_TMD_DATAINFO	info	= {};
-		float		fSlope	= 1.0f;
-		float		fOffset	= 0.0f;
-		int			nDigit	= -1;
-		CHsString	strUnit	= "count";
+		float	fLo	= HsImportFloat(std::clamp(dLo, -static_cast<double>(FLT_MAX), static_cast<double>(FLT_MAX)));
+		float	fHi	= HsImportFloat(std::clamp(dHi, -static_cast<double>(FLT_MAX), static_cast<double>(FLT_MAX)));
+		if (!(fLo < fHi))
+		{
+			const float	fStep	= std::max(1.0f, std::fabs(fLo) * 1.0e-6f);
+			fLo	= std::max(-FLT_MAX, fLo - fStep);
+			fHi	= std::min(FLT_MAX, fHi + fStep);
+		}
+		HsImportSetCh(info, nType, fSlope, fLo, fHi, nDigit);
+	}
+
+	// 装置名、データ名、タグを入れる。データ名は、観測点名があれば後ろに付ける(文字の途中では切らない)
+	void PutNames(HSS_TMD_DATAINFO& info, const Channel& ch, const CHsString& strSite)
+	{
+		HsImportPutSjis(info.szDeviceName, sizeof(info.szDeviceName), ch.strStation);
+		if (strSite.IsEmpty())
+		{
+			HsImportPutSjis(info.szDataName, sizeof(info.szDataName), ch.strId);
+		}
+		else
+		{
+			CHsTmdImage::PutField(info.szDataName, sizeof(info.szDataName), ch.strId + " " + strSite);
+		}
+		HsImportPutSjis(info.szTagName, sizeof(info.szTagName), ch.strId);
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	DownFloat
+	// [機能]	値より小さい最大の float を返す
+	// [引数]	d	: 値
+	// [戻値]	d 未満の float。float の範囲外は ±FLT_MAX
+	// [備考]	なし
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	float DownFloat(double d)
+	{
+		const float	f	= -UpFloat(-d);
+		return f < d ? f : std::nextafter(f, -FLT_MAX);
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	SetConversion
+	// [機能]	チャンネルの換算を決める
+	// [引数]	ch			: チャンネル。fSlope, fOffset, nDigit, strUnit, bConverted を設定する
+	//			settings	: cfg の内容
+	//			info		: 表で調べた内容
+	// [戻値]	なし
+	// [備考]	[CHANNEL] の定義、表の感度、count の順。感度が数でないか 0 なら換算しない。負の感度はそのまま使う
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	void SetConversion(Channel& ch, const Settings& settings, const ChannelInfo& info)
+	{
 		for (int64_t i = 0; i < settings.aDef.GetSize(); ++i)
 		{
 			const ChannelDef&	def	= settings.aDef[i];
 			if (HsImportMatch(def.strPattern, ch.strId))
 			{
-				fSlope	= def.fSlope;
-				fOffset	= def.fOffset;
-				nDigit	= def.nDigit;
-				strUnit	= def.strUnit;
-				break;
+				ch.fSlope		= def.fSlope;
+				ch.fOffset		= def.fOffset;
+				ch.nDigit		= def.nDigit;
+				ch.strUnit		= def.strUnit;
+				ch.bConverted	= true;
+				return;
 			}
 		}
+		const double	dSens	= info.channel.bFound ? info.channel.dSens : HS_NO_VALUE;
+		const float		fSlope	= HsImportFloat(1.0 / dSens);
+		if (std::isfinite(dSens) && std::isnormal(fSlope))
+		{
+			ch.fSlope		= fSlope;
+			ch.strUnit		= CHsConv::Utf8ToSjis(HsNormalizeUnit(info.channel.strUnit));
+			ch.bConverted	= true;
+		}
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	MakeChannel
+	// [機能]	ファイルのチャンネルの、チャンネル情報を作る
+	// [引数]	ch			: チャンネル
+	//			strSite		: 観測点名(UTF-8)。空なら付けない
+	// [戻値]	チャンネル情報
+	// [備考]	欠測の値(整数は INT32_MIN、実数は -FLT_MAX)を換算した値が、有効範囲の外になるようにする。
+	//			傾きが小さく切片が大きいと、float に丸めた限界が記録した値を超えることがあるので、換算のある
+	//			チャンネルは、限界を実データの外側に寄せる
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	HSS_TMD_DATAINFO MakeChannel(const Channel& ch, const CHsString& strSite)
+	{
+		HSS_TMD_DATAINFO	info	= {};
+		const float			fSlope	= ch.fSlope;
+		const float			fOffset	= ch.fOffset;
 		// 表示範囲は実データの最小と最大。同じなら広げる-------------------------------------------
 		double	dLo	= 0.0;
 		double	dHi	= 1.0;
@@ -1624,33 +1586,58 @@ namespace
 			dLo	= std::min(a, b);
 			dHi	= std::max(a, b);
 		}
-		float	fLo	= HsImportFloat(std::clamp(dLo, -static_cast<double>(FLT_MAX), static_cast<double>(FLT_MAX)));
-		float	fHi	= HsImportFloat(std::clamp(dHi, -static_cast<double>(FLT_MAX), static_cast<double>(FLT_MAX)));
-		if (!(fLo < fHi))
-		{
-			const float	fStep	= std::max(1.0f, std::fabs(fLo) * 1.0e-6f);
-			fLo	= std::max(-FLT_MAX, fLo - fStep);
-			fHi	= std::min(FLT_MAX, fHi + fStep);
-		}
-		HsImportSetCh(info, ch.nType, fSlope, fLo, fHi, nDigit);
+		SetRange(info, ch.nType, fSlope, dLo, dHi, ch.nDigit);
 		info.fOffset	= fOffset;
 		// 有効範囲。傾きが負のときは、欠測の値が上側になる-----------------------------------------
-		const double	dRaw	= ch.nType == HS_TMD_TYPE_S32 ? static_cast<double>(LIMIT_S32) : -static_cast<double>(FLT_MAX);
+		const bool		bInt	= ch.nType == HS_TMD_TYPE_S32;
+		const double	dRaw	= bInt ? static_cast<double>(LIMIT_S32) : -static_cast<double>(FLT_MAX);
 		const double	dLimit	= dRaw * fSlope + fOffset;
+		// 欠測の値を換算した値。限界はここより実データの側に置く
+		const double	dMiss	= (bInt ? static_cast<double>(MISSING_S32) : -static_cast<double>(FLT_MAX)) * fSlope + fOffset;
+		// true:実データの端を調べて、限界を寄せる
+		const bool		bAdjust	= ch.bConverted && ch.dMin <= ch.dMax && ch.dMin > dRaw;
 		info.fMinLimit	= -FLT_MAX;
 		info.fMaxLimit	= FLT_MAX;
 		if (fSlope > 0.0f)
 		{
 			info.fMinLimit = UpFloat(dLimit);
+			if (bAdjust && !(info.fMinLimit < dLo) && DownFloat(dLo) >= dMiss)
+			{
+				info.fMinLimit = DownFloat(dLo);
+			}
 		}
 		else
 		{
 			info.fMaxLimit = -UpFloat(-dLimit);
+			if (bAdjust && !(info.fMaxLimit > dHi) && -DownFloat(-dHi) <= dMiss)
+			{
+				info.fMaxLimit = -DownFloat(-dHi);
+			}
 		}
-		HsImportPutSjis(info.szDeviceName, sizeof(info.szDeviceName), ch.strStation);
-		HsImportPutSjis(info.szDataName, sizeof(info.szDataName), ch.strId);
-		HsImportPutSjis(info.szTagName, sizeof(info.szTagName), ch.strId);
-		HsImportPutSjis(info.szUnit, sizeof(info.szUnit), strUnit);
+		PutNames(info, ch, strSite);
+		HsImportPutSjis(info.szUnit, sizeof(info.szUnit), ch.strUnit);
+		HsImportMakeupData(info);
+		return info;
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	MakeCalcChannel
+	// [機能]	計算して加えたチャンネルの、チャンネル情報を作る
+	// [引数]	ch			: チャンネル
+	//			out			: 値の最小と最大
+	//			strSite		: 観測点名(UTF-8)。空なら付けない
+	// [戻値]	チャンネル情報
+	// [備考]	float で、欠測は -FLT_MAX。有効範囲の下限は -FLT_MAX(限界の値は有効でない)
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	HSS_TMD_DATAINFO MakeCalcChannel(const Channel& ch, const CalcOutput& out, const CHsString& strSite)
+	{
+		HSS_TMD_DATAINFO	info	= {};
+		const bool			bAny	= out.dMin <= out.dMax;
+		SetRange(info, HS_TMD_TYPE_R32, 1.0f, bAny ? out.dMin : 0.0, bAny ? out.dMax : 1.0, ch.nDigit);
+		info.fMinLimit	= -FLT_MAX;
+		info.fMaxLimit	= FLT_MAX;
+		PutNames(info, ch, strSite);
+		HsImportPutSjis(info.szUnit, sizeof(info.szUnit), ch.strUnit);
 		HsImportMakeupData(info);
 		return info;
 	}
@@ -1692,6 +1679,9 @@ namespace
 		TimeAxis			axis;					// 時間軸
 		const Scan*			pScan		= nullptr;	// レコード
 		const CHsInt64Array*	panOrder	= nullptr;	// チャンネルごとのレコードの番号
+		uint8_t*			pBroken		= nullptr;	// レコードごとの、復号できなければ 1
+		const MetaSettings*	pMeta		= nullptr;	// 振り切れの条件
+		ClipHint*			pHint		= nullptr;	// レコードごとの、振り切れの手がかり。調べないなら nullptr
 		std::atomic<int64_t>	nDone{ 0 };			// 処理の済んだレコードの数
 		std::atomic<bool>		bCancel{ false };	// true:中止
 	};
@@ -1725,6 +1715,10 @@ namespace
 			if (bGood)
 			{
 				++ch.nGood;
+				if (job.pHint)
+				{
+					MakeClipHint(*job.pMeta, rec, pValue, job.pHint[(*job.panOrder)[ch.nFirst + i]]);
+				}
 				const int64_t*	pnChunk	= table.anChunk.IsEmpty() ? nullptr : table.anChunk.GetData();
 				int64_t			nBegin	= SampleRow(rec, job.axis, table, 0);
 				for (int k = 0; k < rec.nSamples; ++k)
@@ -1760,6 +1754,7 @@ namespace
 			else
 			{
 				++ch.nBroken;
+				job.pBroken[(*job.panOrder)[ch.nFirst + i]] = 1;
 			}
 			const int64_t	nDone	= job.nDone.fetch_add(1, std::memory_order_relaxed) + 1;
 			if (pProgress && !pProgress->Notify(nBase + static_cast<int64_t>(static_cast<double>(nBase)
@@ -1772,6 +1767,45 @@ namespace
 		return true;
 	}
 
+	// 1601/01/01 からの秒を、"年/月/日-時:分:秒" にする
+	void FormatSec(int64_t nSec, char* psz, size_t nSize)
+	{
+		int64_t			nDays	= nSec / DAY_SEC;
+		int				nYear	= 1601 + static_cast<int>(nDays / 366);
+		while (DaysToYear(nYear + 1) <= nDays)
+		{
+			++nYear;
+		}
+		nDays -= DaysToYear(nYear);
+		constexpr int	MONTH_DAYS[12]	= { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+		int				nMonth			= 0;
+		for (; nMonth < 11; ++nMonth)
+		{
+			const int	nLen	= MONTH_DAYS[nMonth] + (nMonth == 1 && IsLeap(nYear) ? 1 : 0);
+			if (nDays < nLen)
+			{
+				break;
+			}
+			nDays -= nLen;
+		}
+		std::snprintf(psz, nSize, "%04d/%02d/%02d-%02d:%02d:%02d", nYear, nMonth + 1, static_cast<int>(nDays) + 1,
+			static_cast<int>(nSec % DAY_SEC / 3600), static_cast<int>(nSec % 3600 / 60), static_cast<int>(nSec % 60));
+	}
+
+	// 1601/01/01 からのマイクロ秒(UTC)を、ISO 8601 の形にする
+	CHsString IsoTime(int64_t nUs)
+	{
+		char	sz[64];
+		nUs	= std::max<int64_t>(0, nUs);
+		FormatSec(nUs / US, sz, sizeof(sz));
+		sz[4]	= '-';
+		sz[7]	= '-';
+		sz[10]	= 'T';
+		CHsString	str	= sz;
+		str.AppendFormat(".%06d", static_cast<int>(nUs % US));
+		return str;
+	}
+
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	// [関数]	MakeHeader
 	// [機能]	TMD のヘッダーを作る
@@ -1779,11 +1813,13 @@ namespace
 	//			nBroken			: 壊れたレコードの数
 	//			nUnsupported	: 非対応の符号化のレコードの数
 	//			pszTimeZone		: 開始日時を直す時間帯。nullptr か読めない指定は UTC のまま
+	//			pEvent			: 選んだ震源。nullptr はなし
 	// [戻値]	ヘッダー
 	// [備考]	レコードの時刻は UTC。開始日時は指定の時間帯にする(local は開始の日時の差)。
 	//			コメント1には、最初の点の UTC の時刻を秒未満まで書き、直した時間帯を添える
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-	HSS_TMD_HEADER MakeHeader(const TimeAxis& axis, int64_t nBroken, int64_t nUnsupported, const char* pszTimeZone)
+	HSS_TMD_HEADER MakeHeader(const TimeAxis& axis, int64_t nBroken, int64_t nUnsupported, const char* pszTimeZone,
+		const SHsEvent* pEvent = nullptr, const CHsStringArray* pastrClip = nullptr)
 	{
 		HSS_TMD_HEADER	header	= HsImportNewHeader();
 		header.cSmpRateType	= HS_TMD_TIME_SEC;
@@ -1792,38 +1828,14 @@ namespace
 		HsTimeZone	zone;
 		const bool	bZone	= pszTimeZone && HsParseTimeZone(pszTimeZone, zone);
 		const int	nOffset	= bZone ? HsZoneOffsetSec(zone, axis.nStartUs / US - EPOCH_SEC) : 0;
-		// 1601/01/01 からの秒を年月日時分秒にする---------------------------------------------------
-		const auto	Format	= [](int64_t nSec, char* psz, size_t nSize)
-		{
-			int64_t			nDays	= nSec / DAY_SEC;
-			int				nYear	= 1601 + static_cast<int>(nDays / 366);
-			while (DaysToYear(nYear + 1) <= nDays)
-			{
-				++nYear;
-			}
-			nDays -= DaysToYear(nYear);
-			constexpr int	MONTH_DAYS[12]	= { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
-			int				nMonth			= 0;
-			for (; nMonth < 11; ++nMonth)
-			{
-				const int	nLen	= MONTH_DAYS[nMonth] + (nMonth == 1 && IsLeap(nYear) ? 1 : 0);
-				if (nDays < nLen)
-				{
-					break;
-				}
-				nDays -= nLen;
-			}
-			std::snprintf(psz, nSize, "%04d/%02d/%02d-%02d:%02d:%02d", nYear, nMonth + 1, static_cast<int>(nDays) + 1,
-				static_cast<int>(nSec % DAY_SEC / 3600), static_cast<int>(nSec % 3600 / 60), static_cast<int>(nSec % 60));
-		};
 		char	sz[128];
-		Format(std::max<int64_t>(0, axis.nStartUs / US + nOffset), sz, sizeof(sz));
+		FormatSec(std::max<int64_t>(0, axis.nStartUs / US + nOffset), sz, sizeof(sz));
 		HsImportPut(header.szTime, sz);
 		HsImportPut(header.szDeviceName, "miniSEED");
 		// コメント---------------------------------------------------------------------------------
 		const int64_t	nUs		= std::max<int64_t>(0, axis.nDataUs);
 		char			szStart[128];
-		Format(nUs / US, sz, sizeof(sz));
+		FormatSec(nUs / US, sz, sizeof(sz));
 		std::snprintf(szStart, sizeof(szStart), "開始 %s.%06d (UTC)", sz, static_cast<int>(nUs % US));
 		if (nOffset != 0)
 		{
@@ -1842,6 +1854,38 @@ namespace
 		{
 			std::snprintf(sz, sizeof(sz), "非対応の符号化のレコード %lld個", static_cast<long long>(nUnsupported));
 			HsImportPut(header.szzComment[nLine++], sz);
+		}
+		// 震源。前の行で欄が埋まっていれば書かない
+		if (pEvent && nLine < 4)
+		{
+			CHsString	str	= "震源";
+			if (std::isfinite(pEvent->dMag))
+			{
+				str.AppendFormat(" M%.1f", pEvent->dMag);
+			}
+			if (!pEvent->strName.IsEmpty())
+			{
+				str += " " + pEvent->strName;
+			}
+			HsImportPut(header.szzComment[nLine++], str);
+		}
+		// 振り切れ。欄に入らない名前は「ほか」にする
+		if (pastrClip && !pastrClip->IsEmpty() && nLine < 4)
+		{
+			CHsString	str;
+			str.Format("振り切れ %lldチャンネル:", static_cast<long long>(pastrClip->GetSize()));
+			const int	nRoom	= static_cast<int>(sizeof(header.szzComment[0])) - 8;
+			for (int64_t i = 0; i < pastrClip->GetSize(); ++i)
+			{
+				const CHsString	strNext	= str + (i == 0 ? " " : ", ") + (*pastrClip)[i];
+				if (CHsConv::Utf8ToSjis(strNext).GetLength() > nRoom)
+				{
+					str += " ほか";
+					break;
+				}
+				str = strNext;
+			}
+			HsImportPut(header.szzComment[nLine], str);
 		}
 		return header;
 	}
@@ -1926,8 +1970,9 @@ EHsImportResult HsReadMSEEDThreads(const char* pszUtf8Path, CHsTmdImage& image, 
 		return eResult;
 	}
 	// 1回目。ヘッダーだけを調べて配置を決める======================================================
-	// 進捗の全体は、調べる分と復号する分で、ファイルの大きさの2倍
-	CHsImportProgress	progress(pProgress, abFile.GetSize() * 2);
+	// 進捗の全体は、調べる分と復号する分で、ファイルの大きさの2倍。計算があれば、その分を足して3倍
+	const int64_t		nPhases	= settings.meta.IsCalc() ? 3 : 2;
+	CHsImportProgress	progress(pProgress, abFile.GetSize() * nPhases);
 	Scan				scan;
 	eResult = ScanRecords(abFile, settings, progress, scan);
 	if (eResult != EHsImportResult::Ok)
@@ -1945,6 +1990,58 @@ EHsImportResult HsReadMSEEDThreads(const char* pszUtf8Path, CHsTmdImage& image, 
 	{
 		return eResult;
 	}
+	// チャンネルごとの周波数と最初の点の時刻、データの最後の点の時刻
+	const int64_t	nSources	= scan.aCh.GetSize();		// ファイルのチャンネルの数
+	int64_t			nLastUs		= axis.nDataUs;
+	for (int64_t i = 0; i < scan.aRec.GetSize(); ++i)
+	{
+		const Record&	rec	= scan.aRec[i];
+		Channel&		ch	= scan.aCh[rec.nCh];
+		ch.nTimeUs	= ch.dRate == 0.0 ? rec.nTimeUs : std::min(ch.nTimeUs, rec.nTimeUs);
+		ch.dRate	= std::max(ch.dRate, rec.dRate);
+		nLastUs		= std::max(nLastUs, rec.nTimeUs
+			+ static_cast<int64_t>(static_cast<double>(rec.nSamples - 1) * static_cast<double>(US) / rec.dRate));
+	}
+
+	// 表と震源を調べて、換算を決める---------------------------------------------------------------
+	CHsArray<SHsChannelQuery>	aQuery;
+	CHsInt64Array				anMeta;		// チャンネルごとの、調べた内容の番号
+	if (!anMeta.SetSize(nSources))
+	{
+		return EHsImportResult::NoMemory;
+	}
+	for (int64_t c = 0; c < nSources; ++c)
+	{
+		const Channel&	ch	= scan.aCh[c];
+		if (ch.nCount == 0)
+		{
+			continue;
+		}
+		SHsChannelQuery	query;
+		query.strNetwork	= ch.strId.GetField('.', 0);
+		query.strStation	= ch.strStation;
+		query.strLocation	= ch.strId.GetField('.', 2);
+		query.strChannel	= ch.strId.GetField('.', 3);
+		query.nTimeUs		= ch.nTimeUs;
+		anMeta[c]			= aQuery.Add(query);
+		if (anMeta[c] < 0)
+		{
+			return EHsImportResult::NoMemory;
+		}
+	}
+	Meta	meta;
+	if (!LoadMeta(settings.meta, pszUtf8Path, pszCfgDir, aQuery, axis.nDataUs, nLastUs, nThreads, meta))
+	{
+		return EHsImportResult::NoMemory;
+	}
+	for (int64_t c = 0; c < nSources; ++c)
+	{
+		if (scan.aCh[c].nCount > 0)
+		{
+			SetConversion(scan.aCh[c], settings, meta.aCh[anMeta[c]]);
+		}
+	}
+
 	// 表に分けて、チャンネルの型と行の中の位置を決める---------------------------------------------
 	CHsArray<Table>	aTable;
 	eResult = MakeTables(scan, anOrder, axis, aTable);
@@ -1957,10 +2054,21 @@ EHsImportResult HsReadMSEEDThreads(const char* pszUtf8Path, CHsTmdImage& image, 
 		Channel&	ch	= scan.aCh[c];
 		ch.nType	= ch.nKind == KIND_INT ? HS_TMD_TYPE_S32 : ch.nKind == KIND_FLOAT ? HS_TMD_TYPE_R32 : HS_TMD_TYPE_R64;
 	}
+	// 計算して加えるチャンネル。型の決まったチャンネルの後ろに足す
+	SourceData	source;
+	source.pFile	= abFile.GetData();
+	source.pScan	= &scan;
+	source.panOrder	= &anOrder;
+	source.axis		= axis;
+	CHsMseedCalc	calc;
+	if (settings.meta.IsCalc() && !calc.Plan(settings.meta, source, scan))
+	{
+		return EHsImportResult::NoMemory;
+	}
 	// 長い欠測があれば、欠測の塊を省く表にする
 	if (bSparse)
 	{
-		eResult = SplitSparse(scan, anOrder, axis, aTable);
+		eResult = SplitSparse(scan, anOrder, axis, calc, source, aTable);
 		if (eResult != EHsImportResult::Ok)
 		{
 			return eResult;
@@ -1972,7 +2080,7 @@ EHsImportResult HsReadMSEEDThreads(const char* pszUtf8Path, CHsTmdImage& image, 
 	for (int64_t c = 0; c < scan.aCh.GetSize(); ++c)
 	{
 		Channel&	ch	= scan.aCh[c];
-		if (ch.nCount == 0)
+		if (!ch.IsOut())
 		{
 			continue;
 		}
@@ -2012,7 +2120,7 @@ EHsImportResult HsReadMSEEDThreads(const char* pszUtf8Path, CHsTmdImage& image, 
 		const Record&	rec	= scan.aRec[i];
 		dWrite += GridPos(rec, axis, rec.nSamples) - GridPos(rec, axis, 0);
 	}
-	if (dWrite > 16.0 * static_cast<double>(axis.nSteps) * static_cast<double>(nChannels) + 1.0e6)
+	if (dWrite > 16.0 * static_cast<double>(axis.nSteps) * static_cast<double>(nChannels - calc.GetCount()) + 1.0e6)
 	{
 		return EHsImportResult::Corrupt;
 	}
@@ -2028,7 +2136,7 @@ EHsImportResult HsReadMSEEDThreads(const char* pszUtf8Path, CHsTmdImage& image, 
 	for (int64_t c = 0; c < scan.aCh.GetSize(); ++c)
 	{
 		const Channel&	ch	= scan.aCh[c];
-		if (ch.nCount > 0)
+		if (ch.IsOut())
 		{
 			PutValue(aTable[ch.nGroup].abBlank.GetData() + ch.nOffset, ch.nType,
 				ch.nType == HS_TMD_TYPE_S32 ? static_cast<double>(MISSING_S32) : -static_cast<double>(FLT_MAX));
@@ -2086,7 +2194,7 @@ EHsImportResult HsReadMSEEDThreads(const char* pszUtf8Path, CHsTmdImage& image, 
 		for (int64_t c = 0; c < scan.aCh.GetSize(); ++c)
 		{
 			const Channel&	ch	= scan.aCh[c];
-			if (ch.nCount > 0)
+			if (ch.IsOut())
 			{
 				const int64_t	n	= anColumn[ch.nGroup]++;
 				abWidth[n]		= static_cast<uint8_t>(WidthOf(ch.nType));
@@ -2119,7 +2227,23 @@ EHsImportResult HsReadMSEEDThreads(const char* pszUtf8Path, CHsTmdImage& image, 
 	{
 		return EHsImportResult::NoMemory;
 	}
+	CHsByteArray	abBroken;		// レコードごとの、復号できなければ 1
+	if (!abBroken.SetSize(scan.aRec.GetSize()))
+	{
+		return EHsImportResult::NoMemory;
+	}
 	DecodeJob	job;
+	job.pBroken		= abBroken.GetData();
+	CHsArray<ClipHint>	aHint;		// レコードごとの、振り切れの手がかり
+	if (settings.meta.bClip)
+	{
+		if (!aHint.SetSize(scan.aRec.GetSize()))
+		{
+			return EHsImportResult::NoMemory;
+		}
+		job.pMeta	= &settings.meta;
+		job.pHint	= aHint.GetData();
+	}
 	job.pFile		= abFile.GetData();
 	job.pTable		= aTable.GetData();
 	job.axis		= axis;
@@ -2137,26 +2261,104 @@ EHsImportResult HsReadMSEEDThreads(const char* pszUtf8Path, CHsTmdImage& image, 
 	{
 		return EHsImportResult::Canceled;
 	}
+	// 基線の補正と、読込時の計算。復号できないレコードがあれば、その点は使わない
+	for (int64_t i = 0; i < abBroken.GetSize() && !source.pBroken; ++i)
+	{
+		source.pBroken = abBroken[i] ? abBroken.GetData() : nullptr;
+	}
+	CHsArray<ClipInfo>	aClip;
+	if (settings.meta.bClip && !DetectClip(settings.meta, source, scan.aCh, aHint, nUse, aClip))
+	{
+		return EHsImportResult::NoMemory;
+	}
+	if (settings.meta.bBaseline && !ApplyBaseline(settings.meta, source, scan.aCh, nUse))
+	{
+		return EHsImportResult::NoMemory;
+	}
+	if (calc.GetCount() > 0)
+	{
+		eResult = calc.Execute(source, aTable.GetData(), scan.aCh, nThreads, pProgress, nBase * 2, nBase, nBase * nPhases);
+		if (eResult != EHsImportResult::Ok)
+		{
+			return eResult;
+		}
+	}
+	if (settings.meta.IsCalc() && !progress.Notify(nBase * 3))
+	{
+		return EHsImportResult::Canceled;
+	}
 
 	// チャンネル情報とヘッダーの確定===============================================================
 	int64_t	nGood	= 0;
 	int64_t	nBroken	= scan.nBroken;
 	int64_t	nCh		= 0;
+	CHsStringArray	astrClip;		// 振り切れのあるチャンネル
 	for (int64_t c = 0; c < scan.aCh.GetSize(); ++c)
 	{
 		const Channel&	ch	= scan.aCh[c];
 		nGood	+= ch.nGood;
 		nBroken	+= ch.nBroken;
-		if (ch.nCount > 0)
+		if (!ch.IsOut())
 		{
-			image.SetChannel(nCh++, MakeChannel(ch, settings));
+			continue;
 		}
+		// チャンネル情報と拡張情報。計算したチャンネルは、元のチャンネルの内容を使う
+		const CalcOutput*	pOutput	= ch.nCalc >= 0 ? &calc.GetOutput(ch.nCalc) : nullptr;
+		const ChannelInfo&	info	= meta.aCh[anMeta[pOutput ? pOutput->nSrc : c]];
+		const CHsString		strSite	= info.station.bFound ? info.station.strName : CHsString();
+		CHsExtInfo			ext;
+		AddPlaceExt(meta, info, ext);
+		if (!pOutput)
+		{
+			AddSensorExt(info, ext);
+			AddSensExt(info, ext);
+			image.SetChannel(nCh, MakeChannel(ch, strSite));
+		}
+		else
+		{
+			if (pOutput->eKind == CALC_ACC || pOutput->eKind == CALC_DISP)
+			{
+				AddSensorExt(info, ext);
+			}
+			if (pOutput->eKind == CALC_INTENSITY && pOutput->dJma > -DBL_MAX)
+			{
+				ext.SetReal("jma_int", HsRoundIntensity(pOutput->dJma));
+			}
+			image.SetChannel(nCh, MakeCalcChannel(ch, *pOutput, strSite));
+		}
+		// 振り切れ。計算したチャンネルは、元のチャンネルの合計と、一番早い時刻
+		ClipInfo	clip;
+		for (int i = 0; i < (pOutput ? 3 : 1) && !aClip.IsEmpty(); ++i)
+		{
+			const int64_t	nSrc	= pOutput ? pOutput->anSrc[i] : c;
+			if (nSrc < 0 || aClip[nSrc].nCount == 0)
+			{
+				continue;
+			}
+			clip.nFirstUs	= clip.nCount == 0 ? aClip[nSrc].nFirstUs : std::min(clip.nFirstUs, aClip[nSrc].nFirstUs);
+			clip.nCount		+= aClip[nSrc].nCount;
+		}
+		if (clip.nCount > 0)
+		{
+			ext.SetInt("clip_n", clip.nCount);
+			ext.SetText("clip_time", IsoTime(clip.nFirstUs).GetData());
+			if (!pOutput && astrClip.Add(ch.strId) < 0)
+			{
+				return EHsImportResult::NoMemory;
+			}
+		}
+		if (!ext.IsEmpty() && !image.SetExt(nCh, ext))
+		{
+			return EHsImportResult::NoMemory;
+		}
+		++nCh;
 	}
 	if (nGood == 0)
 	{
 		return EHsImportResult::Corrupt;
 	}
-	HSS_TMD_HEADER	done	= MakeHeader(axis, nBroken, scan.nUnsupported, pszTimeZone);
+	HSS_TMD_HEADER	done	= MakeHeader(axis, nBroken, scan.nUnsupported, pszTimeZone,
+		meta.bEvent ? &meta.event : nullptr, &astrClip);
 	done.nType		= bGrouped ? HS_TMD_COMPRESS_GROUPS : HS_TMD_COMPRESS_NONE;
 	done.dwStepSize	= static_cast<uint32_t>(nStepSize);
 	done.dwStepNum	= static_cast<uint32_t>(axis.nSteps);

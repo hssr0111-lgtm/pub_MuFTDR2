@@ -18,6 +18,7 @@ namespace
 	constexpr int64_t	TEXT_LINE_MAX	= 64 * 1024 - 1;		// 旧版のバッファ。長い行はここで分かれる
 	constexpr int64_t	RAW_LINE_MAX	= 1024 * 1024 - 1;		// ReadRawLine の1行の上限(byte)
 	constexpr int64_t	STEP_PADDING	= 16;					// SetRaw が末尾を越える分
+	constexpr int64_t	DETECT_SIZE		= 1024 * 1024;			// 文字コードを調べる先頭の大きさ(byte)
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	// [関数]	IsLead
@@ -204,7 +205,7 @@ int CHsImportLineReader::Peek()
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 // [関数]	CHsImportLineReader::Read
 // [機能]	改行か nMax byte までを、1行として読む
-// [引数]	strLine	: 行の出力先(Shift_JIS)。改行は含まず、'\0' があればそこまで
+// [引数]	strLine	: 行の出力先(Shift_JIS)。改行は含まず、'\0' があればそこまで。UTF-8 の内容は直して返す
 //			nMax	: 1行の上限(byte)
 //			bEof	: 改行の前に終わりに達したら true
 // [戻値]	true:1行を読んだ、false:読むものがないか、メモリ不足
@@ -214,6 +215,7 @@ bool CHsImportLineReader::Read(CHsString& strLine, int64_t nMax, bool& bEof)
 {
 	int64_t	nLen	= 0;
 	bool	bAny	= false;
+	const bool	bTop	= m_nPos == 0;		// ファイルの先頭の行
 	bEof = false;
 	// 1byteずつ読む。CRLF は LF にする-------------------------------------------------------------
 	while (nLen < nMax)
@@ -256,7 +258,17 @@ bool CHsImportLineReader::Read(CHsString& strLine, int64_t nMax, bool& bEof)
 	{
 		nLen = static_cast<const char*>(pNul) - p;
 	}
+	if (m_bUtf8 && bTop && nLen >= 3 && std::memcmp(p, "\xEF\xBB\xBF", 3) == 0)
+	{
+		p		+= 3;
+		nLen	-= 3;
+	}
 	strLine = nLen > 0 ? CHsString(p, static_cast<int>(nLen)) : CHsString();
+	// ASCII だけの行は、変換しない
+	if (m_bUtf8 && std::any_of(p, p + nLen, [](char c) { return static_cast<uint8_t>(c) >= 0x80; }))
+	{
+		strLine = HsImportUtf8ToSjis(strLine);
+	}
 	return true;
 }
 
@@ -286,6 +298,64 @@ bool CHsImportLineReader::ReadRawLine(CHsString& strLine)
 	bool	bEof	= false;
 	strLine.Empty();
 	return Read(strLine, RAW_LINE_MAX, bEof);
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	HsImportDetectUtf8
+// [機能]	ファイルを UTF-8 として読むかを調べる
+// [引数]	pszUtf8Path	: ファイルのパス(UTF-8)
+// [戻値]	true:BOM があるか、先頭の 1MiB が ASCII 以外の文字を含み UTF-8 として正しい
+// [備考]	1MiB より大きいファイルは、切れ目で途中になった文字を除いて調べる。読めなければ false。
+//			半角カナだけの Shift_JIS とも取れる内容は false
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+bool HsImportDetectUtf8(const char* pszUtf8Path)
+{
+	CHsFile	file;
+	if (!file.OpenRead(pszUtf8Path))
+	{
+		return false;
+	}
+	const int64_t	nSize	= file.GetSize();
+	int64_t			nLen	= std::min(nSize, DETECT_SIZE);
+	CHsByteArray	abTop;
+	if (nLen <= 0 || !abTop.SetSize(nLen) || file.Read(abTop.GetData(), nLen) != nLen)
+	{
+		return false;
+	}
+	if (nLen >= 3 && std::memcmp(abTop.GetData(), "\xEF\xBB\xBF", 3) == 0)
+	{
+		return true;
+	}
+	// 切れ目で途中になった文字を除く---------------------------------------------------------------
+	if (nSize > nLen)
+	{
+		int64_t	i	= nLen - 1;			// 最後の文字の先頭
+		while (i > nLen - 4 && (abTop[i] & 0xC0) == 0x80)
+		{
+			--i;
+		}
+		const int	c		= abTop[i];
+		const int	nChar	= c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : c >= 0xC0 ? 2 : 1;
+		if (i + nChar > nLen && !abTop.SetSize(i))
+		{
+			return false;
+		}
+	}
+	if (!HsImportIsUtf8(abTop))
+	{
+		return false;
+	}
+	// 半角カナだけの Shift_JIS も、並びによっては UTF-8 として正しい。どちらとも取れるなら Shift_JIS にする。
+	// ° ² µ μ Ω(1byte目が C2、CE、CF)だけなら、単位の記号とみて UTF-8 にする
+	bool	bKana	= true;				// ASCII 以外が、すべて半角カナの範囲
+	bool	bSymbol	= true;				// 1byte目が、記号とギリシャ文字だけ
+	for (int64_t i = 0; bKana && i < abTop.GetSize(); ++i)
+	{
+		const uint8_t	c	= abTop[i];
+		bKana	= c < 0x80 || (c >= 0xA1 && c <= 0xDF);
+		bSymbol	= bSymbol && (c < 0xC0 || c == 0xC2 || c == 0xCE || c == 0xCF);
+	}
+	return !bKana || bSymbol;
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++

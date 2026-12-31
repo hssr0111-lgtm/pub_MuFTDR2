@@ -372,6 +372,29 @@ namespace
 		return HS_IMPORT_PLUGIN_OK;
 	}
 
+	CHsByteArray	g_abExt;		// 偽のプラグインが返す拡張情報の並び
+
+	// 正しいイメージと、拡張情報を返す
+	int32_t ReadExt(const char*, const HsImportHost*, HsImportImage* pImage)
+	{
+		pImage->pData	= g_fakeImage.GetData();
+		pImage->nSize	= g_fakeImage.GetSize();
+		pImage->pExt	= g_abExt.GetData();
+		pImage->nExt	= g_abExt.GetSize();
+		return HS_IMPORT_PLUGIN_OK;
+	}
+
+	// 版3以前のプラグインの欄の外に、読んではいけない値を置く
+	int32_t ReadOldExt(const char*, const HsImportHost*, HsImportImage* pImage)
+	{
+		HS_CHECK(!pImage->pExt && pImage->nExt == 0);		// 本体は、呼ぶ前に全体を 0 にする
+		pImage->pData	= g_fakeImage.GetData();
+		pImage->nSize	= g_fakeImage.GetSize();
+		pImage->pExt	= reinterpret_cast<const uint8_t*>(static_cast<uintptr_t>(1));
+		pImage->nExt	= 100;
+		return HS_IMPORT_PLUGIN_OK;
+	}
+
 	// 解放の回数を数える
 	template <int INDEX>
 	void FakeFree(HsImportImage*)
@@ -407,7 +430,7 @@ namespace
 		HS_CHECK(!HsImportAddPlugin(nullptr));
 		Reject([](HsImportPlugin& p) { p.nAbi = HS_IMPORT_PLUGIN_ABI + 1;	});
 		Reject([](HsImportPlugin& p) { p.nAbi = 0;							});
-		HS_CHECK(HS_IMPORT_PLUGIN_ABI == 3);
+		HS_CHECK(HS_IMPORT_PLUGIN_ABI == 4);
 		Reject([](HsImportPlugin& p) { p.nText = 2;				});
 		Reject([](HsImportPlugin& p) { p.pszId = nullptr;		});
 		Reject([](HsImportPlugin& p) { p.pszId = "";			});
@@ -521,6 +544,27 @@ namespace
 		old.nAbi = 1;
 		HS_CHECK(HsImportAddPlugin(&old));
 		HS_CHECK(HsImportFile(ToUtf8(path).c_str(), data, nullptr, nullptr, &pFormat) == EHsImportResult::Ok && pFormat == &old);
+
+		// 拡張情報は、版4のプラグインだけから読む==================================================
+		{
+			CHsExtInfo	ext;
+			HS_CHECK(ext.SetText("site", "A") && ext.Encode(g_abExt));
+			static HsImportPlugin	withExt	= FakePlugin("A_GROUPS", ReadExt, FakeFree<0>);
+			HS_CHECK(HsImportAddPlugin(&withExt));
+			CHsDataMF	read;
+			HS_CHECK(HsImportFile(ToUtf8(path).c_str(), read, nullptr, nullptr, &pFormat) == EHsImportResult::Ok);
+			CHsString	str;
+			HS_CHECK(pFormat == &withExt && read.GetChannel(0).GetExt().GetText("site", str) && str == "A");
+			static HsImportPlugin	oldExt	= FakePlugin("A_GROUPS", ReadOldExt, FakeFree<0>);
+			for (const uint32_t nAbi : { 1u, 2u, 3u })
+			{
+				oldExt.nAbi = nAbi;
+				HS_CHECK(HsImportAddPlugin(&oldExt));
+				CHsDataMF	plain;
+				HS_CHECK(HsImportFile(ToUtf8(path).c_str(), plain, nullptr, nullptr, &pFormat) == EHsImportResult::Ok);
+				HS_CHECK(pFormat == &oldExt && plain.GetChannel(0).GetExt().IsEmpty());
+			}
+		}
 
 		// 数の上限は100。置換えは上限でもできる====================================================
 		static std::vector<std::string>		astrId;

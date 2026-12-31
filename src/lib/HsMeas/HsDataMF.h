@@ -91,7 +91,8 @@ public:
 	EHsLoadResult		Load(const char* pszUtf8Path, IHsProgress* pProgress = nullptr);
 
 	// メモリ上のTMDイメージを読む。非圧縮と、グループのイメージ(HS_TMD_COMPRESS_GROUPS)。pszUtf8Path は元のファイル名として持つ。失敗のときは前の内容を保つ
-	EHsLoadResult		LoadImage(const uint8_t* pImage, int64_t nSize, const char* pszUtf8Path);
+	EHsLoadResult		LoadImage(const uint8_t* pImage, int64_t nSize, const char* pszUtf8Path,
+							const uint8_t* pExt = nullptr, int64_t nExt = 0);
 
 	//	src に aAdd のチャンネルを加えた内容にする。加えた分の値は 0。aAdd が空なら複写。
 	//	グループがあれば、加える分は共通の時間軸とぴったり同じグループに入れる(なければ作る)。
@@ -210,6 +211,7 @@ public:
 	bool				SetChannelDigit(int nCh, int nDigit);
 	bool				SetChannelDelay(int nCh, double dDelay);
 	bool				SetChannelSave(int nCh, bool bSave);
+	bool				SetChannelExt(int nCh, const CHsExtInfo& ext);		// 拡張情報
 	bool				SetChannelAffix(int nCh, const char* pszPre, const char* pszPost);	// nullptr は変えない
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++

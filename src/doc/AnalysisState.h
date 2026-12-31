@@ -3,13 +3,15 @@
 //	装置		:	MuFTDR2 時系列データ表示・解析（文書）
 //	ファイル名	:	AnalysisState.h
 //	目的		:	解析の条件と結果。旧版で文書、グラフ画面、アプリが持っていたもの。wxには依存しない。
-//					データを読み直しても、統計の結果のほかは残る(旧版と同じ)
+//					データを読み直しても、統計とイベント一覧の結果のほかは残る(旧版と同じ)
 //	作成		:	2026/12/23	渡辺　裕朗
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+#include "core/HsEventList.h"
 #include "core/HsFilterList.h"
 #include "core/HsFilterSetting.h"
 #include "core/HsHist2D.h"
 #include "core/HsIntegAnal.h"
+#include "core/HsSpectrum.h"
 #include "core/HsStatAnal.h"
 #include "lib/HsMeas/HsFormulaAnal.h"
 #include "lib/base/HsString.h"
@@ -51,6 +53,14 @@ struct CAnalysisState
 	CHsString				strFilterPath;				// 最後に読み書きした .flc
 	bool					bFilterAuto		= false;	// 設定の画面のOKでかける
 	bool					bFilterLoad		= false;	// データの読込でかける
+
+	// イベント一覧
+	HsEventCond				eventCond;					// 条件
+	CHsEventResult			event;						// 結果
+
+	// スペクトル
+	HsSpectrumSetting		spectrum;					// 画面の条件
+	int						nSpectrumList	= 0;		// 線の一覧の幅 [DIP]。0 は既定
 
 	// 2次元頻度
 	HsHist2DAxis			histX;	// 2次元頻度の横軸

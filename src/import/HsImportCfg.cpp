@@ -77,10 +77,11 @@ namespace
 // [関数]	HsImportCfgToSjis
 // [機能]	cfg の内容が UTF-8 なら、Shift_JIS にする
 // [引数]	abText	: cfg の内容。UTF-8 なら置き換える
+//			bReplace	: true:Shift_JIS にない ² ³ µ を似た文字にする
 // [戻値]	true:成功(変換が要らない場合を含む)、false:メモリ不足
 // [備考]	TMD の文字列は Shift_JIS なので、取込みは Shift_JIS のまま扱う。Shift_JIS にない文字は '?' になる
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-bool HsImportCfgToSjis(CHsByteArray& abText)
+bool HsImportCfgToSjis(CHsByteArray& abText, bool bReplace)
 {
 	if (!HsImportIsUtf8(abText))
 	{
@@ -88,7 +89,8 @@ bool HsImportCfgToSjis(CHsByteArray& abText)
 	}
 	const char*		p		= reinterpret_cast<const char*>(abText.GetData());
 	const int64_t	nBom	= abText.GetSize() >= 3 && std::memcmp(p, "\xEF\xBB\xBF", 3) == 0 ? 3 : 0;
-	const CHsString	str		= CHsConv::Utf8ToSjis(CHsString(p + nBom, static_cast<int>(abText.GetSize() - nBom)));
+	const CHsString	strUtf8	= CHsString(p + nBom, static_cast<int>(abText.GetSize() - nBom));
+	const CHsString	str		= bReplace ? HsImportUtf8ToSjis(strUtf8) : CHsConv::Utf8ToSjis(strUtf8);
 	if (!abText.SetSize(str.GetLength()))
 	{
 		return false;
@@ -150,10 +152,12 @@ bool HsImportFindCfgFile(const char* pszDataPath, const char* pszCfgDir, const c
 //			pszCfgDir	: cfg のフォルダー。nullptr 可
 //			pszName		: cfg のファイル名
 //			abCfg		: 内容の出力先。ファイルがなければ空
+//			bReplace	: HsImportCfgToSjis と同じ
 // [戻値]	Ok:成功、ReadError:読込みの失敗、Corrupt:ファイルが大きすぎる、NoMemory:メモリ不足
 // [備考]	なし
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-EHsImportResult HsImportLoadCfg(const char* pszDataPath, const char* pszCfgDir, const char* pszName, CHsByteArray& abCfg)
+EHsImportResult HsImportLoadCfg(const char* pszDataPath, const char* pszCfgDir, const char* pszName, CHsByteArray& abCfg,
+	bool bReplace)
 {
 	CHsString	strPath;
 	// ファイルがあればその内容を読む---------------------------------------------------------------
@@ -181,7 +185,7 @@ EHsImportResult HsImportLoadCfg(const char* pszDataPath, const char* pszCfgDir, 
 		{
 			return EHsImportResult::ReadError;
 		}
-		return HsImportCfgToSjis(abCfg) ? EHsImportResult::Ok : EHsImportResult::NoMemory;
+		return HsImportCfgToSjis(abCfg, bReplace) ? EHsImportResult::Ok : EHsImportResult::NoMemory;
 	}
 	abCfg.RemoveAll();
 	return EHsImportResult::Ok;

@@ -22,13 +22,14 @@ inline constexpr int64_t	HS_IMPORT_DATA_MAX		= 1 << 30;			// データ部の上�
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 // [機能]	旧版の fgets による行の読込み(テキストモード)。CRLF は LF になり、Ctrl-Z 以降は読まない
-// [備考]	なし
+// [備考]	SetUtf8(true) のときは、BOM を除き、行を Shift_JIS に直して返す
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 class CHsImportLineReader
 {
 public:
 	bool		Open(const char* pszUtf8Path);							// ファイルを開く
 	void		OpenMemory(const uint8_t* pData, int64_t nSize);		// pData は読み終わるまで保つこと
+	void		SetUtf8(bool bUtf8)		{ m_bUtf8 = bUtf8;		}		// 内容を UTF-8 とする。開き直しても変わらない
 
 	//	旧版の ReadString(CHsString&)。改行で終わらない最後の行は読まない
 	bool		ReadTextLine(CHsString& strLine);
@@ -58,7 +59,11 @@ private:
 	int64_t			m_nPos		= 0;		// 読んだ byte 数
 	int64_t			m_nSize		= 0;		// 全体の大きさ(byte)
 	bool			m_bEnd		= false;	// true:読み終わり
+	bool			m_bUtf8		= false;	// true:内容は UTF-8
 };
+
+//	ファイルを UTF-8 として読むか。BOM があるか、先頭の 1MiB が ASCII 以外を含み UTF-8 として正しければ true
+bool			HsImportDetectUtf8(const char* pszUtf8Path);
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 // [機能]	旧版の ReadItem。1行を区切りごとに取り出す

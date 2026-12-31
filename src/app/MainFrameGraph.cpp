@@ -1,20 +1,23 @@
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 //	装置		:	MuFTDR2 時系列データ表示・解析（画面）
 //	ファイル名	:	MainFrameGraph.cpp
-//	目的		:	メインウィンドウの詳細グラフ、印刷、図としてのコピー
+//	目的		:	メインウィンドウの詳細グラフ、印刷、図としてのコピー、SVG の保存
 //	作成		:	2026/12/23	渡辺　裕朗
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 #include "MainFrame.h"
 
+#include <wx/filename.h>
 #include <wx/scopedptr.h>
 #include <wx/simplebook.h>
 
 #include "Dialogs.h"
+#include "ExtGraphSvg.h"
 #include "PrintTable.h"
 #include "PrintPreview.h"
 #include "Progress.h"
 #include "UiHost.h"
 #include "WxText.h"
+#include "lib/base/HsFile.h"
 
 namespace
 {
@@ -287,5 +290,38 @@ void CMainFrame::CopyPicture()
 		option.bDelay		= m_doc.IsDelayEnabled();
 		option.nFontSize	= m_settings.m_nClipFontSize;
 		HsCopyGraphPicture(this, m_doc.GetData(), m_doc.GetCfg(), m_doc.GetStart(), m_doc.GetEnd(), option);
+	}
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMainFrame::SaveSvg
+// [機能]	表示中の詳細グラフを SVG のファイルに保存する
+// [引数]	なし
+// [戻値]	なし
+// [備考]	最初の名前は「データの名前_graph.svg」、フォルダーはデータと同じ。失敗したときは前のファイルを残す
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CMainFrame::SaveSvg()
+{
+	const EViewType	eView	= GetView();
+	if (!m_doc.HasData() || !IsExtView(eView))
+	{
+		return;
+	}
+	CBusyFlag			busy(m_bBusy);		// 画面を開いている間にデータが変わらないようにする
+	const wxFileName	name(ToWx(m_doc.GetPath()));
+	const wxString		strPath	= HsAskFile(this, "図を SVG で保存", "SVG(*.svg)|*.svg", name.GetPath(), true, "svg",
+		name.GetName() + "_graph.svg");
+	if (strPath.empty())
+	{
+		return;
+	}
+	const CExtGraphView&	view	= *m_apExtGraph[eView == VIEW_GRAPH_LINE_EXT ? 1 : 0];
+	CHsByteArray			abSvg;
+	CHsSafeFile				safe;
+	if (!CreateExtGraphSvg(view.GetGraph(), view.GetDrawData(), view.GetContext(), abSvg)
+		|| !safe.Open(strPath.utf8_str()) || !safe.File().Write(abSvg.GetData(), abSvg.GetSize())
+		|| safe.Commit() != EHsCommitResult::Ok)
+	{
+		HsUi().Message(this, strPath + U("\nに保存できませんでした。"), wxICON_EXCLAMATION);
 	}
 }

@@ -9,6 +9,7 @@
 
 #include "AnalysisState.h"
 #include "core/HsDispLimit.h"
+#include "core/HsDistanceLayout.h"
 #include "core/HsSaveRange.h"
 #include "core/HsTableText.h"
 #include "import/HsImport.h"
@@ -37,6 +38,7 @@ enum
 	DOC_STEPS	= 512,		// 編集で、遅れ補正後のステップ数が変わった
 	DOC_MODIFIED	= 1024,	// 変更フラグが変わった
 	DOC_ACTIVE		= 2048,	// 操作中のグラフが変わった
+	DOC_EVENT		= 4096,	// イベント一覧の結果
 };
 
 //---------------------------------------------------------------------------------------------------------------------
@@ -110,6 +112,10 @@ public:
 	bool						CanRestore() const		{ return HasData() && Active().nOldEnd > Active().nOldStart;	}
 	void						RestorePrevious();	// 「前の表示」の範囲に戻す
 
+	//	距離順の配置の指定。bAuto なら、読込で設定の線の TAG が1つも一致しないときに、距離順に並べる
+	const HsDistanceOption&		GetDistanceOption() const	{ return m_distance;			}
+	void						SetDistanceOption(const HsDistanceOption& option)	{ m_distance = option;	}
+
 	//	設定の画面からの反映。X軸が変わっていれば表示範囲も変える
 	void						ApplyCfg(const CHsLineChartCfgArray& cfg);
 	//	pSelect は系列ごとの HS_CHART_SERIES 個の選択
@@ -138,6 +144,8 @@ public:
 	//	情報ページ2の項目を編集する。受け付けない入力は、旧版と同じく無視する
 	void						EditChannelInfo(int nCh, EHsChannelItem eItem, const char* pszText);
 	bool						ChangeSamplingRate(int nType, float fRate);
+	//	情報ページ2の拡張情報を置き換える。内容が変われば変更ありにする
+	void						SetChannelExt(int nCh, const CHsExtInfo& ext);
 	//	情報ページ4。変更フラグは立てない
 	void						SetChannelSave(int nCh, bool bSave);
 	void						SetChannelAffix(int nCh, const char* pszPre, const char* pszPost);
@@ -205,6 +213,14 @@ public:
 	//	読み取り線の位置
 	void						GetLinePositions(CHsInt64Array& aPos) const;
 
+	// ---- イベント一覧 ----
+	//	条件(Anal().eventCond)でイベントを探す。Ok 以外では前の結果を保つ
+	EHsAnalResult				RunEventList(IHsProgress* pProgress);
+	//	nEvent 番(0 から)の区間を、前後に余白を付けて操作中の面に表示する。番号がなければ false
+	bool						ShowEvent(int64_t nEvent);
+	//	操作中の面の表示範囲の中央より後(bNext)か前にある、一番近いイベントの番号。なければ -1
+	int64_t						FindEvent(bool bNext) const;
+
 private:
 	//-----------------------------------------------------------------------------------------------------------------
 	//	目的:	グラフ1面分の状態
@@ -217,12 +233,22 @@ private:
 		int64_t					nOldStart	= 0;		// 直前の範囲
 		int64_t					nOldEnd		= 0;		// 直前の範囲の最後のデータ番号
 		uint64_t				nRevision	= 0;		// 曲線が変わるたびに増える番号
+		bool					bArranged	= false;	// true:線の配置は、読込で自動で並べたまま
+		CHsLineChartCfgArray	cfgBefore;				// bArranged のとき、自動で並べる前の設定
 	};
 
 	SGraphState&				Active()				{ return m_aGraph[m_nActive];		}
 	const SGraphState&			Active() const			{ return m_aGraph[m_nActive];		}
+	//	読み込んだデータに面の表示設定を合わせる。条件が合えば、距離順に並べる
+	void						AssignCfg(SGraphState& graph);
 	//	全部の面の曲線が変わったことにする
 	void						TouchGraphs();
+	//	表示範囲の両端を、データの中に収める
+	void						ClampRange(int64_t& nStart, int64_t& nEnd) const;
+	//	nEvent 番の区間を表示するときの範囲(前後に余白を付ける)
+	void						GetEventRange(int64_t nEvent, int64_t& nStart, int64_t& nEnd) const;
+	//	点数が変わっていれば、イベント一覧の結果を消して true
+	bool						DropStaleEvents();
 	//	範囲を変えたら true。知らせるのは呼び出し元
 	bool						ChangeRange(SGraphState& graph, int64_t nStart, int64_t nEnd, bool bRemember);
 	void						UpdateAxisX(SGraphState& graph);	// 表示範囲に合わせて、X軸の設定の値を更新する
@@ -249,6 +275,7 @@ private:
 	CHsReadLine					m_lines;						// 読み取り線
 	CHsDispLimit				m_limit;						// 表示制限
 	CHsStringArray				m_astrDispTag;					// 数値表示するチャンネルのタグ
+	HsDistanceOption			m_distance;						// 距離順の配置の指定
 	bool						m_bDelay		= true;			// true:遅れ時間を補正する
 	int64_t						m_nClipStart	= 0;			// 部分トレンドの最初の位置
 	int64_t						m_nClipEnd		= 0;			// 部分トレンドの終わりの位置(含まない)

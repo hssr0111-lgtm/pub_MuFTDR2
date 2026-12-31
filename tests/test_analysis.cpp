@@ -14,6 +14,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <map>
 #include <sstream>
 #include <string>
@@ -1761,9 +1762,14 @@ namespace
 				{
 					double	d	= 0.0;
 					Raw(ch, nRows, d);
-					std::string	want	= SC.GetPreString().GetData();
-					want += HsFormatByDigit(SC.GetDigit(), d).GetData();
-					want += SC.GetPostString().GetData();
+					// 欠測は空欄
+					std::string	want;
+					if (SC.IsValidValue(d))
+					{
+						want = SC.GetPreString().GetData();
+						want += HsFormatByDigit(SC.GetDigit(), d).GetData();
+						want += SC.GetPostString().GetData();
+					}
 					nBad += line.substr(nPos + 1, nNext - nPos - 1) != want;
 				}
 				nPos = nNext;
@@ -1792,7 +1798,8 @@ namespace
 				{
 					double	d	= 0.0;
 					Raw(ch, p, d);
-					nBad += static_cast<float>(work.GetData(nOut, p)) != static_cast<float>(d);
+					const float	f	= static_cast<float>(work.GetData(nOut, p));
+					nBad += SC.IsValidValue(d) ? f != static_cast<float>(d) : !std::isnan(f);
 				}
 				HS_CHECK(nOut >= 0 && nBad == 0);
 				++nFormula;
@@ -2390,12 +2397,83 @@ namespace
 // [戻値]	0:成功、1:失敗、77:正解かサンプルがない(照合を飛ばした)
 // [備考]	なし
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	TestIntegMissing
+// [機能]	積算が欠測を足さないことと、上下限の置き換えが有効な点だけなことを確かめる
+// [引数]	なし
+// [戻値]	なし
+// [備考]	A は記録値 0 が欠測の整数、B は非数を含む実数、C は全部が欠測
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void TestIntegMissing()
+{
+	const fs::path	dir	= fs::temp_directory_path() / HsTestTempName(u8"hs_integ_missing_");
+	fs::create_directories(dir);
+	HSS_TMD_DATAINFO	a	= HsTestInfo("A");
+	a.fMinLimit	= 0.0f;
+	a.fMaxLimit	= 60000.0f;
+	HSS_TMD_DATAINFO	c	= a;
+	std::strcpy(c.szTagName, "C");
+	CHsDataMF	data;
+	HS_CHECK(HsTestLoadU16(data, dir, { a, c }, { 1, 0, 0, 0, 3, 0, 0, 0, 5, 0, 9, 0 }));
+	HSS_TMD_DATAINFO	b	= HsTestInfo("B");
+	b.cDataType	= HS_TMD_TYPE_R32;
+	CHsScaleDataArray	aAdd;
+	aAdd.Add(CHsScaleData(b, false));
+	CHsDataMF	work;
+	HS_CHECK(work.AssignAppended(data, aAdd) == EHsLoadResult::Ok);
+	const double	N			= std::numeric_limits<double>::quiet_NaN();
+	const double	aValue[6]	= { N, 2, -4, N, 100, 1 };
+	for (int i = 0; i < 6; ++i)
+	{
+		work.SetData(2, i, aValue[i]);
+	}
+
+	// 項目は A、A(下限 2、上限 4)、B、B(下限 0、上限 10)、C(下限 5)
+	CHsIntegralDataArray	idc;
+	const auto				Add	= [&idc](const char* pszTag, const float* pLow, const float* pHigh)
+	{
+		CHsIntegralData	item;
+		item.m_strName = item.m_strTag = pszTag;
+		item.m_fMulVal			= 1.0f;
+		item.m_bUseLowLimit		= pLow != nullptr;
+		item.m_fLowLimit		= pLow ? *pLow : 0.0f;
+		item.m_bUseHighLimit	= pHigh != nullptr;
+		item.m_fHighLimit		= pHigh ? *pHigh : 0.0f;
+		idc.Add(item);
+	};
+	const float	LOW = 2, HIGH = 4, ZERO = 0, TEN = 10, FIVE = 5;
+	Add("A", nullptr, nullptr);
+	Add("A", &LOW, &HIGH);
+	Add("B", nullptr, nullptr);
+	Add("B", &ZERO, &TEN);
+	Add("C", &FIVE, nullptr);
+	idc.m_straStep.Add("total");
+	idc.m_straStep.Add("part");
+	idc.m_daPos.Add(0.0);
+	idc.m_naPos.Add(0);
+	idc.m_naType.Add(0);
+	idc.m_rngInfo.m_daRange[0] = 5;
+	CHsInt64Array	aPos;
+	aPos.Add(0);
+	CHsIntegResult	result;
+	HS_CHECK(HsCalcIntegrate(work, idc, aPos, true, result) == EHsAnalResult::Ok);
+	// 5 点を足す: A は 1,欠,3,欠,5。B は欠,2,-4,欠,100
+	const double	aWant[5]	= { 9, 2 + 3 + 4, 98, 2 + 0 + 10, 0 };
+	for (int i = 0; i < 5; ++i)
+	{
+		HS_CHECK(result.GetSum(0, 0, i) == aWant[i] && result.GetSum(0, 1, i) == aWant[i]);
+	}
+	std::error_code	ec;
+	fs::remove_all(dir, ec);
+}
+
 int main()
 {
 	const fs::path	sample	= fs::path(std::u8string(reinterpret_cast<const char8_t*>(HS_SAMPLE_DIR))) / "DATA";
 	const fs::path	golden	= std::u8string(reinterpret_cast<const char8_t*>(HS_GOLDEN_DIR));
 	// 正解がなくても動く試験-----------------------------------------------------------------------
 	TestEdge();
+	TestIntegMissing();
 	TestFilterFixed(sample);
 	TestFilterList();
 	TestConfigFiles(sample);

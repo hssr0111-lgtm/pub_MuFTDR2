@@ -21,9 +21,12 @@ add_library(hs_graph STATIC
 	GraphRenderer.h
 	ExtGraphRenderer.cpp
 	ExtGraphRenderer.h
+	ExtGraphSvg.cpp
+	ExtGraphSvg.h
 	WxText.h
 	${PROJECT_SOURCE_DIR}/src/platform/HsPlatformGraph.h
 	${PROJECT_SOURCE_DIR}/src/platform/$<IF:$<BOOL:${WIN32}>,HsPlatformGraphWin.cpp,HsPlatformGraphLinux.cpp>
+	${PROJECT_SOURCE_DIR}/src/platform/HsPlatformSvg.cpp
 )
 target_link_libraries(hs_graph PUBLIC hs_core wx::core wx::base)
 target_include_directories(hs_graph PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
@@ -51,8 +54,12 @@ add_library(hs_gui STATIC
 	Dialogs.h
 	DlgGrid.cpp
 	DlgGrid.h
+	DistanceLayoutDlg.cpp
+	DistanceLayoutDlg.h
 	EditDlgs.cpp
 	EditDlgs.h
+	EventListDlg.cpp
+	EventListDlg.h
 	ExtGraphView.cpp
 	ExtGraphView.h
 	GraphView.cpp
@@ -69,11 +76,14 @@ add_library(hs_gui STATIC
 	MainFrameBatch.cpp
 	MainFrameCommand.cpp
 	MainFrameEdit.cpp
+	MainFrameEvent.cpp
 	MainFrameFile.cpp
 	MainFrameGraph.cpp
 	MainFrameLine.cpp
 	MainFrameMenu.cpp
 	MainFrameSave.cpp
+	MainFrameSpectrum.cpp
+	MainFrameTextCfg.cpp
 	Printing.cpp
 	Printing.h
 	PrintPreview.cpp
@@ -84,6 +94,12 @@ add_library(hs_gui STATIC
 	Progress.h
 	SingleInstance.cpp
 	SingleInstance.h
+	SpectrumDlg.cpp
+	SpectrumDlg.h
+	SpectrumGraph.cpp
+	SpectrumGraph.h
+	SpectrumPictureDlg.cpp
+	SpectrumPictureDlg.h
 	StatusBar.cpp
 	StatusBar.h
 	AboutDlg.cpp
@@ -98,10 +114,14 @@ add_library(hs_gui STATIC
 	SetupGraphDlg.h
 	TableGrid.cpp
 	TableGrid.h
+	TextCfgDlg.cpp
+	TextCfgDlg.h
 	UiHost.cpp
 	UiHost.h
 )
 target_link_libraries(hs_gui PUBLIC hs_graph hs_doc hs_import hs_libgui)
+# 読込設定の作成の画面が、テキストの取込みと共用する処理を使う
+target_link_libraries(hs_gui PUBLIC hs_import_read)
 
 # Linux にはリソースがないので、画像を実行ファイルに内蔵する。単一起動の通信(wxIPC)はソケットを使う
 if(NOT WIN32)
@@ -136,8 +156,26 @@ add_dependencies(MuFTDR2 ${HS_PLUGIN_TARGETS})
 # マニフェストは wx.rc のもの（高DPI対応版）を使うため、リンカーには作らせない
 if(WIN32)
 	target_sources(MuFTDR2 PRIVATE MuFTDR2.rc)
+	# rc が取り込む画像は依存として調べられないので、差し替えたときに作り直すように指定する
+	set_source_files_properties(MuFTDR2.rc PROPERTIES OBJECT_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/res/Toolbar.bmp)
 	target_link_options(MuFTDR2 PRIVATE /MANIFEST:NO)
 endif()
 
 # EXEの場所はルートの CMakeLists.txt の HS_BIN_DIR
 set_target_properties(MuFTDR2 PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${HS_BIN_DIR})
+
+# 利用者向けの説明(docs/01～06)を HTML にして、EXE と同じ場所の help に出す。Python がなければ作らない
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_FOUND)
+	set(HS_HELP_SCRIPT ${PROJECT_SOURCE_DIR}/src/cmake/MakeHelp.py)
+	file(GLOB_RECURSE HS_HELP_FILES CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/docs/*)
+	add_custom_command(
+		OUTPUT ${HS_BIN_DIR}/help/index.html
+		COMMAND ${Python3_EXECUTABLE} -B ${HS_HELP_SCRIPT} ${PROJECT_SOURCE_DIR}/docs ${HS_BIN_DIR}/help ${PROJECT_VERSION}
+		DEPENDS ${HS_HELP_SCRIPT} ${HS_HELP_FILES}
+		VERBATIM
+	)
+	add_custom_target(hs_help ALL DEPENDS ${HS_BIN_DIR}/help/index.html)
+else()
+	message(STATUS "Python 3 がないので、説明(help)は作りません。")
+endif()

@@ -40,8 +40,8 @@ public:
 
 	const wxPrintData&	GetPrintData() const					{ return m_data;	}	// 保持している設定
 	void				SetPrintData(const wxPrintData& data)	{ m_data = data;	}	// 設定を置き換える
-	//	印刷に使う設定。bLandscape なら横向きにする(設定は変えない)
-	wxPrintData			MakePrintData(bool bLandscape) const;
+	//	印刷に使う設定。bLandscape なら横向き、bPortrait なら縦向きにする(設定は変えない)
+	wxPrintData			MakePrintData(bool bLandscape, bool bPortrait = false) const;
 
 private:
 	wxPrintData			m_data;	// 用紙の設定
@@ -61,6 +61,7 @@ public:
 	//	印刷するものがない(データがない)
 	virtual bool			IsEmpty() const				{ return false;	}
 	virtual bool			ForcesLandscape() const		{ return false;	}
+	virtual bool			ForcesPortrait() const		{ return false;	}
 	//	印刷の設定画面で指定できる最後のページ
 	virtual int				GetDialogMaxPage() const	{ return static_cast<int>(HS_PRINT_MAX_PAGES);	}
 
@@ -134,7 +135,9 @@ public:
 
 	CHsPrintout*	Clone() const override;
 	bool			IsEmpty() const override			{ return !m_pData || m_pData->GetChannels() <= 0;	}
-	bool			ForcesLandscape() const override	{ return true;	}
+	//	向きは、図の用紙に合わせる
+	bool			ForcesLandscape() const override	{ return !ForcesPortrait();	}
+	bool			ForcesPortrait() const override;
 	int				GetDialogMaxPage() const override	{ return 1;		}
 
 protected:

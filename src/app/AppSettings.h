@@ -9,6 +9,8 @@
 #include <wx/gdicmn.h>
 #include <wx/string.h>
 
+#include "core/HsDistanceLayout.h"
+#include "lib/HsGraph/HsExtGraph.h"
 #include "lib/HsMeas/HsDateTime.h"
 
 //---------------------------------------------------------------------------------------------------------------------
@@ -30,6 +32,28 @@ enum EHsHistory
 };
 
 constexpr int	HISTORY_MAX	= 16;	// 1種類の履歴の最大件数
+
+constexpr double	SPECTRUM_LINE_MIN	= 0.25;		// スペクトルの図の線の幅の範囲 [pt]
+constexpr double	SPECTRUM_LINE_MAX	= 10.0;
+
+//---------------------------------------------------------------------------------------------------------------------
+//	目的:	スペクトルの図のコピーと SVG の書式。書体名が空なら画面の標準の書体、大きさは 1/10ポイント
+//---------------------------------------------------------------------------------------------------------------------
+struct SSpectrumPictureStyle
+{
+	SSpectrumPictureStyle()
+	{
+		fontValue.nHeight = fontLabel.nHeight = fontLegend.nHeight = fontCaption.nHeight = 90;
+	}
+
+	CHsGraphFont	fontValue;				// 軸の数値
+	CHsGraphFont	fontLabel;				// 軸の項目名
+	CHsGraphFont	fontLegend;				// 凡例
+	CHsGraphFont	fontCaption;			// 条件の文字
+	double			dLineWidth	= 0.75;		// スペクトルの線の幅 [pt]
+	double			dFrameWidth	= 0.75;		// 枠の幅 [pt]
+	double			dGridWidth	= 0.75;		// 目盛りの線の幅(主と補助) [pt]
+};
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 // [機能]	CAppSettingsクラスの宣言、アプリの設定(INI)とファイルの履歴を読み書きする
@@ -82,6 +106,8 @@ public:
 	int						m_nSelectTagColumns	= 5;		// データ選択の列数
 	wxString				m_strTimeZone		= "+09:00";	// UTC で記録されたデータを直す時間帯
 	CHsDateTimeStyle		m_dateStyle;					// 日時の表示の形式
+	HsDistanceOption		m_distance;						// 距離順の配置の指定
+	SSpectrumPictureStyle	m_spectrumPic;					// スペクトルの図の書式
 
 private:
 	void					Load();	// INIから設定と履歴を読む

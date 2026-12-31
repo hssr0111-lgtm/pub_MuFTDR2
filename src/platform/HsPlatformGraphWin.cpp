@@ -235,6 +235,24 @@ void CHsPlatformGraphFont::GetMetrics(wxDC& dc, int& nHeight, int& nMaxWidth) co
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CHsPlatformGraphFont::GetBaseline
+// [機能]	このフォントの文字の大きさと、基準線の位置を調べる
+// [引数]	dc		: 測る先
+//			nEm		: 文字の大きさ(高さから内側の余白を除く)を返す
+//			nAscent	: 上端から基準線までの長さを返す
+// [戻値]	なし
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CHsPlatformGraphFont::GetBaseline(wxDC& dc, int& nEm, int& nAscent) const
+{
+	const CSelect	select(dc, m_hFont);
+	TEXTMETRICW		tm	= {};
+	::GetTextMetricsW(select.Get(), &tm);
+	nEm		= tm.tmHeight - tm.tmInternalLeading;
+	nAscent	= tm.tmAscent;
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 // [関数]	CHsPlatformGraphFont::GetExtent
 // [機能]	このフォントで描いたときの文字列の大きさを調べる
 // [引数]	dc	: 測る先
