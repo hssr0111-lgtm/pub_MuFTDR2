@@ -147,18 +147,6 @@ namespace
 		nValue = static_cast<int>(n);
 		return true;
 	}
-
-	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-	// [関数]	ToRgb
-	// [機能]	色を 0xRRGGBB の値にする
-	// [引数]	color	: 色
-	// [戻値]	0xRRGGBB の値
-	// [備考]	なし
-	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-	uint32_t ToRgb(const wxColour& color)
-	{
-		return (static_cast<uint32_t>(color.Red()) << 16) | (static_cast<uint32_t>(color.Green()) << 8) | color.Blue();
-	}
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -315,7 +303,7 @@ CSetupGraphDlg::CSetupGraphDlg(wxWindow* pParent, const CHsDataMF& data, const C
 	});
 	m_pGrid->Bind(wxEVT_HS_GRID_COLOUR_PASTE, [this](wxGridEvent& event)
 	{
-		m_cfg[event.GetRow() + 1].m_dwColor = ToRgb(m_pGrid->GetCellBackgroundColour(event.GetRow(), COL_COLOR));
+		m_cfg[event.GetRow() + 1].m_dwColor = HsToRgb(m_pGrid->GetCellBackgroundColour(event.GetRow(), COL_COLOR));
 	});
 	// 時間軸の欄とボタン---------------------------------------------------------------------------
 	m_pUnit->Bind(wxEVT_CHOICE, &CSetupGraphDlg::OnUnitChanged, this);
@@ -431,7 +419,7 @@ wxSizer* CSetupGraphDlg::CreateStyleControls()
 		pRow->Add(m_apColour[i], 0, wxALIGN_CENTRE_VERTICAL | wxLEFT, FromDIP(4));
 		m_apColour[i]->Bind(wxEVT_BUTTON, [this, i](wxCommandEvent&)
 		{
-			uint32_t	dw	= ToRgb(m_apColour[i]->GetBackgroundColour());
+			uint32_t	dw	= HsToRgb(m_apColour[i]->GetBackgroundColour());
 			if (AskColour(dw))
 			{
 				ShowColour(i, dw);
@@ -942,10 +930,10 @@ bool CSetupGraphDlg::ReadControls(CHsLineChartCfgArray& cfg)
 	}
 	// 全体の設定-----------------------------------------------------------------------------------
 	cfg.m_nLegendMode		= m_pLegend->GetSelection();
-	cfg.m_dwColorBG			= ToRgb(m_apColour[0]->GetBackgroundColour());
-	cfg.m_dwColorText		= ToRgb(m_apColour[1]->GetBackgroundColour());
-	cfg.m_dwColorGrid		= ToRgb(m_apColour[2]->GetBackgroundColour());
-	cfg.m_dwColorReadLine	= ToRgb(m_apColour[3]->GetBackgroundColour());
+	cfg.m_dwColorBG			= HsToRgb(m_apColour[0]->GetBackgroundColour());
+	cfg.m_dwColorText		= HsToRgb(m_apColour[1]->GetBackgroundColour());
+	cfg.m_dwColorGrid		= HsToRgb(m_apColour[2]->GetBackgroundColour());
+	cfg.m_dwColorReadLine	= HsToRgb(m_apColour[3]->GetBackgroundColour());
 	cfg.m_bClip				= m_pClip->GetValue();
 	cfg.m_bLockXScale		= m_pLockX->GetValue();
 	// 線ごとの設定---------------------------------------------------------------------------------
@@ -1163,7 +1151,7 @@ bool CSetupGraphDlg::AskColour(uint32_t& dwColor)
 		return false;
 	}
 	m_colours	= dlg.GetColourData();
-	dwColor		= ToRgb(m_colours.GetColour());
+	dwColor		= HsToRgb(m_colours.GetColour());
 	return true;
 }
 

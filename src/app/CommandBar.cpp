@@ -87,9 +87,9 @@ namespace
 		{ ID_PRINT_PREVIEW,			IMAGE_TOOLBAR, 32,	"ﾌﾙｽｸﾘｰﾝで表示", "印刷ﾌﾟﾚﾋﾞｭｰ" },
 		{ ID_PRINT,					IMAGE_TOOLBAR, 33,	"作業中のﾌｧｲﾙを印刷", "印刷" },
 		{ wxID_ABOUT,				IMAGE_TOOLBAR, 34,	"ﾌﾟﾛｸﾞﾗﾑの情報、ﾊﾞｰｼﾞｮﾝそして著作権を表示", "ﾊﾞｰｼﾞｮﾝ情報" },
-		{ ID_EXT_SAVE_SVG,				IMAGE_TOOLBAR, 35,	"詳細グラフを SVG のファイルに保存する", "SVGとして保存" },
+		{ ID_EXT_SAVE_SVG,			IMAGE_TOOLBAR, 35,	"詳細グラフを SVG のファイルに保存する", "SVGとして保存" },
 		{ ID_VIEW_SEISMIC,			IMAGE_TOOLBAR, 36,	"地震波形の図を表示する", "地震波形表示" },
-		{ ID_VIEW_GRAPH_COLUMNS,	IMAGE_NONE, 0,		"地震の観測点を横に分けて表示する", "" },
+		{ ID_VIEW_GRAPH_COLUMNS,	IMAGE_TOOLBAR, 37,	"地震の観測点を横に分けて表示する", "グラフ横分割" },
 		{ ID_SAVE_TEXT,				IMAGE_MENU, 5,		"変換を実行しテキストファイルで保存する", "" },
 
 		{ ID_FORCE_COPY,			IMAGE_NONE, 0,		"コピーしてから開く", "" },
@@ -331,14 +331,14 @@ void HsCreateToolBar(wxFrame& frame)
 	{
 		wxID_EXIT, 0,
 		wxID_OPEN, ID_FILE_REOPEN, 0,
-		wxID_SAVE, wxID_SAVEAS, 0,
+		wxID_SAVE, wxID_SAVEAS, ID_EXT_SAVE_SVG, 0,
 		ID_VIEW_INFO, ID_VIEW_GRAPH, ID_VIEW_RESULT, ID_VIEW_GRAPH_EXT, ID_VIEW_GRAPH_LINE_EXT, ID_VIEW_GRAPH_DUAL,
-		ID_VIEW_SEISMIC, ID_VIEW_SETUP, 0,
+		ID_VIEW_GRAPH_COLUMNS, ID_VIEW_SEISMIC, ID_VIEW_SETUP, 0,
 		ID_VIEW_ALL, 0,
 		ID_LINE_ADD, ID_LINE_DELETE_ALL, ID_AUTOLINE, ID_AUTOLINE_MULTI, ID_AUTOLINE_VALUE,
 		ID_LINE_JUMP_LEFT, ID_LINE_JUMP_CENTER, ID_LINE_JUMP_RIGHT, ID_LINE_PREV, ID_LINE_NEXT, 0,
 		ID_FORMULA_RUN, ID_STAT_ALTERNATE, ID_STAT, ID_STAT_BETWEEN, ID_MULTI_RUN, 0,
-		wxID_COPY, ID_COPY_ALL, ID_COPY_STAT, ID_COPY_PICTURE, ID_EXT_SAVE_SVG, 0,
+		wxID_COPY, ID_COPY_ALL, ID_COPY_STAT, ID_COPY_PICTURE, 0,
 		ID_PRINT_PREVIEW, ID_PRINT, wxID_ABOUT,
 	};
 	// ボタンと区切りを加える=======================================================================
@@ -355,7 +355,8 @@ void HsCreateToolBar(wxFrame& frame)
 		// 読み取り線の移動先、交互の統計、表示の切り替えは、チェックのボタンにする
 		const bool	bCheck	= (nId >= ID_LINE_JUMP_LEFT && nId <= ID_LINE_JUMP_RIGHT) || nId == ID_STAT_ALTERNATE
 			|| nId == ID_VIEW_INFO || nId == ID_VIEW_GRAPH || nId == ID_VIEW_RESULT || nId == ID_VIEW_GRAPH_EXT
-			|| nId == ID_VIEW_GRAPH_LINE_EXT || nId == ID_VIEW_GRAPH_DUAL || nId == ID_VIEW_SEISMIC;
+			|| nId == ID_VIEW_GRAPH_LINE_EXT || nId == ID_VIEW_GRAPH_DUAL || nId == ID_VIEW_GRAPH_COLUMNS
+			|| nId == ID_VIEW_SEISMIC;
 		const wxImage	icon	= LoadIcon(pCmd->eImage, pCmd->nIndex);
 		pBar->AddTool(nId, wxString(), Bundle(icon), Bundle(Disabled(icon)),
 			bCheck ? wxITEM_CHECK : wxITEM_NORMAL, wxString::FromUTF8(pCmd->pszTip), wxString::FromUTF8(pCmd->pszHelp));

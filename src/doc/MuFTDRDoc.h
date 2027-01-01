@@ -133,6 +133,8 @@ public:
 	void						SetSeismicOption(const HsSeismicLayoutOption& option)	{ m_seismic = option;	}
 	//	地点の一覧と最大値を、まだ求めていないか、値が変わった後なら求める。Ok 以外では GetSeismicPoints は使えない
 	EHsAnalResult				LoadSeismicPoints(IHsProgress* pProgress);
+	//	地点の一覧だけを、まだなら作る(最大値は LoadSeismicPoints まで入らない)。false はデータがないか、メモリ不足
+	bool						FindSeismicPoints();
 	const CHsLayoutPointArray&	GetSeismicPoints() const	{ return m_aPoint;		}
 	//	指定で配置して、列の面の線、重ねて描くもの、GetSeismicInfo を置き換え、DOC_GRAPH と DOC_COLUMNS を知らせる。
 	//	指定の nPage は、実際のページにする。地点がなければ NoData。Ok 以外では何も変えない
@@ -282,6 +284,7 @@ private:
 	//	m_data と m_strPath を入れ替えた後に、表示の範囲、読み取り線、解析の結果、保存の設定を初期にして知らせる
 	void						InitLoaded();
 	//	全部の面の曲線が変わったことにする
+	void						ForgetPoints()			{ m_bFound = false; m_bPoints = false;	}	// データが変わった
 	void						TouchGraphs();
 	//	列の面を、配置していない状態にする(データを開き直すか消すとき)
 	void						ResetColumns();
@@ -320,7 +323,8 @@ private:
 	HsDistanceOption			m_distance;						// 距離順の配置の指定
 	HsSeismicLayoutOption		m_seismic;						// 横分割の配置の指定
 	CHsLayoutPointArray			m_aPoint;						// 地点の一覧と最大値
-	bool						m_bPoints		= false;		// true:m_aPoint が今のデータのもの
+	bool						m_bFound		= false;		// true:m_aPoint の地点が今のデータのもの
+	bool						m_bPoints		= false;		// true:最大値も今のデータのもの
 	bool						m_bColumns		= false;		// true:列の面を配置した
 	bool						m_bStale		= false;		// true:配置し直しが要る
 	HsSeismicLayoutInfo			m_seismicInfo;					// 配置の結果

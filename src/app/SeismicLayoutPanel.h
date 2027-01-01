@@ -5,6 +5,7 @@
 //	目的		:	グラフ表示設定の「地震」タブ。左に地点の一覧、右に横分割の配置の指定
 //	作成		:	2027/01/01	渡辺　裕朗
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+#include <wx/colourdata.h>
 #include <wx/panel.h>
 
 #include "core/HsSeismicLayout.h"
@@ -43,6 +44,8 @@ enum
 	ID_LAYOUT_APPLY,						// 画面の指定ですぐ反映する(親の画面が受ける)
 	ID_LAYOUT_ITEM,							// 項目の表示。HS_LAYOUT_ITEMS 個が続く
 	ID_LAYOUT_HEIGHT	= ID_LAYOUT_ITEM + HS_LAYOUT_ITEMS,		// 高さの比。同じく続く
+	ID_LAYOUT_COLOUR_MODE	= ID_LAYOUT_HEIGHT + HS_LAYOUT_ITEMS,	// 線の色を指定する。同じく続く
+	ID_LAYOUT_COLOUR	= ID_LAYOUT_COLOUR_MODE + HS_LAYOUT_ITEMS,	// 指定する線の色。同じく続く
 };
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -80,6 +83,7 @@ private:
 	void		MoveTo(int nPage);									// ページを移って反映する
 	void		SendApply();										// 親の画面に反映を頼む
 	void		SaveCsv();
+	void		AskItemColour(int nItem);							// 項目の線の色を選ぶ
 	void		OnColumn(wxListEvent& event);
 	void		OnActivate(wxListEvent& event);
 	void		OnCheck(wxListEvent& event);
@@ -91,7 +95,9 @@ private:
 	// 子ウィンドウはwxが破棄する
 	wxListCtrl*		m_pList			= nullptr;				// 地点の一覧
 	wxCheckBox*		m_apItem[HS_LAYOUT_ITEMS]	= {};		// 項目の表示。データにない項目は nullptr
-	wxChoice*		m_apHeight[HS_LAYOUT_ITEMS]	= {};		// 高さの比
+	CHsNumberText*	m_apHeight[HS_LAYOUT_ITEMS]	= {};		// 高さの比
+	wxCheckBox*		m_apColourMode[HS_LAYOUT_ITEMS]	= {};	// 線の色を指定する。外すと自動
+	wxButton*		m_apColour[HS_LAYOUT_ITEMS]	= {};		// 指定する線の色
 	wxChoice*		m_pArrange		= nullptr;				// 並べ方
 	wxChoice*		m_pOrder		= nullptr;				// 順
 	wxChoice*		m_pScale		= nullptr;				// 縦軸
@@ -105,6 +111,7 @@ private:
 	wxButton*		m_pNext			= nullptr;
 	wxStaticText*	m_pPage			= nullptr;				// 「ページ n / m」
 
+	wxColourData	m_colours;								// 色の選択の画面に、前に作った色を残す
 	CHsByteArray	m_abShow;								// 地点ごとの、表示のチェック
 	CHsIntArray		m_anRow;								// 一覧の行の順の地点の番号
 	bool			m_abInitial[HS_LAYOUT_ITEMS]	= {};	// 開いたときの項目のチェック

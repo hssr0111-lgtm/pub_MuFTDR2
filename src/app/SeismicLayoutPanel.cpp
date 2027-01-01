@@ -12,6 +12,7 @@
 #include <wx/button.h>
 #include <wx/checkbox.h>
 #include <wx/choice.h>
+#include <wx/colordlg.h>
 #include <wx/filename.h>
 #include <wx/listctrl.h>
 #include <wx/sizer.h>
@@ -19,6 +20,7 @@
 #include <wx/stattext.h>
 
 #include "Dialogs.h"
+#include "GraphRenderer.h"
 #include "Progress.h"
 #include "UiHost.h"
 #include "WxText.h"
@@ -84,12 +86,11 @@ CSeismicLayoutPanel::CSeismicLayoutPanel(wxWindow* pParent, CMuFTDRDoc& doc)
 	: wxPanel(pParent)
 	, m_doc(doc)
 {
-	bool				abHas[HS_LAYOUT_ITEMS]	= {};
-	CHsLayoutPointArray	aPoint;
-	if (HsFindLayoutPoints(m_doc.GetData(), aPoint))
+	bool	abHas[HS_LAYOUT_ITEMS]	= {};
+	if (m_doc.FindSeismicPoints())
 	{
-		HsGetLayoutItems(aPoint, abHas);
-		m_bEvent = HsHasLayoutEvent(aPoint);
+		HsGetLayoutItems(m_doc.GetSeismicPoints(), abHas);
+		m_bEvent = HsHasLayoutEvent(m_doc.GetSeismicPoints());
 	}
 
 	wxBoxSizer*	pTop	= new wxBoxSizer(wxHORIZONTAL);
@@ -113,6 +114,8 @@ CSeismicLayoutPanel::CSeismicLayoutPanel(wxWindow* pParent, CMuFTDRDoc& doc)
 	Bind(wxEVT_CHECKBOX, Changed);
 	Bind(wxEVT_CHOICE, Changed);
 	Bind(wxEVT_TEXT, [this](wxCommandEvent&) { UpdatePage(); });
+	Bind(wxEVT_BUTTON, [this](wxCommandEvent& event) { AskItemColour(event.GetId() - ID_LAYOUT_COLOUR); },
+		ID_LAYOUT_COLOUR, ID_LAYOUT_COLOUR + HS_LAYOUT_ITEMS - 1);
 	m_pList->Bind(wxEVT_LIST_COL_CLICK, &CSeismicLayoutPanel::OnColumn, this);
 	m_pList->Bind(wxEVT_LIST_ITEM_ACTIVATED, &CSeismicLayoutPanel::OnActivate, this);
 	m_pList->Bind(wxEVT_LIST_ITEM_CHECKED, &CSeismicLayoutPanel::OnCheck, this);
@@ -163,14 +166,11 @@ wxSizer* CSeismicLayoutPanel::CreateOptionSide(const bool (&abHas)[HS_LAYOUT_ITE
 {
 	const HsSeismicLayoutOption&	option	= m_doc.GetSeismicOption();
 	// 項目の表-------------------------------------------------------------------------------------
-	wxFlexGridSizer*	pItems	= new wxFlexGridSizer(2, FromDIP(1), FromDIP(12));
+	wxFlexGridSizer*	pItems	= new wxFlexGridSizer(4, FromDIP(1), FromDIP(8));
 	pItems->Add(new wxStaticText(this, wxID_ANY, U("項目")));
 	pItems->Add(new wxStaticText(this, wxID_ANY, U("高さの比")));
-	wxArrayString	astrWeight;
-	for (int i = 1; i <= HS_LAYOUT_WEIGHT_MAX; ++i)
-	{
-		astrWeight.Add(wxString::Format("%d", i));
-	}
+	pItems->Add(new wxStaticText(this, wxID_ANY, U("線色")));
+	pItems->AddSpacer(0);
 	bool	bAny	= false;
 	for (int n = 0; n < HS_LAYOUT_ITEMS; ++n)
 	{
@@ -186,10 +186,21 @@ wxSizer* CSeismicLayoutPanel::CreateOptionSide(const bool (&abHas)[HS_LAYOUT_ITE
 		m_abInitial[n] = option.abItem[n] || !bAny;
 		bAny = bAny || m_abInitial[n];
 		m_apItem[n]->SetValue(m_abInitial[n]);
-		m_apHeight[n] = new wxChoice(this, ID_LAYOUT_HEIGHT + n, wxDefaultPosition, wxDefaultSize, astrWeight);
-		m_apHeight[n]->SetSelection(std::clamp(option.anHeight[n], 1, HS_LAYOUT_WEIGHT_MAX) - 1);
+		// 項目の数だけ作るので、作るのが遅い選択欄(wxChoice)は使わない
+		m_apHeight[n] = new CHsNumberText(this, ID_LAYOUT_HEIGHT + n, 0, HsDlu(this, 16));
+		m_apHeight[n]->SetRange(0, HS_LAYOUT_WEIGHT_MAX);
+		m_apHeight[n]->SetNumber(std::clamp(option.anHeight[n], 1, HS_LAYOUT_WEIGHT_MAX));
 		pItems->Add(m_apItem[n], 0, wxALIGN_CENTRE_VERTICAL);
 		pItems->Add(m_apHeight[n], 0, wxALIGN_CENTRE_VERTICAL);
+		m_apColourMode[n] = new wxCheckBox(this, ID_LAYOUT_COLOUR_MODE + n, U("指定"));
+		m_apColourMode[n]->SetValue(option.abColor[n]);
+		pItems->Add(m_apColourMode[n], 0, wxALIGN_CENTRE_VERTICAL);
+		m_apColour[n] = new wxButton(this, ID_LAYOUT_COLOUR + n, HsBlankLabel(), wxDefaultPosition, wxDefaultSize,
+			wxBU_EXACTFIT);
+		m_apColour[n]->SetMinSize(HsDlu(this, 14, 11));
+		m_apColour[n]->SetMaxSize(HsDlu(this, 14, 11));
+		m_apColour[n]->SetBackgroundColour(HsToColour(option.adwColor[n]));
+		pItems->Add(m_apColour[n], 0, wxALIGN_CENTRE_VERTICAL | wxRESERVE_SPACE_EVEN_IF_HIDDEN);
 	}
 	// 並べ方などの指定-----------------------------------------------------------------------------
 	wxFlexGridSizer*	pGrid	= new wxFlexGridSizer(2, FromDIP(4), FromDIP(8));
@@ -504,6 +515,9 @@ void CSeismicLayoutPanel::UpdateControls()
 		if (m_apHeight[n])
 		{
 			m_apHeight[n]->Enable(!bProp && m_apItem[n]->GetValue());
+			m_apColourMode[n]->Enable(m_apItem[n]->GetValue());
+			m_apColour[n]->Show(m_apColourMode[n]->GetValue());		// 自動の色は、ここでは分からない
+			m_apColour[n]->Enable(m_apItem[n]->GetValue());
 		}
 	}
 	constexpr int	BLOCK	= static_cast<int>(EHsLayoutArrange::Block);
@@ -543,7 +557,9 @@ HsSeismicLayoutOption CSeismicLayoutPanel::GetOption() const
 		if (m_apItem[n])
 		{
 			bChanged			= bChanged || m_apItem[n]->GetValue() != m_abInitial[n];
-			option.anHeight[n]	= m_apHeight[n]->GetSelection() + 1;
+			option.anHeight[n]	= std::clamp(m_apHeight[n]->GetInt(), 1, HS_LAYOUT_WEIGHT_MAX);
+			option.abColor[n]	= m_apColourMode[n]->GetValue();
+			option.adwColor[n]	= HsToRgb(m_apColour[n]->GetBackgroundColour());
 		}
 	}
 	for (int n = 0; n < HS_LAYOUT_ITEMS && bChanged; ++n)
@@ -613,6 +629,20 @@ void CSeismicLayoutPanel::UpdatePage()
 	m_pPrev->Enable(bOk && info.nPage > 0);
 	m_pNext->Enable(bOk && info.nPage + 1 < info.nPages);
 	Layout();
+}
+
+// 項目の線の色を、色の選択の画面で選ぶ
+void CSeismicLayoutPanel::AskItemColour(int nItem)
+{
+	m_colours.SetColour(m_apColour[nItem]->GetBackgroundColour());
+	m_colours.SetChooseFull(false);
+	wxColourDialog	dlg(wxGetTopLevelParent(this), &m_colours);
+	if (HsUi().ShowModal(dlg) == wxID_OK)
+	{
+		m_colours = dlg.GetColourData();
+		m_apColour[nItem]->SetBackgroundColour(m_colours.GetColour());
+		m_apColour[nItem]->Refresh();
+	}
 }
 
 void CSeismicLayoutPanel::MoveTo(int nPage)

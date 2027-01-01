@@ -664,13 +664,12 @@ int CHsDlgGrid::ButtonWidth() const
 void CHsDlgGrid::SetChoiceColumn(int nCol, const wxArrayString& astrItem)
 {
 	// 列の幅を合わせるため、一番長い選択肢の幅を測る-----------------------------------------------
-	const wxFont	font	= GetDefaultCellFont();
-	int				nWidth	= 0;
+	wxClientDC	dc(this);		// 選択肢が多いと、1つずつ GetTextExtent で測るのは遅い
+	dc.SetFont(GetDefaultCellFont());
+	int			nWidth	= 0;
 	for (const wxString& str : astrItem)
 	{
-		int	n	= 0;
-		GetTextExtent(str, &n, nullptr, nullptr, nullptr, &font);
-		nWidth = std::max(nWidth, n);
+		nWidth = std::max(nWidth, dc.GetTextExtent(str).x);
 	}
 	m_anItemWidth[nCol] = nWidth;
 	SetColumnAttr(nCol, wxALIGN_LEFT, new CHsChoiceCellRenderer(ButtonWidth()), new CHsChoiceCellEditor(astrItem));

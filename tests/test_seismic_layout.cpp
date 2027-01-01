@@ -378,6 +378,21 @@ namespace
 			&& Shown(result.acfg[0]) == "JP_A_00_BHZ_ACC JP_B_00_HNZ JP_C_00_HNZ JP_D_00_HNZ");
 		HS_CHECK(result.acfg[0][1].m_dDispRNG == 25.0 && result.acfg[1][1].m_dDispRNG == 25.0
 			&& result.acfg[1][1].m_dwColor != base[1].m_dwColor);
+		// 線の色の指定。自動の項目が1つだけになれば、設定の元の線ごとの色になる
+		option.abColor[VZ]	= true;
+		option.adwColor[VZ]	= 0x123456;
+		HS_CHECK(HsBuildSeismicLayout(data, aPoint, option, base, result));
+		HS_CHECK(result.acfg[1][1].m_dwColor == 0x123456);
+		for (int i = 1; i <= 4; ++i)
+		{
+			HS_CHECK(result.acfg[0][i].m_dwColor == base[i].m_dwColor);
+		}
+		option.eArrange = EHsLayoutArrange::Flow;		// 線の番号がずれても、地点の順の色になる
+		HS_CHECK(HsBuildSeismicLayout(data, aPoint, option, base, result));
+		HS_CHECK(result.acfg[0][2].m_dwColor == 0x123456 && result.acfg[0][3].m_dwColor == base[2].m_dwColor);
+		option.abColor[VZ]	= false;
+		option.eArrange		= EHsLayoutArrange::ByItem;
+		HS_CHECK(HsBuildSeismicLayout(data, aPoint, option, base, result));
 		// 系列のない列にも印を引く
 		HS_CHECK(result.aOverlay[1].aMark.GetSize() == 3 && result.aOverlay[1].aMark[1].nCount == 0
 			&& Near(result.aOverlay[1].aMark[1].dTop, 25.0));

@@ -93,6 +93,16 @@ struct HsSeismicLayoutOption
 {
 	bool				abItem[HS_LAYOUT_ITEMS]		= { false, false, false, true };	// 表示する項目。初期は加速度上下
 	int					anHeight[HS_LAYOUT_ITEMS]	= { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 };	// 高さの比
+	// 線の色。指定しない項目は自動: 1つだけなら設定の元の線ごとの色、2つ以上なら項目ごとの決まった色
+	bool				abColor[HS_LAYOUT_ITEMS]	= {};				// true:adwColor の色にする
+	uint32_t			adwColor[HS_LAYOUT_ITEMS]	=					// 指定の色 0xRRGGBB。初期は項目ごとの決まった色(白い背景で見分けられる濃い色)
+	{
+		0x000000, 0x0072B2, 0xC04800,		// 記録
+		0x1A237E, 0x00695C, 0x8E24AA,		// 加速度
+		0x5D4037, 0x2E7D32, 0xB0003A,		// 速度
+		0x455A64, 0x00838F, 0x7A6000,		// 変位
+		0x6A1B9A, 0xA00000,					// 合成、震度
+	};
 	EHsLayoutArrange	eArrange		= EHsLayoutArrange::Flow;
 	EHsLayoutOrder		eOrder			= EHsLayoutOrder::Distance;
 	EHsLayoutScale		eScale			= EHsLayoutScale::Common;

@@ -35,16 +35,6 @@ namespace
 		KIND_INT,
 	};
 
-	// 項目の色(項目が2つ以上のとき)。白い背景で見分けられる濃い色
-	constexpr uint32_t	ITEM_COLORS[HS_LAYOUT_ITEMS]	=
-	{
-		0x000000, 0x0072B2, 0xC04800,		// 記録
-		0x1A237E, 0x00695C, 0x8E24AA,		// 加速度
-		0x5D4037, 0x2E7D32, 0xB0003A,		// 速度
-		0x455A64, 0x00838F, 0x7A6000,		// 変位
-		0x6A1B9A, 0xA00000,					// 合成、震度
-	};
-
 	//-----------------------------------------------------------------------------------------------------------------
 	//	目的:	地点にまとめる、1チャンネル
 	//-----------------------------------------------------------------------------------------------------------------
@@ -758,9 +748,12 @@ bool HsBuildSeismicLayout(const CHsDataMF& data, const CHsLayoutPointArray& aPoi
 	{
 		return true;
 	}
+	const HsSeismicLayoutOption	colors;		// 項目ごとの決まった色
+	int		nAutoColors	= 0;		// 色が自動の項目の数
 	for (int k = 0; k < nItems; ++k)
 	{
 		info.abItem[anItem[k]] = true;
+		nAutoColors += option.abColor[anItem[k]] ? 0 : 1;
 	}
 	// 地点を選んで並べる===========================================================================
 	CHsIntArray&	anOrder	= info.anOrder;
@@ -944,6 +937,7 @@ bool HsBuildSeismicLayout(const CHsDataMF& data, const CHsLayoutPointArray& aPoi
 		}
 		// 線-------------------------------------------------------------------------------------
 		int			nSeries	= 0;
+		int			nAuto	= 0;		// 設定の元の色を使った線の数
 		const auto	Add		= [&](const HsLayoutPoint& point, int nItem, double dTop, double dHeight)
 		{
 			const int	nCh	= point.anCh[nItem];
@@ -958,9 +952,13 @@ bool HsBuildSeismicLayout(const CHsDataMF& data, const CHsLayoutPointArray& aPoi
 			series.m_nData		= 0;
 			series.m_nShift		= Shift(point);
 			series.m_nDigit		= data.GetChannel(nCh).GetDigit();
-			if (nItems > 1)
+			if (option.abColor[nItem])
 			{
-				series.m_dwColor = ITEM_COLORS[nItem];
+				series.m_dwColor = option.adwColor[nItem];
+			}
+			else
+			{
+				series.m_dwColor = nAutoColors > 1 ? colors.adwColor[nItem] : cfgBase[++nAuto].m_dwColor;
 			}
 			if (option.eScale == EHsLayoutScale::Common)
 			{

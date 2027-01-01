@@ -355,6 +355,59 @@ namespace
 		});
 	}
 
+	// 項目の線の色の指定と、面をまたいで共通の色
+	void TestColours(CMainFrame& frame)
+	{
+		CMuFTDRDoc&	doc		= frame.GetDoc();
+		constexpr int	nAcc	= static_cast<int>(EHsLayoutItem::AccUD);
+		Menu(frame, ID_VIEW_GRAPH_COLUMNS);
+		const CHsLineChartCfgArray	old	= doc.GetCfg(GRAPH_COL1);
+		Setup(frame, [&](CSetupGraphDlg& dlg)
+		{
+			CSeismicLayoutPanel&	panel	= *dlg.GetSeismicPanel();
+			wxWindow*				pColour	= panel.FindWindow(ID_LAYOUT_COLOUR + nAcc);
+			HS_CHECK(!pColour->IsShown());
+			Check(panel, ID_LAYOUT_COLOUR_MODE + nAcc, true);
+			HS_CHECK(pColour->IsShown() && pColour->IsEnabled());
+			pColour->SetBackgroundColour(wxColour(0x12, 0x34, 0x56));
+			Push(dlg, wxID_APPLY);
+			for (int i = 1; i <= HS_CHART_SERIES; ++i)
+			{
+				const CHsLineChartCfg&	series	= doc.GetCfg(GRAPH_COL1)[i];
+				HS_CHECK(!series.m_bDisp || series.m_nChannel != doc.GetSeismicPoints()[0].anCh[nAcc]
+					|| series.m_dwColor == 0x123456);
+			}
+			Capture(dlg, "dlg_seismic_colour");
+		});
+		Setup(frame, [&](CSetupGraphDlg& dlg)
+		{
+			Check(*dlg.GetSeismicPanel(), ID_LAYOUT_COLOUR_MODE + nAcc, false);
+			Push(dlg, wxID_APPLY);
+			HS_CHECK(!doc.GetSeismicOption().abColor[nAcc] && doc.GetCfg(GRAPH_COL1)[1].m_dwColor != 0x123456);
+		});
+		// どの列で変えても、全部の列と1面のグラフの色が変わる。2面は変わらない
+		const uint32_t	dwUpper	= doc.GetCfg(GRAPH_UPPER).m_dwColorReadLine;
+		for (const int nActive : { static_cast<int>(GRAPH_COL2), static_cast<int>(GRAPH_SINGLE) })
+		{
+			doc.SetActiveGraph(nActive);
+			CHsLineChartCfgArray	cfg	= doc.GetCfg();
+			const uint32_t			dw	= 0x010203 + static_cast<uint32_t>(nActive);
+			cfg.m_dwColorReadLine	= dw;
+			cfg.m_dwColorBG			= 0xFFFFF0;
+			doc.ApplyCfg(cfg);
+			for (const int g : { static_cast<int>(GRAPH_SINGLE), static_cast<int>(GRAPH_COL1), static_cast<int>(GRAPH_COL4) })
+			{
+				HS_CHECK(doc.GetCfg(g).m_dwColorReadLine == dw && doc.GetCfg(g).m_dwColorBG == 0xFFFFF0);
+			}
+		}
+		HS_CHECK(doc.GetCfg(GRAPH_UPPER).m_dwColorReadLine == dwUpper);
+		CHsLineChartCfgArray	cfg	= doc.GetCfg();
+		cfg.m_dwColorReadLine	= old.m_dwColorReadLine;
+		cfg.m_dwColorBG			= old.m_dwColorBG;
+		doc.ApplyCfg(cfg);
+		doc.SetActiveGraph(GRAPH_COL1);
+	}
+
 	// 時間軸を P波の到着にそろえる。震源のないデータでは選べない
 	void TestAlign(CMainFrame& frame)
 	{
@@ -525,6 +578,7 @@ namespace
 		TestPlain(frame, strPlain);
 		TestView(frame, strData);
 		TestTab(frame);
+		TestColours(frame);
 		TestAlign(frame);
 		TestData(frame, strData, strPlain);
 		if (!g_strHsTestPng.empty())
@@ -532,6 +586,15 @@ namespace
 			Images(frame, strData);
 		}
 		// 指定は INI に残る
+		constexpr int	nAcc	= static_cast<int>(EHsLayoutItem::AccUD);
+		HS_CHECK(frame.OpenFile(strData));
+		Menu(frame, ID_VIEW_GRAPH_COLUMNS);
+		Setup(frame, [](CSetupGraphDlg& dlg)
+		{
+			Check(*dlg.GetSeismicPanel(), ID_LAYOUT_COLOUR_MODE + nAcc, true);
+			dlg.GetSeismicPanel()->FindWindow(ID_LAYOUT_COLOUR + nAcc)->SetBackgroundColour(wxColour(0x00, 0xAB, 0xCD));
+			Push(dlg, wxID_APPLY);
+		});
 		const HsSeismicLayoutOption	option	= frame.GetDoc().GetSeismicOption();
 		frame.Close(true);		// 指定は終了のときに保存する
 		Pump();
@@ -539,6 +602,8 @@ namespace
 		HS_CHECK(settings.m_seismicLayout.nColumns == option.nColumns && settings.m_seismicLayout.nRows == option.nRows
 			&& settings.m_seismicLayout.bProportional == option.bProportional
 			&& settings.m_seismicLayout.eArrange == option.eArrange && settings.m_seismicLayout.eTime == option.eTime
+			&& settings.m_seismicLayout.abColor[nAcc] && settings.m_seismicLayout.adwColor[nAcc] == 0x00ABCD
+			&& !settings.m_seismicLayout.abColor[0]
 			&& option.eTime == (g_strHsTestPng.empty() ? EHsLayoutTime::PWave : EHsLayoutTime::Record));
 		HS_CHECK(ReadAll(ini).find("[Seismic Layout]") != std::string::npos);
 		// 項目の文字列が短いか、節がない INI は、足りない所を既定値にする

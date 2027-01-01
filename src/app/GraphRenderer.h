@@ -55,6 +55,12 @@ inline wxColour HsToColour(uint32_t dwRgb)
 	return wxColour((dwRgb >> 16) & 0xFF, (dwRgb >> 8) & 0xFF, dwRgb & 0xFF);
 }
 
+// 逆に、色を 0xRRGGBB の値にする
+inline uint32_t HsToRgb(const wxColour& color)
+{
+	return (static_cast<uint32_t>(color.Red()) << 16) | (static_cast<uint32_t>(color.Green()) << 8) | color.Blue();
+}
+
 //---------------------------------------------------------------------------------------------------------------------
 //	目的:	描画の条件
 //---------------------------------------------------------------------------------------------------------------------

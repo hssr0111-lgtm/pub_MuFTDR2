@@ -69,6 +69,7 @@ namespace
 	constexpr char	SEC_LAYOUT[]		= "Seismic Layout";
 	constexpr char	KEY_ITEMS[]			= "Items";
 	constexpr char	KEY_HEIGHTS[]		= "Heights";
+	constexpr char	KEY_COLORS[]		= "Line Colors";		// 項目ごとの RRGGBB。自動は -
 	constexpr char	KEY_ARRANGE[]		= "Arrange";
 	constexpr char	KEY_ORDER_BY[]		= "Order";
 	constexpr char	KEY_SCALE[]			= "Scale";
@@ -284,6 +285,16 @@ void CAppSettings::Load()
 			m_seismicLayout.anHeight[n] = nHeight;
 		}
 	}
+	const wxArrayString	astrColors	= wxSplit(Read(profile, SEC_LAYOUT, KEY_COLORS), ',', '\0');
+	for (int n = 0; n < HS_LAYOUT_ITEMS && n < static_cast<int>(astrColors.size()); ++n)
+	{
+		unsigned long	dwColor	= 0;
+		if (astrColors[n].length() == 6 && astrColors[n].ToULong(&dwColor, 16) && dwColor <= 0xFFFFFF)
+		{
+			m_seismicLayout.abColor[n]	= true;
+			m_seismicLayout.adwColor[n]	= static_cast<uint32_t>(dwColor);
+		}
+	}
 	// 範囲の中の整数を1つ読む
 	const auto	ReadChoice	= [&profile](const char* pszKey, int nMin, int nMax, int nDefault)
 	{
@@ -472,13 +483,17 @@ bool CAppSettings::Save() const
 	// 地震用の横分割の指定-------------------------------------------------------------------------
 	CHsString	strItems;
 	CHsString	strHeights;
+	wxString	strColors;
 	for (int n = 0; n < HS_LAYOUT_ITEMS; ++n)
 	{
+		strColors	+= n > 0 ? "," : "";
+		strColors	+= m_seismicLayout.abColor[n] ? wxString::Format("%06X", m_seismicLayout.adwColor[n]) : wxString("-");
 		strItems	+= m_seismicLayout.abItem[n] ? '1' : '0';
 		strHeights	+= static_cast<char>('0' + m_seismicLayout.anHeight[n]);
 	}
 	profile.WriteString(SEC_LAYOUT, KEY_ITEMS, strItems);
 	profile.WriteString(SEC_LAYOUT, KEY_HEIGHTS, strHeights);
+	Write(SEC_LAYOUT, KEY_COLORS, strColors);
 	profile.Set(SEC_LAYOUT, KEY_ARRANGE, static_cast<int>(m_seismicLayout.eArrange));
 	profile.Set(SEC_LAYOUT, KEY_ORDER_BY, static_cast<int>(m_seismicLayout.eOrder));
 	profile.Set(SEC_LAYOUT, KEY_SCALE, static_cast<int>(m_seismicLayout.eScale));
