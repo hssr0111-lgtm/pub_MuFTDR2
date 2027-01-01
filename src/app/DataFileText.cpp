@@ -21,7 +21,7 @@ wxString HsDataFileFilter()
 	wxString	strEach	= "TMD Files(*.TMD;*.SMD)|*.tmd;*.smd";
 	for (int i = 0; i < HsGetImportFormatCount(); ++i)
 	{
-		const HsImportPlugin&	format	= *HsGetImportFormat(i);
+		const HsImportPlugin&	format	= *HsGetDefaultImportFormat(i);	// 番号を保存するので、順の指定に左右されない順
 		strAll	+= ";" + wxString::FromUTF8(format.pszWild);
 		strEach	+= "|" + wxString::FromUTF8(format.pszName) + "|" + wxString::FromUTF8(format.pszWild);
 	}
@@ -77,4 +77,33 @@ wxString HsSaveErrorText(EHsSaveResult eResult)
 	default:								break;
 	}
 	return U(psz);
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	HsMergeCheckText
+// [機能]	時刻を合わせてまとめられない理由の文面を返す
+// [引数]	eCheck	: 調べた結果
+//			strTag	: 同じ TAG の違いのときの TAG
+// [戻値]	理由の文面
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+wxString HsMergeCheckText(EHsMergeCheck eCheck, const CHsString& strTag)
+{
+	const char*	pszTag	= nullptr;		// TAG の入る文
+	switch (eCheck)
+	{
+	case EHsMergeCheck::NoData:			return U("データがありません。");
+	case EHsMergeCheck::NoStartTime:	return U("開始日時が分かりません。");
+	case EHsMergeCheck::BadRate:		return U("サンプリングの値が正しくありません。");
+	case EHsMergeCheck::TimeUnit:		return U("時間の単位が違います。");
+	case EHsMergeCheck::BitGroup:		return U("接点の組が合いません。");
+	case EHsMergeCheck::NoMemory:		return U("メモリが足りません。");
+	case EHsMergeCheck::Rate:			pszTag = "同じ TAG(%s)の周波数が違います。";		break;
+	case EHsMergeCheck::Unit:			pszTag = "同じ TAG(%s)の単位が違います。";		break;
+	case EHsMergeCheck::DataType:		pszTag = "同じ TAG(%s)のデータの型が違います。";	break;
+	case EHsMergeCheck::Scale:			pszTag = "同じ TAG(%s)の換算が違います。";		break;
+	case EHsMergeCheck::Delay:			pszTag = "同じ TAG(%s)の遅れ時間が違います。";	break;
+	default:							return U("加えられません。");
+	}
+	return wxString::Format(U(pszTag), wxString::FromUTF8(strTag.GetData()));
 }

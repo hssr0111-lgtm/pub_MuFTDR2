@@ -64,7 +64,7 @@ flowchart TD
 | `hs_import` | 読込みの入口（プラグインの登録と判定） | |
 | `hs_import_read` | テキストと miniSEED の読込み、地震波の計算 | PocketFFT |
 | `hs_import_netcdf` | NetCDF の読込み | netcdf-c |
-| `hs_plugin_MF_TXT`、`_MSEED`、`_NETCDF` | プラグイン | 上の2つ |
+| `hs_plugin_MF_TXT`、`_MSEED`、`_NETCDF`、`_JMA` | プラグイン | 上の2つ |
 | `hs_doc` | `doc` | |
 | `hs_plugin_host` | プラグインを読み込む部分 | |
 | `hs_graph` | グラフの描画 | wxWidgets |
@@ -247,6 +247,8 @@ CMainFrame::LoadDataFile        画面。履歴、失敗の知らせ
 | 読み取り線の自動追加 | `core/HsAutoLine.h` | `core/HsAutoLine` |
 | イベント一覧 | `HsFindEvents`。欠測の区切りは `HsScanMissing`（自動の読み取り線と共用） | `core/HsEventList` |
 | スペクトル | `HsCalcSpectrum`。区切りごとの FFT（PocketFFT）を並列で行い、決まった順に足す | `core/HsSpectrum` |
+| 時刻を合わせて一括追加 | `CMainFrame::OnAppendByTime` → `CHsTimeMerge`（`lib/HsMeas`）。引数 `-convert` は `app/FolderConvert` が同じものを使う |
+| 地震波形表示 | `HsFindWaveStations` で観測点を探し、`HsCalcWave` で計算し、`HsDrawSeismicFigure` で描く | `core/HsSeismicWave`、`core/HsSeismicFigure`、`app/SeismicView` |
 | 編集 | `HsDataEdit`。グループがあれば `CHsGroupEdit` | `lib/HsMeas` |
 | 一括処理 | `core/HsBatch.h` | `core/HsBatch`、`app/MainFrameBatch` |
 
@@ -365,6 +367,7 @@ ctest --test-dir build/release -R hs_mseed_calc --output-on-failure
 | `hs_formula_test`、`hs_analysis_test`、`hs_save_test`、`hs_edit_test` | 計算式、解析、保存、編集。旧版で作った正解データとの照合を含む |
 | `hs_plugin_test`、`hs_mf_txt_test`、`hs_text_cfg_test`、`hs_mseed_test`、`hs_netcdf_test` | プラグイン、テキスト、テキストの読込設定の作成、miniSEED、NetCDF |
 | `hs_mseed_calc`、`hs_seismic`、`hs_station_table`、`hs_extinfo` | 読込時の計算、地震波の計算、観測点の表、拡張情報 |
+| `hs_jma`、`hs_timemerge`、`hs_ui_merge` | 気象庁の強震データ、時刻を合わせたまとめ、その画面と `-convert`、プラグインの順 |
 | `hs_groups_test0`～`3` | 周波数の違うチャンネル |
 | `hs_sparse_test0`～`3` | 長い欠測を省いた表 |
 | `hs_doc_test`、`hs_layout`、`hs_event_test`、`hs_spectrum_test` | 文書、距離順の配置、イベント一覧、スペクトル |

@@ -78,6 +78,7 @@ namespace HsMseed
 		CHsArray<ChannelInfo>	aCh;				// 調べるチャンネルの順
 		bool					bEvent	= false;	// true:震源がある
 		SHsEvent				event;				// 震源(文字列は UTF-8)
+		int						nOffsetMin	= 0;	// 開始日時に足した、UTC との時差 [分]
 	};
 
 	//	aQuery のチャンネルを表で調べ、震源を選ぶ。表がないか読めなければ、その表は使わない。
@@ -85,7 +86,7 @@ namespace HsMseed
 	bool	LoadMeta(const MetaSettings& set, const char* pszDataPath, const char* pszCfgDir,
 				const CHsArray<SHsChannelQuery>& aQuery, int64_t nFromUs, int64_t nToUs, int nThreads, Meta& meta);
 
-	// 位置と震源の拡張情報(lat lon elev site ev_* dist_km baz)を足す
+	// 位置と震源の拡張情報(lat lon elev site ev_* utc_offset dist_km baz)を足す
 	void	AddPlaceExt(const Meta& meta, const ChannelInfo& info, CHsExtInfo& ext);
 	// 計測器の拡張情報(depth azimuth dip sensor)を足す
 	void	AddSensorExt(const ChannelInfo& info, CHsExtInfo& ext);

@@ -75,6 +75,8 @@ public:
 	void		SetFull(float f)					{ m_fFull = f;		Calc();	}
 	void		SetDigit(int n)						{ m_nDigit = static_cast<int8_t>(n);	}
 	void		SetDelay(float f)					{ m_fDelay = f;				}
+	// 有効範囲(両端は含まない)。下限が上限より小さくなければ制限なし
+	void		SetLimit(float fMin, float fMax)	{ m_fMinLimit = fMin;	m_fMaxLimit = fMax;	Calc();	}
 
 	// 有効ビット数。0～64(範囲外は端にする)、0 は不明。TMD では BLOSC2 の圧縮だけに記録される
 	int			GetValidBits() const				{ return m_nValidBits;		}

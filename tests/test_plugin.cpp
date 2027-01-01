@@ -176,8 +176,8 @@ namespace
 			HS_CHECK(now.nText == reader.nText);
 			HS_CHECK(std::strcmp(now.pszVersion, "1.0.0") == 0);
 			// 公開する形式のサンプルはないので、TestRead で作るファイルで確かめる
-			bool	bSample	= std::strcmp(now.pszId, "MF_TXT") == 0 || std::strcmp(now.pszId, "MSEED") == 0
-				|| std::strcmp(now.pszId, "NETCDF") == 0;
+			bool	bSample	= std::strcmp(now.pszId, "MF_TXT") == 0 || std::strcmp(now.pszId, "JMA") == 0
+				|| std::strcmp(now.pszId, "MSEED") == 0 || std::strcmp(now.pszId, "NETCDF") == 0;
 			for (const HsTestSample& item : samples)
 			{
 				bSample = bSample || std::strcmp(item.pszId, now.pszId) == 0;
@@ -219,6 +219,11 @@ namespace
 		HsMseedStream(mseed, spec, std::vector<double>(500, 1.0));
 		WriteText(pathMseed, std::string(mseed.begin(), mseed.end()));
 		HS_CHECK(!CheckSame("MSEED", pathMseed).empty());
+		// 気象庁の強震観測データ。テキストの形式の中では MF_TXT より先
+		const fs::path	pathJma	= dirData / u8"加速度.csv";
+		WriteText(pathJma, "SITE CODE= 1 test\r\nLAT.= 35\r\nLON.= 139\r\nSAMPLING RATE= 100Hz\r\nUNIT  = gal\r\n"
+			"INITIAL TIME = 2024 01 01 00 00 00\r\nNS,EW,UD\r\n1,2,3\r\n4,5,6\r\n");
+		HS_CHECK(!CheckSame("JMA", pathJma).empty());
 
 		// NetCDF。試験で作る。作るパスは ASCII にして、日本語のパスへ写す----------------------------
 		const fs::path	pathNcOrg	= dir / "wave.nc";

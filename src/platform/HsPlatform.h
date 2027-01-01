@@ -10,7 +10,7 @@
 
 #include "lib/base/HsString.h"
 
-// 他者には読取りだけを許して開く。失敗は nullptr
+// 他者には読取りだけを許して開く。失敗は nullptr。モードは fopen と同じで、"wbx" は新しく作るときだけ成功する
 FILE*		HsPlatformOpenFile(const char* pszUtf8Path, const char* pszMode);
 
 bool		HsPlatformSeek(FILE* fp, int64_t nOffset, int nOrigin);		// nOrigin は SEEK_SET 等
@@ -23,5 +23,7 @@ CHsString	HsPlatformUtf8ToSjis(const char* p, int nLen, bool* pbLossy);	// UTF-8
 char		HsPlatformPathSeparator();						// フォルダーの区切り文字
 bool		HsPlatformFileExists(const char* pszUtf8Path);	// ファイル(フォルダーを含む)があるか
 bool		HsPlatformDeleteFile(const char* pszUtf8Path);	// ファイルを削除する
+//	ほかの場所を指すリンク(シンボリックリンク、ジャンクション)か。なければ false
+bool		HsPlatformIsLink(const char* pszUtf8Path);
 // pszFrom を pszTo に置き換える。pszTo がなければ名前の変更。失敗したら両方とも元のまま
 bool		HsPlatformReplaceFile(const char* pszUtf8From, const char* pszUtf8To);

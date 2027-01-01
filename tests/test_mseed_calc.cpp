@@ -17,7 +17,7 @@
 #include <vector>
 
 #include "import/HsImportCommon.h"
-#include "import/HsSeismicCalc.h"
+#include "core/HsSeismicCalc.h"
 #include "lib/HsMeas/HsDataMF.h"
 #include "lib/HsMeas/HsSaveTmd.h"
 #include "HsTest.h"

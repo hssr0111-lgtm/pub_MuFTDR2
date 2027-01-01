@@ -280,6 +280,7 @@ public:
 private:
 	friend class CHsDataEdit;
 	friend class CHsGroupEdit;
+	friend class CHsTimeMerge;
 
 	// 読込みの本体。LoadFrom は成功時だけ内容を入れ替え、ReadRaw は非圧縮、ReadNifsq8 と ReadBlosc2 は圧縮、
 	// ReadGroupImage はメモリ上のグループのイメージのデータを読む

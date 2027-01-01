@@ -13,6 +13,7 @@
 #include <wx/grid.h>
 #include <wx/icon.h>
 #include <wx/iconbndl.h>
+#include <wx/listctrl.h>
 #include <wx/simplebook.h>
 #include <wx/sizer.h>
 #include <wx/splitter.h>
@@ -51,6 +52,7 @@ CMainFrame::CMainFrame(const wxString& strIniPath)
 {
 	// UTC で記録された形式の日時は、設定の時間帯にして読む
 	HsImportSetTimeZone(m_settings.m_strTimeZone.utf8_str());
+	HsImportSetOrder(SplitPluginOrder(m_settings.m_strPluginOrder));
 	m_doc.SetDistanceOption(m_settings.m_distance);
 	RestoreFilterList();
 
@@ -82,6 +84,7 @@ CMainFrame::CMainFrame(const wxString& strIniPath)
 	m_pSplitter->SplitHorizontally(m_apGraph[GRAPH_UPPER], m_apGraph[GRAPH_LOWER]);
 	m_pSplitter->Bind(wxEVT_SPLITTER_DOUBLECLICKED, [](wxSplitterEvent& event) { event.Veto(); });
 	CreateExtGraphs(strIniPath);
+	m_pSeismic	= new CSeismicView(m_pBook, m_doc, m_settings);
 	// ページの登録---------------------------------------------------------------------------------
 	m_pBook->AddPage(m_pInfo, U("情報"));		// EViewType の順
 	m_pBook->AddPage(m_pResult, U("結果"));
@@ -89,6 +92,7 @@ CMainFrame::CMainFrame(const wxString& strIniPath)
 	m_pBook->AddPage(m_pSplitter, U("グラフ2面"));
 	m_pBook->AddPage(m_apExtGraph[0], U("詳細グラフ"));
 	m_pBook->AddPage(m_apExtGraph[1], U("読取り線詳細グラフ"));
+	m_pBook->AddPage(m_pSeismic, U("地震波形"));
 	AcceptDrop();
 	wxBoxSizer*	pSizer	= new wxBoxSizer(wxVERTICAL);
 	pSizer->Add(m_pBook, 1, wxEXPAND);
@@ -378,11 +382,15 @@ EViewType CMainFrame::GetView() const
 // [機能]	画面を切り替える
 // [引数]	eView	: 表示する画面
 // [戻値]	なし
-// [備考]	データがないときは、情報の画面以外を選べない
+// [備考]	データがないときは、情報の画面以外を選べない。地震波形は観測点がないと選べない
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 void CMainFrame::SwitchView(EViewType eView)
 {
 	if (eView != VIEW_INFO && !m_doc.HasData())
+	{
+		return;
+	}
+	if (eView == VIEW_SEISMIC && !m_pSeismic->HasStations())
 	{
 		return;
 	}
@@ -424,6 +432,11 @@ void CMainFrame::SwitchView(EViewType eView)
 		view.UpdateView();
 		view.SetFocus();
 	}
+	else if (eView == VIEW_SEISMIC)
+	{
+		m_pSeismic->UpdateView();
+		m_pSeismic->GetList().SetFocus();
+	}
 	else
 	{
 		CTableView*	pTable	= eView == VIEW_INFO ? static_cast<CTableView*>(m_pInfo) : m_pResult;
@@ -463,6 +476,34 @@ void CMainFrame::UpdateTitle()
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMainFrame::UpdateSeismic
+// [機能]	地震波形の画面に、文書の変更を伝える
+// [引数]	nWhat	: 変更の内容。DOC_* の組み合わせ
+// [戻値]	なし
+// [備考]	観測点は、次に使うときに探し直す。表示中でなければ計算しない
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CMainFrame::UpdateSeismic(unsigned nWhat)
+{
+	const unsigned	nData	= DOC_DATA | DOC_VALUES | DOC_STEPS | DOC_EDIT;
+	if (nWhat & nData)
+	{
+		m_pSeismic->Invalidate();
+	}
+	if (GetView() != VIEW_SEISMIC || !(nWhat & (nData | DOC_GRAPH)))
+	{
+		return;
+	}
+	if (m_pSeismic->HasStations())
+	{
+		m_pSeismic->UpdateView();
+	}
+	else
+	{
+		SwitchView(m_doc.HasData() ? VIEW_GRAPH : VIEW_INFO);
+	}
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 // [関数]	CMainFrame::OnDocChanged
 // [機能]	文書の変更の内容に応じて、各画面を描き直す
 // [引数]	nWhat	: 変更の内容。DOC_* の組み合わせ
@@ -475,6 +516,7 @@ void CMainFrame::OnDocChanged(unsigned nWhat)
 	{
 		UpdateTitle();
 	}
+	UpdateSeismic(nWhat);
 	// データを入れ替えた---------------------------------------------------------------------------
 	if (nWhat & DOC_DATA)
 	{
@@ -817,8 +859,8 @@ void CMainFrame::Copy()
 		pText->Copy();
 		return;
 	}
-	// 詳細グラフ、情報-----------------------------------------------------------------------------
-	if (IsExtView(GetView()))
+	// 詳細グラフ、地震波形、情報-------------------------------------------------------------------
+	if (IsExtView(GetView()) || GetView() == VIEW_SEISMIC)
 	{
 		CopyPicture();
 	}
@@ -907,7 +949,14 @@ void CMainFrame::OnAbout()
 void CMainFrame::OnPluginInfo()
 {
 	CPluginInfoDlg	dlg(this);
-	HsUi().ShowModal(dlg);
+	if (HsUi().ShowModal(dlg) != wxID_OK)
+	{
+		return;
+	}
+	const CHsStringArray	astrOrder	= dlg.GetOrder();
+	HsImportSetOrder(astrOrder);		// 以後の読込みにすぐ効く
+	m_settings.m_strPluginOrder = JoinPluginOrder(astrOrder);
+	m_settings.Save();
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++

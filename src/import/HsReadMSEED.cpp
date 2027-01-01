@@ -24,7 +24,7 @@
 #include "import/HsMseedClip.h"
 #include "import/HsMseedInternal.h"
 #include "import/HsMseedMeta.h"
-#include "import/HsSeismicCalc.h"
+#include "core/HsSeismicCalc.h"
 #include "lib/HsMeas/HsDataGroup.h"
 #include "lib/HsMeas/HsDateTime.h"
 #include "lib/base/HsConv.h"
@@ -1806,6 +1806,12 @@ namespace
 		return str;
 	}
 
+	// 開始日時に足す、UTC との時差 [s]。pszTimeZone がないか読めなければ 0。zone には読んだ時間帯を入れる
+	int StartOffsetSec(const TimeAxis& axis, const char* pszTimeZone, HsTimeZone& zone)
+	{
+		return pszTimeZone && HsParseTimeZone(pszTimeZone, zone) ? HsZoneOffsetSec(zone, axis.nStartUs / US - EPOCH_SEC) : 0;
+	}
+
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	// [関数]	MakeHeader
 	// [機能]	TMD のヘッダーを作る
@@ -1826,8 +1832,7 @@ namespace
 		header.fSmpRate		= HsImportFloat(axis.dRate);
 		// 開始の時間帯との差-----------------------------------------------------------------------
 		HsTimeZone	zone;
-		const bool	bZone	= pszTimeZone && HsParseTimeZone(pszTimeZone, zone);
-		const int	nOffset	= bZone ? HsZoneOffsetSec(zone, axis.nStartUs / US - EPOCH_SEC) : 0;
+		const int	nOffset	= StartOffsetSec(axis, pszTimeZone, zone);
 		char	sz[128];
 		FormatSec(std::max<int64_t>(0, axis.nStartUs / US + nOffset), sz, sizeof(sz));
 		HsImportPut(header.szTime, sz);
@@ -2289,6 +2294,8 @@ EHsImportResult HsReadMSEEDThreads(const char* pszUtf8Path, CHsTmdImage& image, 
 	}
 
 	// チャンネル情報とヘッダーの確定===============================================================
+	HsTimeZone	zone;
+	meta.nOffsetMin = StartOffsetSec(axis, pszTimeZone, zone) / 60;
 	int64_t	nGood	= 0;
 	int64_t	nBroken	= scan.nBroken;
 	int64_t	nCh		= 0;

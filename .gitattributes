@@ -5,6 +5,8 @@ src/plugin_priv/cfg/* -text
 src/lib/HsGraph/grp/* -text
 # WSL の make も読むので、行末は LF にする
 Makefile text eol=lf
+# cmd.exe が読むので、Shift_JIS と CRLF のままにする
+*.bat -text
 # 実行ファイルとプラグインは変換しない
 *.exe binary
 *.dll binary

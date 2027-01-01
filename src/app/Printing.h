@@ -179,6 +179,8 @@ bool	HsPrinterSetup(wxWindow* pParent, CHsPrintSettings& settings);
 //	通常グラフの「図としてコピー」。option.nFontSize にはコピー用の大きさを指定する
 bool	HsCopyGraphPicture(wxWindow* pParent, const CHsDataMF& data, const CHsLineChartCfgArray& cfg, int64_t nStart,
 			int64_t nEnd, const SRenderOption& option);
+//	1ページの図の「図としてコピー」。大きさは sizeHm (0.01mm)
+bool	HsCopyPagePicture(wxWindow* pParent, const IHsPageContent& content, const wxSize& sizeHm);
 //	詳細グラフの「図としてコピー」
 bool	HsCopyExtGraphPicture(wxWindow* pParent, const CHsExtGraph& graph, const CHsDataMF* pData,
 			const CHsExtGraphContext& context);

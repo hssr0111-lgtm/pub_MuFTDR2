@@ -24,7 +24,6 @@ namespace
 	//	目的:	読み書きの定数
 	//-----------------------------------------------------------------------------------------------------------------
 	constexpr int64_t	MAX_FILE_SIZE	= 64 * 1024 * 1024;	// 読み込むファイルの大きさの上限 [byte]
-	constexpr int		MAX_TEMP_FILES	= 100;				// 一時ファイルの名前を試す回数
 	const char			UTF8_BOM[]		= "\xEF\xBB\xBF";	// UTF-8 の BOM
 
 	//-----------------------------------------------------------------------------------------------------------------
@@ -608,32 +607,11 @@ bool CHsProfile::Save() const
 	{
 		return false;
 	}
-	// 使われていない一時ファイル名を探す-----------------------------------------------------------
-	std::string	strTemp;
-	for (int i = 0; i < MAX_TEMP_FILES; ++i)
-	{
-		const std::string	str	= m_pImpl->strPath + ".tmp" + std::to_string(i);
-		if (!HsPlatformFileExists(str.c_str()))
-		{
-			strTemp = str;
-			break;
-		}
-	}
 	// 書き出して置き換える-------------------------------------------------------------------------
-	CHsFile	file;
-	if (strTemp.empty() || !file.OpenWrite(strTemp.c_str()))
-	{
-		return false;
-	}
 	const int64_t	nSize	= static_cast<int64_t>(strData.size());
-	bool			bResult	= file.Write(strData.data(), nSize) == nSize;
-	bResult = file.Close() && bResult;
-	bResult = bResult && HsPlatformReplaceFile(strTemp.c_str(), m_pImpl->strPath.c_str());
-	if (!bResult)
-	{
-		HsPlatformDeleteFile(strTemp.c_str());
-	}
-	return bResult;
+	CHsSafeFile		safe;
+	return safe.Open(m_pImpl->strPath.c_str()) && safe.File().Write(strData.data(), nSize) == nSize
+		&& safe.Commit() == EHsCommitResult::Ok;
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++

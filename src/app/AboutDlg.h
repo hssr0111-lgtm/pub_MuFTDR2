@@ -7,6 +7,8 @@
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 #include <wx/dialog.h>
 
+#include "lib/base/HsStringArray.h"
+
 class wxListBox;
 class wxTextCtrl;
 
@@ -22,7 +24,7 @@ public:
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 // [機能]	CPluginInfoDlgクラスの宣言、旧版の「プラグイン情報」の画面
-// [備考]	読み込んだ取込みのプラグインを並べる
+// [備考]	読み込んだ取込みのプラグインを、試す順に並べる。順は「上へ」「下へ」で変えられ、OK で呼び出し元が使う
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 class CPluginInfoDlg : public wxDialog
 {
@@ -34,13 +36,22 @@ public:
 	{
 		ID_LIST	= wxID_HIGHEST + 560,	// 形式の一覧
 		ID_INFO,						// 選んだ形式の説明
+		ID_UP,							// 選んだ形式を上へ
+		ID_DOWN,						// 下へ
+		ID_DEFAULT,						// 初めの順に戻す
 	};
 
 	// 画面の部品を作る
 	explicit CPluginInfoDlg(wxWindow* pParent);
 
+	// 一覧の順の識別名。初めの順と同じなら空
+	CHsStringArray	GetOrder() const;
+
 private:
-	void		ShowInfo();	// 選んでいる形式の説明を表示する
+	void		ShowInfo();				// 選んでいる形式の説明を表示する
+	void		Move(int nDelta);		// 選んでいる形式を nDelta だけずらす
+	void		ResetOrder();			// 初めの順に戻す
+	void		UpdateButtons();		// 上へ、下へを使えるかを合わせる
 
 	wxListBox*	m_pList	= nullptr;	// 形式の一覧
 	wxTextCtrl*	m_pInfo	= nullptr;	// 形式の説明の表示欄

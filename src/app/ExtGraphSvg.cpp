@@ -299,6 +299,68 @@ namespace
 		int										m_nAscent	= 0;		// 上端から基準線まで
 		int										m_nEscapement	= 0;	// 文字の向き [0.1度]
 	};
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [機能]	CExtContentクラスの宣言、詳細グラフを1ページの図にする
+	// [備考]	なし
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	class CExtContent : public IHsPageContent
+	{
+	public:
+		CExtContent(const CHsExtGraph& graph, const CHsDataMF* pData, const CHsExtGraphContext& context)
+			: m_graph(graph), m_pData(pData), m_context(context) {}
+
+		// 詳細グラフを描く
+		void Draw(IHsExtGraphCanvas& canvas, int nPageWidth, int nPageHeight) const override
+		{
+			m_graph.Draw(canvas, nPageWidth, nPageHeight, m_pData, m_context);
+		}
+
+	private:
+		const CHsExtGraph&			m_graph;	// 詳細グラフの設定
+		const CHsDataMF*			m_pData;	// 対象のデータ
+		const CHsExtGraphContext&	m_context;	// 表示の状態
+	};
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CreatePageSvg
+// [機能]	1ページの図を SVG にする
+// [引数]	content	: 図の中身
+//			nWidth	: 用紙の幅(0.01mm)
+//			nHeight	: 用紙の高さ(0.01mm)
+//			abSvg	: 内容(UTF-8)の格納先
+// [戻値]	true:成功
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+bool CreatePageSvg(const IHsPageContent& content, int nWidth, int nHeight, CHsByteArray& abSvg)
+{
+	abSvg.RemoveAll();
+	if (nWidth <= 0 || nHeight <= 0)
+	{
+		return false;
+	}
+	wxBitmap	bitmap(1, 1);
+	wxMemoryDC	dc(bitmap);
+	CSvgCanvas	canvas(dc);
+	content.Draw(canvas, nWidth, nHeight);
+	// 前後を付ける---------------------------------------------------------------------------------
+	const CHsString&	strBody	= canvas.GetBody();
+	CHsString			strHead;
+	strHead.Format("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<svg xmlns=\"http://www.w3.org/2000/svg\""
+		" version=\"1.1\" width=\"%d.%02dmm\" height=\"%d.%02dmm\" viewBox=\"0 0 %d %d\">\n",
+		nWidth / 100, nWidth % 100, nHeight / 100, nHeight % 100, nWidth, nHeight);
+	static const char	TAIL[]	= "</svg>\n";
+	const int64_t		nTail	= static_cast<int64_t>(sizeof(TAIL)) - 1;
+	if (!abSvg.SetSize(static_cast<int64_t>(strHead.GetLength()) + strBody.GetLength() + nTail))
+	{
+		return false;
+	}
+	uint8_t*	p	= abSvg.GetData();
+	std::memcpy(p, strHead.GetData(), strHead.GetLength());
+	std::memcpy(p + strHead.GetLength(), strBody.GetData(), strBody.GetLength());
+	std::memcpy(p + strHead.GetLength() + strBody.GetLength(), TAIL, static_cast<size_t>(nTail));
+	return true;
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -324,25 +386,6 @@ bool CreateExtGraphSvg(const CHsExtGraph& graph, const CHsDataMF* pData, const C
 		return false;
 	}
 	CHsExtGraph::GetPaperHm(graph.GetPaper(), nWidth, nHeight);		// 用紙は端数のない大きさにする
-	wxBitmap	bitmap(1, 1);
-	wxMemoryDC	dc(bitmap);
-	CSvgCanvas	canvas(dc);
-	graph.Draw(canvas, nWidth, nHeight, pData, context);
-	// 前後を付ける---------------------------------------------------------------------------------
-	const CHsString&	strBody	= canvas.GetBody();
-	CHsString			strHead;
-	strHead.Format("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<svg xmlns=\"http://www.w3.org/2000/svg\""
-		" version=\"1.1\" width=\"%d.%02dmm\" height=\"%d.%02dmm\" viewBox=\"0 0 %d %d\">\n",
-		nWidth / 100, nWidth % 100, nHeight / 100, nHeight % 100, nWidth, nHeight);
-	static const char	TAIL[]	= "</svg>\n";
-	const int64_t		nTail	= static_cast<int64_t>(sizeof(TAIL)) - 1;
-	if (!abSvg.SetSize(static_cast<int64_t>(strHead.GetLength()) + strBody.GetLength() + nTail))
-	{
-		return false;
-	}
-	uint8_t*	p	= abSvg.GetData();
-	std::memcpy(p, strHead.GetData(), strHead.GetLength());
-	std::memcpy(p + strHead.GetLength(), strBody.GetData(), strBody.GetLength());
-	std::memcpy(p + strHead.GetLength() + strBody.GetLength(), TAIL, static_cast<size_t>(nTail));
-	return true;
+	const CExtContent	content(graph, pData, context);
+	return CreatePageSvg(content, nWidth, nHeight, abSvg);
 }

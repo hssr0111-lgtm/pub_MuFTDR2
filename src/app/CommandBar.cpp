@@ -88,6 +88,7 @@ namespace
 		{ ID_PRINT,					IMAGE_TOOLBAR, 33,	"作業中のﾌｧｲﾙを印刷", "印刷" },
 		{ wxID_ABOUT,				IMAGE_TOOLBAR, 34,	"ﾌﾟﾛｸﾞﾗﾑの情報、ﾊﾞｰｼﾞｮﾝそして著作権を表示", "ﾊﾞｰｼﾞｮﾝ情報" },
 		{ ID_EXT_SAVE_SVG,				IMAGE_TOOLBAR, 35,	"詳細グラフを SVG のファイルに保存する", "SVGとして保存" },
+		{ ID_VIEW_SEISMIC,			IMAGE_TOOLBAR, 36,	"地震波形の図を表示する", "地震波形表示" },
 		{ ID_SAVE_TEXT,				IMAGE_MENU, 5,		"変換を実行しテキストファイルで保存する", "" },
 
 		{ ID_FORCE_COPY,			IMAGE_NONE, 0,		"コピーしてから開く", "" },
@@ -100,6 +101,7 @@ namespace
 		{ ID_MARGE_FILE,			IMAGE_NONE, 0,		"ファイルをマージする", "" },
 		{ ID_APPEND_FILE,			IMAGE_NONE, 0,		"ファイルを追加する", "" },
 		{ ID_APPEND_FILES,			IMAGE_NONE, 0,		"一括してファイルを追加する", "" },
+		{ ID_APPEND_BY_TIME,		IMAGE_NONE, 0,		"開始日時を合わせて、複数のファイルを1つにまとめる", "" },
 		{ ID_PRINT_SETUP,			IMAGE_NONE, 0,		"ﾌﾟﾘﾝﾀ/印刷設定の変更", "" },
 		{ ID_PRINT_ALL,				IMAGE_NONE, 0,		"現在表示されている幅で全データを印刷する", "" },
 		{ ID_INCLUDE_FIXED,			IMAGE_NONE, 0,		"コピーするデータに行列名を含むかどうか変更する", "" },
@@ -330,7 +332,7 @@ void HsCreateToolBar(wxFrame& frame)
 		wxID_OPEN, ID_FILE_REOPEN, 0,
 		wxID_SAVE, wxID_SAVEAS, 0,
 		ID_VIEW_INFO, ID_VIEW_GRAPH, ID_VIEW_RESULT, ID_VIEW_GRAPH_EXT, ID_VIEW_GRAPH_LINE_EXT, ID_VIEW_GRAPH_DUAL,
-		ID_VIEW_SETUP, 0,
+		ID_VIEW_SEISMIC, ID_VIEW_SETUP, 0,
 		ID_VIEW_ALL, 0,
 		ID_LINE_ADD, ID_LINE_DELETE_ALL, ID_AUTOLINE, ID_AUTOLINE_MULTI, ID_AUTOLINE_VALUE,
 		ID_LINE_JUMP_LEFT, ID_LINE_JUMP_CENTER, ID_LINE_JUMP_RIGHT, ID_LINE_PREV, ID_LINE_NEXT, 0,
@@ -352,7 +354,7 @@ void HsCreateToolBar(wxFrame& frame)
 		// 読み取り線の移動先、交互の統計、表示の切り替えは、チェックのボタンにする
 		const bool	bCheck	= (nId >= ID_LINE_JUMP_LEFT && nId <= ID_LINE_JUMP_RIGHT) || nId == ID_STAT_ALTERNATE
 			|| nId == ID_VIEW_INFO || nId == ID_VIEW_GRAPH || nId == ID_VIEW_RESULT || nId == ID_VIEW_GRAPH_EXT
-			|| nId == ID_VIEW_GRAPH_LINE_EXT || nId == ID_VIEW_GRAPH_DUAL;
+			|| nId == ID_VIEW_GRAPH_LINE_EXT || nId == ID_VIEW_GRAPH_DUAL || nId == ID_VIEW_SEISMIC;
 		const wxImage	icon	= LoadIcon(pCmd->eImage, pCmd->nIndex);
 		pBar->AddTool(nId, wxString(), Bundle(icon), Bundle(Disabled(icon)),
 			bCheck ? wxITEM_CHECK : wxITEM_NORMAL, wxString::FromUTF8(pCmd->pszTip), wxString::FromUTF8(pCmd->pszHelp));

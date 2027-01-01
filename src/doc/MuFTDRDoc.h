@@ -18,6 +18,7 @@
 #include "lib/HsMeas/HsLineChartCfg.h"
 #include "lib/HsMeas/HsReadLine.h"
 #include "lib/HsMeas/HsSaveTmd.h"
+#include "lib/HsMeas/HsTimeMerge.h"
 #include "lib/base/HsString.h"
 #include "lib/base/HsStringArray.h"
 
@@ -155,6 +156,10 @@ public:
 	//	点数やチャンネルを変える編集。失敗や中止ではデータを変えない。
 	//	bNotify が false なら、続けて呼んだ後に NotifyEdited を呼ぶ
 	EHsEditResult				Append(const CHsDataMF& add, int64_t nGap, IHsProgress* pProgress, bool bNotify = true);
+	//	時刻を合わせてまとめた結果(CHsTimeMerge::Build)を取り込む。data の内容は移される。
+	//	データがあれば、それを最初のデータとしてまとめた結果であること。表示の範囲と読み取り線は、同じ時刻に移す。
+	//	データがなければ、新しく読み込んだときと同じにして、変更ありにする
+	void						AssignMerged(CHsDataMF& data, const HsTimeMergeResult& result);
 	EHsEditResult				AppendBlank(int64_t nSteps, IHsProgress* pProgress);	// nSteps ステップの空のデータを後ろに追加する
 	//	番号で覚えている設定は、挿入の後も同じチャンネルを指すようにずらす
 	EHsEditResult				InsertChannels(int nAfter, int nType, int nCount, IHsProgress* pProgress);
@@ -241,6 +246,8 @@ private:
 	const SGraphState&			Active() const			{ return m_aGraph[m_nActive];		}
 	//	読み込んだデータに面の表示設定を合わせる。条件が合えば、距離順に並べる
 	void						AssignCfg(SGraphState& graph);
+	//	m_data と m_strPath を入れ替えた後に、表示の範囲、読み取り線、解析の結果、保存の設定を初期にして知らせる
+	void						InitLoaded();
 	//	全部の面の曲線が変わったことにする
 	void						TouchGraphs();
 	//	表示範囲の両端を、データの中に収める

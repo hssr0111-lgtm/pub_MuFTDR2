@@ -28,6 +28,23 @@ enum class EHsExtBackground
 wxRect	RenderExtGraph(wxDC& dc, const wxRect& rect, const CHsExtGraph& graph, const CHsDataMF* pData,
 			const CHsExtGraphContext& context, EHsExtBackground eBackground);
 
+//---------------------------------------------------------------------------------------------------------------------
+//	目的:	IHsExtGraphCanvas に描く、1ページの図の中身。画面、印刷、コピー、SVG で同じ中身を使う
+//---------------------------------------------------------------------------------------------------------------------
+class IHsPageContent
+{
+public:
+	virtual ~IHsPageContent() = default;
+	//	用紙の画素数を指定して描く。座標は用紙の左上が原点
+	virtual void	Draw(IHsExtGraphCanvas& canvas, int nPageWidth, int nPageHeight) const = 0;
+};
+
+//	dc の origin を用紙の左上として、content を描く。背景は塗らない
+void	HsRenderPage(wxDC& dc, const wxPoint& origin, int nPageWidth, int nPageHeight, const IHsPageContent& content);
+
+//	content の図。大きさは sizeHm (0.01mm)、座標は詳細グラフの図と同じ。背景は塗らない
+bool	CreatePagePicture(const IHsPageContent& content, const wxSize& sizeHm, CHsGraphPicture& picture);
+
 //	詳細グラフの図。大きさは用紙、座標は 600dpi (Windows 以外は 150dpi)。
 //	nDpi は座標の細かさを変えるときに指定する(旧版の 150dpi との照合)。0 は上の既定
 bool	CreateExtGraphPicture(const CHsExtGraph& graph, const CHsDataMF* pData, const CHsExtGraphContext& context,

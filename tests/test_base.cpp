@@ -4,10 +4,17 @@
 //	目的		:	base と platform の試験。#n は移植元の不具合の番号
 //	作成		:	2026/12/22	渡辺　裕朗
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+#include <atomic>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
+#include <thread>
+#include <vector>
 
+#include "lib/HsMeas/HsFormulaAnal.h"
+#include "lib/HsMisc/HsProfile.h"
 #include "lib/base/HsArray.h"
 #include "lib/base/HsConv.h"
 #include "lib/base/HsFile.h"
@@ -376,6 +383,97 @@ static void TestFile()
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	TestSafeFile
+// [機能]	一時ファイルの名前が重ならず、前からあるファイルを変えないことを確かめる
+// [引数]	なし
+// [戻値]	なし
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+static void TestSafeFile()
+{
+	namespace fs = std::filesystem;
+	const fs::path	dir		= fs::temp_directory_path() / HsTestTempName(u8"保存_ソ能_");
+	const auto		ToText	= [](const fs::path& path)
+	{
+		const std::u8string	str	= path.u8string();
+		return std::string(str.begin(), str.end());
+	};
+	const auto		Read	= [](const fs::path& path)
+	{
+		std::ifstream	is(path, std::ios::binary);
+		return std::string(std::istreambuf_iterator<char>(is), {});
+	};
+	const auto		Count	= [&dir]
+	{
+		return std::distance(fs::directory_iterator(dir), fs::directory_iterator());
+	};
+	fs::create_directories(dir);
+	const fs::path		path	= dir / (std::u8string(60, u8'n') + u8"_表.dat");
+	const std::string	strPath	= ToText(path);
+
+	// 新しく作るときだけ開ける---------------------------------------------------------------------
+	CHsFile	file;
+	HS_CHECK(file.OpenNew(strPath.c_str()) && file.Write("old", 3) == 3 && file.Close());
+	HS_CHECK(!file.OpenNew(strPath.c_str()) && Read(path) == "old");
+
+	// 同じ保存先に2つ同時------------------------------------------------------------------------
+	{
+		CHsSafeFile	a;
+		CHsSafeFile	b;
+		HS_CHECK(a.Open(strPath.c_str()) && b.Open(strPath.c_str()) && Count() == 3);
+		HS_CHECK(a.File().Write("aaaa", 4) == 4 && b.File().Write("bb", 2) == 2);
+		HS_CHECK(a.Commit() == EHsCommitResult::Ok && Read(path) == "aaaa");
+		HS_CHECK(b.Commit() == EHsCommitResult::Ok && Read(path) == "bb" && Count() == 1);
+		HS_CHECK(a.Open(strPath.c_str()) && Count() == 2);		// 確定しなければ消える
+	}
+	HS_CHECK(Read(path) == "bb" && Count() == 1);
+
+	// 多くのスレッドから同時。中身が混ざらず、一時ファイルが残らない-------------------------------
+	{
+		std::vector<std::thread>	aThread;
+		std::atomic<int>			nBad	= 0;
+		for (int t = 0; t < 8; ++t)
+		{
+			aThread.emplace_back([&, t]
+			{
+				const std::string	str(5000 + t, static_cast<char>('a' + t));
+				for (int i = 0; i < 20; ++i)
+				{
+					CHsSafeFile	safe;
+					const bool	bWritten	= safe.Open(strPath.c_str())
+						&& safe.File().Write(str.data(), static_cast<int64_t>(str.size())) == static_cast<int64_t>(str.size());
+					// 置き換えは、ほかのスレッドと重なると失敗してよい
+					nBad += !bWritten || safe.Commit() == EHsCommitResult::WriteError;
+				}
+			});
+		}
+		for (std::thread& t : aThread)
+		{
+			t.join();
+		}
+		const std::string	str	= Read(path);
+		HS_CHECK(nBad == 0 && Count() == 1);
+		HS_CHECK(!str.empty() && str == std::string(5000 + (str[0] - 'a'), str[0]));
+	}
+
+	// 計算式と設定の保存は、前に使っていた名前のファイルを変えない---------------------------------
+	const fs::path	fcf	= dir / "a.fcf";
+	const fs::path	ini	= dir / "a.ini";
+	for (const char* psz : { "a.fcf.tmp", "a.ini.tmp0" })
+	{
+		std::ofstream(dir / psz) << "prior";
+	}
+	CHsFormulaAnal	formula;
+	HS_CHECK(formula.Save(ToText(fcf).c_str()) && fs::exists(fcf));
+	CHsProfile		profile;
+	profile.Create(ToText(ini).c_str());
+	profile.Set("A", "B", 1);
+	HS_CHECK(profile.Save() && fs::exists(ini));
+	HS_CHECK(Read(dir / "a.fcf.tmp") == "prior" && Read(dir / "a.ini.tmp0") == "prior" && Count() == 5);
+	fs::remove_all(dir);
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 // [関数]	TestBase
 // [機能]	base と platform の試験をすべて実行する
 // [引数]	なし
@@ -391,4 +489,5 @@ void TestBase()
 	TestStringArray();
 	TestConv();
 	TestFile();
+	TestSafeFile();
 }

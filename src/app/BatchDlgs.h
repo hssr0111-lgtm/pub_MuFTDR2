@@ -185,10 +185,11 @@ public:
 	// 一括ファイルの追加の画面の部品のID
 	enum { ID_GAP = wxID_HIGHEST + 840 };
 
-	CAppendFilesDlg(wxWindow* pParent, const wxString& strDir);
+	//	bByTime なら「時刻を合わせて一括追加」の画面。欠測補間の指定はない
+	CAppendFilesDlg(wxWindow* pParent, const wxString& strDir, bool bByTime = false);
 
 	CFileListPanel&	GetFilePanel()			{ return *m_pFiles;	}
-	// true:欠測補間をする
+	// true:欠測補間をする(bByTime の画面では呼ばない)
 	bool			IsFillGap() const;
 
 private:

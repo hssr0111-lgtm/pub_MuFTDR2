@@ -83,6 +83,7 @@ void CMainFrame::CreateMenu()
 	pFile->Append(ID_MARGE_FILE, U("ファイルのマージ..."));
 	pFile->Append(ID_APPEND_FILE, U("ファイルの追加..."));
 	pFile->Append(ID_APPEND_FILES, U("一括ファイルの追加..."));
+	pFile->Append(ID_APPEND_BY_TIME, U("時刻を合わせて一括追加..."));
 	pFile->AppendSeparator();
 	AppendPrintItems(*pFile);
 	pFile->AppendSeparator();
@@ -400,6 +401,7 @@ wxMenu* CMainFrame::CreateFileMenu()
 	pFile->Append(ID_MARGE_FILE, U("ファイルのマージ..."));
 	pFile->Append(ID_APPEND_FILE, U("ファイルの追加..."));
 	pFile->Append(ID_APPEND_FILES, U("一括ファイルの追加..."));
+	pFile->Append(ID_APPEND_BY_TIME, U("時刻を合わせて一括追加..."));
 	pFile->AppendSeparator();
 	AppendPrintItems(*pFile);
 	pFile->AppendSeparator();
@@ -592,6 +594,30 @@ void CMainFrame::ShowExtGraphPopup(CExtGraphView& view)
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMainFrame::ShowSeismicPopup
+// [機能]	地震波形の図の右クリックメニューを出す。処理の途中は出さない
+// [引数]	なし
+// [戻値]	なし
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CMainFrame::ShowSeismicPopup()
+{
+	if (IsLocked())
+	{
+		return;
+	}
+	wxMenu	menu;
+	menu.Append(ID_COPY_PICTURE, U("図としてコピー\tCtrl+J"));
+	menu.Append(ID_EXT_SAVE_SVG, U("SVGとして保存..."));
+	menu.Append(ID_PRINT, U("印刷(&P)...\tCtrl+P"));
+	menu.Append(ID_PRINT_PREVIEW, U("印刷ﾌﾟﾚﾋﾞｭｰ(&V)"));
+	menu.AppendSeparator();
+	menu.AppendSubMenu(CreateFileMenu(), U("ﾌｧｲﾙ(&F)"));
+	menu.AppendSubMenu(CreateViewMenu(), U("表示(&V)"));
+	ShowPopup(m_pSeismic->GetFigure(), menu);
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 // [関数]	CMainFrame::AppendViewItems
 // [機能]	画面の切り替えの項目をメニューに追加する
 // [引数]	menu	: 追加先
@@ -607,6 +633,7 @@ void CMainFrame::AppendViewItems(wxMenu& menu, const char* pszDual)
 	menu.AppendCheckItem(ID_VIEW_GRAPH_EXT, U("詳細グラフ表示(&G)\tCtrl+D"));
 	menu.AppendCheckItem(ID_VIEW_GRAPH_LINE_EXT, U("読取り線詳細グラフ表示(&G)"));
 	menu.AppendCheckItem(ID_VIEW_GRAPH_DUAL, U(pszDual));
+	menu.AppendCheckItem(ID_VIEW_SEISMIC, U("地震波形表示"));
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++

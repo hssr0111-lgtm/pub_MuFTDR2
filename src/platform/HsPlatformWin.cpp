@@ -328,6 +328,37 @@ bool HsPlatformDeleteFile(const char* pszUtf8Path)
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	HsPlatformIsLink
+// [機能]	ほかの場所を指すリンクかを調べる
+// [引数]	pszUtf8Path	: パス(UTF-8)
+// [戻値]	true:リンク、false:リンクでないか、ない
+// [備考]	シンボリックリンクとジャンクション。クラウドの同期のような、同じ場所を表す再解析ポイントは含めない
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+bool HsPlatformIsLink(const char* pszUtf8Path)
+{
+	try
+	{
+		std::wstring	strPath;
+		if (!PathToWide(pszUtf8Path, strPath))
+		{
+			return false;
+		}
+		WIN32_FIND_DATAW	find	= {};
+		const HANDLE		hFind	= ::FindFirstFileW(strPath.c_str(), &find);
+		if (hFind == INVALID_HANDLE_VALUE)
+		{
+			return false;
+		}
+		::FindClose(hFind);
+		return (find.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 && IsReparseTagNameSurrogate(find.dwReserved0);
+	}
+	catch (const std::bad_alloc&)
+	{
+		return false;
+	}
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 // [関数]	HsPlatformReplaceFile
 // [機能]	ファイルを置き換える。置き換え先がなければ名前の変更になる
 // [引数]	pszUtf8From	: 置き換えるファイル(UTF-8)

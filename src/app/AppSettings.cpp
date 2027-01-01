@@ -10,6 +10,7 @@
 
 #include <wx/filename.h>
 #include <wx/stdpaths.h>
+#include <wx/tokenzr.h>
 #include <wx/uilocale.h>
 
 #include "lib/HsMisc/HsProfile.h"
@@ -69,7 +70,17 @@ namespace
 	constexpr char	KEY_LINE_WIDTH[]	= "LineWidth";
 	constexpr char	KEY_FRAME_WIDTH[]	= "FrameWidth";
 	constexpr char	KEY_GRID_WIDTH[]	= "GridWidth";
+	// 地震波形の画面の条件(旧版にはない)
+	constexpr char	SEC_SEISMIC[]		= "Seismic View";
+	constexpr char	KEY_WAVE_RANGE[]	= "Range";
+	// 速度と変位の求め方。0:自動、-1:気象庁の図に合わせる、正:これより長い周期を除く秒数
+	// (旧いキー LowCutSec は、自動の導入の前の値なので読まない)
+	constexpr char	KEY_WAVE_INTEG[]	= "IntegralSec";
+	constexpr char	KEY_WAVE_SMOOTH[]	= "SmoothHz";
+	constexpr char	KEY_WAVE_ROTATE[]	= "Rotate";
 	// 日時の表示(旧版にはない)。利用者が INI を書き換えて使うので、ないキーだけを既定値で書く
+	constexpr char	SEC_PLUGIN[]		= "Plugin";
+	constexpr char	KEY_PLUGIN_ORDER[]	= "Order";
 	constexpr char	SEC_DATETIME[]		= "DateTime";
 	constexpr char	KEY_TIME_ZONE[]		= "TimeZone";
 	constexpr char	KEY_FORMAT[]		= "Format";
@@ -208,6 +219,7 @@ void CAppSettings::Load()
 	m_strWindowPos	= Read(profile, SEC_SETTINGS, KEY_WINDOW_POS);
 	m_nPreviewPages	= profile.GetInt(SEC_SETTINGS, KEY_PREVIEW_PAGES, 1) == 2 ? 2 : 1;
 	m_strLastLoad	= Read(profile, SEC_PATH, KEY_LAST_LOAD);
+	m_strPluginOrder	= Read(profile, SEC_PLUGIN, KEY_PLUGIN_ORDER);
 	m_strLastSave	= Read(profile, SEC_PATH, KEY_LAST_SAVE);
 	m_nSaveFilter	= profile.GetInt(SEC_PATH, KEY_SAVE_FILTER, m_nSaveFilter);
 	m_strPickupSave	= Read(profile, SEC_PATH, KEY_PICKUP_SAVE);
@@ -261,6 +273,30 @@ void CAppSettings::Load()
 	ReadWidth(KEY_LINE_WIDTH, m_spectrumPic.dLineWidth);
 	ReadWidth(KEY_FRAME_WIDTH, m_spectrumPic.dFrameWidth);
 	ReadWidth(KEY_GRID_WIDTH, m_spectrumPic.dGridWidth);
+	// 地震波形の画面の条件。使えない値は既定のまま=================================================
+	const int	nRange	= profile.GetInt(SEC_SEISMIC, KEY_WAVE_RANGE, static_cast<int>(m_seismic.eRange));
+	if (nRange >= 0 && nRange <= static_cast<int>(EHsWaveRange::All))
+	{
+		m_seismic.eRange = static_cast<EHsWaveRange>(nRange);
+	}
+	double	dValue	= 0.0;
+	profile.Get(SEC_SEISMIC, KEY_WAVE_INTEG, dValue);
+	if (dValue == -1.0)
+	{
+		m_seismic.eInteg = EHsWaveInteg::Jma;
+	}
+	else if (dValue >= 1.0 && dValue <= 1000.0)
+	{
+		m_seismic.eInteg		= EHsWaveInteg::LowCut;
+		m_seismic.dLowCutSec	= dValue;
+	}
+	dValue	= m_seismic.dSmoothHz;
+	profile.Get(SEC_SEISMIC, KEY_WAVE_SMOOTH, dValue);
+	if (dValue >= 0.0 && dValue <= 10.0)
+	{
+		m_seismic.dSmoothHz = dValue;
+	}
+	profile.GetB(SEC_SEISMIC, KEY_WAVE_ROTATE, m_seismic.bRotate);
 	// 日時の表示。使えない値は既定のまま===========================================================
 	wxString	strZone	= Read(profile, SEC_DATETIME, KEY_TIME_ZONE);
 	strZone.Trim().Trim(false);
@@ -357,6 +393,10 @@ bool CAppSettings::Save() const
 	// 一般の設定とフォルダー=======================================================================
 	profile.SetB(SEC_SETTINGS, KEY_SINGLE, m_bSingle);
 	profile.SetB(SEC_SETTINGS, KEY_FORCE_RELOAD, m_bForceReload);
+	if (!m_strPluginOrder.empty() || profile.HasKey(SEC_PLUGIN, KEY_PLUGIN_ORDER))
+	{
+		Write(SEC_PLUGIN, KEY_PLUGIN_ORDER, m_strPluginOrder);
+	}
 	if (m_nLoadFilter > 0)
 	{
 		profile.Set(SEC_PATH, KEY_LOAD_FILTER, m_nLoadFilter);
@@ -395,6 +435,12 @@ bool CAppSettings::Save() const
 	profile.Set(SEC_SPECTRUM, KEY_LINE_WIDTH, m_spectrumPic.dLineWidth);
 	profile.Set(SEC_SPECTRUM, KEY_FRAME_WIDTH, m_spectrumPic.dFrameWidth);
 	profile.Set(SEC_SPECTRUM, KEY_GRID_WIDTH, m_spectrumPic.dGridWidth);
+	// 地震波形の画面の条件
+	profile.Set(SEC_SEISMIC, KEY_WAVE_RANGE, static_cast<int>(m_seismic.eRange));
+	profile.Set(SEC_SEISMIC, KEY_WAVE_INTEG, m_seismic.eInteg == EHsWaveInteg::LowCut ? m_seismic.dLowCutSec
+		: m_seismic.eInteg == EHsWaveInteg::Jma ? -1.0 : 0.0);
+	profile.Set(SEC_SEISMIC, KEY_WAVE_SMOOTH, m_seismic.dSmoothHz);
+	profile.SetB(SEC_SEISMIC, KEY_WAVE_ROTATE, m_seismic.bRotate);
 	// 日時の表示。利用者の書いた値は変えない-------------------------------------------------------
 	// ないキーだけを書く
 	const auto	WriteDefault	= [&profile](const char* pszKey, const char* pszValue)
@@ -540,4 +586,44 @@ wxString CAppSettings::GetFilterListPath() const
 void CAppSettings::SetWindowPos(const wxRect& rect, bool bMaximized)
 {
 	m_strWindowPos = wxString::Format("%d-(%d:%d)-%dx%d", bMaximized ? 1 : 0, rect.x, rect.y, rect.width, rect.height);
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	SplitPluginOrder
+// [機能]	INI の文字列を、識別名の並びにする
+// [引数]	str	: 識別名を , で区切った文字列
+// [戻値]	識別名の並び。空の項目は除く
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+CHsStringArray SplitPluginOrder(const wxString& str)
+{
+	CHsStringArray	astrId;
+	wxStringTokenizer	token(str, ",");
+	while (token.HasMoreTokens())
+	{
+		wxString	strId	= token.GetNextToken();
+		strId.Trim().Trim(false);
+		if (!strId.empty())
+		{
+			astrId.Add(strId.utf8_str().data());
+		}
+	}
+	return astrId;
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	JoinPluginOrder
+// [機能]	識別名の並びを、INI の文字列にする
+// [引数]	astrId	: 識別名の並び
+// [戻値]	, で区切った文字列
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+wxString JoinPluginOrder(const CHsStringArray& astrId)
+{
+	wxString	str;
+	for (int64_t i = 0; i < astrId.GetSize(); ++i)
+	{
+		str += (i > 0 ? "," : "") + wxString::FromUTF8(astrId[i].GetData());
+	}
+	return str;
 }

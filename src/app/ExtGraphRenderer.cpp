@@ -211,6 +211,27 @@ namespace
 	}
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [機能]	CPagePainterクラスの宣言、1ページの図を図の画像に描く
+	// [備考]	なし
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	class CPagePainter : public IHsPicturePainter
+	{
+	public:
+		// content を size の大きさ [pixel] に描く
+		CPagePainter(const IHsPageContent& content, const wxSize& size) : m_content(content), m_size(size) {}
+
+		// 図を描く。背景は塗らない
+		void Paint(wxDC& dc) override
+		{
+			HsRenderPage(dc, wxPoint(0, 0), m_size.x, m_size.y, m_content);
+		}
+
+	private:
+		const IHsPageContent&	m_content;	// 図の中身
+		wxSize					m_size;		// 図の大きさ
+	};
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	// [機能]	CExtPainterクラスの宣言、詳細グラフを図の画像に描く
 	// [備考]	なし
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -333,6 +354,39 @@ wxRect RenderExtGraph(wxDC& dc, const wxRect& rect, const CHsExtGraph& graph, co
 		graph.Draw(canvas, nWidth, nHeight, pData, context);
 	}
 	return rcPage;
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	HsRenderPage
+// [機能]	1ページの図を dc に描く
+// [引数]	dc			: 描画先
+//			origin		: 用紙の左上の位置
+//			nPageWidth	: 用紙の画素数
+//			nPageHeight	: 同じく高さ
+//			content		: 図の中身
+// [戻値]	なし
+// [備考]	背景は塗らない
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void HsRenderPage(wxDC& dc, const wxPoint& origin, int nPageWidth, int nPageHeight, const IHsPageContent& content)
+{
+	CDcCanvas	canvas(dc, origin);
+	content.Draw(canvas, nPageWidth, nPageHeight);
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CreatePagePicture
+// [機能]	1ページの図を作る。座標は EXT_COPY_DPI
+// [引数]	content	: 図の中身
+//			sizeHm	: 図の大きさ(0.01mm)
+//			picture	: 作った図の格納先
+// [戻値]	true:成功、false:失敗
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+bool CreatePagePicture(const IHsPageContent& content, const wxSize& sizeHm, CHsGraphPicture& picture)
+{
+	const wxSize	size(MulDiv32(sizeHm.x, EXT_COPY_DPI, 2540), MulDiv32(sizeHm.y, EXT_COPY_DPI, 2540));
+	CPagePainter	painter(content, size);
+	return HsPlatformCreatePicture(sizeHm, EXT_COPY_DPI, painter, picture);
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++

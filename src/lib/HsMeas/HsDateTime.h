@@ -45,6 +45,10 @@ bool		HsParseTimeZone(const char* pszText, HsTimeZone& zone);
 //	UTC の時刻(1970/01/01 からの秒)での、UTC との差 [秒]。local は、その日時の夏時間も含む
 int			HsZoneOffsetSec(const HsTimeZone& zone, int64_t nUtcSec);
 
+//	開始日時を、時間帯を考えない 1970/01/01 からのナノ秒にする。開始日時が正しくなければ false
+bool		HsStartTimeNs(const CHsDataMF& data, int64_t& nNs);
+//	そのナノ秒を、TMD の開始日時の形(YYYY/MM/DD-hh:mm:ss)にする。秒未満は捨てる。負は空
+CHsString	HsStartTimeText(int64_t nNs);
 //	位置の経過時間 [ns] を整数の計算で求める(四捨五入)。周波数は float を往復できる最短の10進数とみなす。
 //	周波数が正でないか、値が大きすぎれば false
 bool		HsElapsedNs(float fRate, int nRateType, int64_t nPos, int64_t& nNs);

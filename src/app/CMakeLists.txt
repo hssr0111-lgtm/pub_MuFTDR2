@@ -60,6 +60,8 @@ add_library(hs_gui STATIC
 	EditDlgs.h
 	EventListDlg.cpp
 	EventListDlg.h
+	FolderConvert.cpp
+	FolderConvert.h
 	ExtGraphView.cpp
 	ExtGraphView.h
 	GraphView.cpp
@@ -106,6 +108,8 @@ add_library(hs_gui STATIC
 	AboutDlg.h
 	${PROJECT_SOURCE_DIR}/src/platform/HsPlatformApp.h
 	${PROJECT_SOURCE_DIR}/src/platform/$<IF:$<BOOL:${WIN32}>,HsPlatformAppWin.cpp,HsPlatformAppLinux.cpp>
+	SeismicView.cpp
+	SeismicView.h
 	SelectTagDlg.cpp
 	SelectTagDlg.h
 	SetupExtGraphDlg.cpp

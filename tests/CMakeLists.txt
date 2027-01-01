@@ -84,6 +84,13 @@ target_link_libraries(hs_extinfo_test PRIVATE hs_import_read)
 add_test(NAME hs_extinfo COMMAND hs_extinfo_test)
 set_tests_properties(hs_extinfo PROPERTIES TIMEOUT 300)
 
+# 気象庁の強震観測データの取込みと、その地震波形の計算。正解は、別に Python で計算した値
+add_executable(hs_jma_test test_jma.cpp HsTest.h)
+target_link_libraries(hs_jma_test PRIVATE hs_import_read)
+target_compile_definitions(hs_jma_test PRIVATE HS_CFG_DIR="${CMAKE_BINARY_DIR}/cfg")
+add_test(NAME hs_jma COMMAND hs_jma_test)
+set_tests_properties(hs_jma PROPERTIES TIMEOUT 300)
+
 # miniSEED の取込み。試験の中で作ったファイルを読むので、サンプルは要らない
 add_executable(hs_mseed_test test_mseed.cpp HsTest.h HsTestMseed.h)
 target_link_libraries(hs_mseed_test PRIVATE hs_import_read)
@@ -101,6 +108,12 @@ add_executable(hs_seismic_test test_seismic.cpp HsTest.h)
 target_link_libraries(hs_seismic_test PRIVATE hs_import_read)
 add_test(NAME hs_seismic COMMAND hs_seismic_test)
 set_tests_properties(hs_seismic PROPERTIES TIMEOUT 300)
+
+# 地震波形の図の計算。正解は、解析解と、別に Python で計算した値
+add_executable(hs_seismic_wave_test test_seismic_wave.cpp HsTest.h HsTestMseed.h)
+target_link_libraries(hs_seismic_wave_test PRIVATE hs_import_read)
+add_test(NAME hs_seismic_wave COMMAND hs_seismic_wave_test)
+set_tests_properties(hs_seismic_wave PROPERTIES TIMEOUT 600)
 
 # 観測点、チャンネル、イベントの表の読込み。試験の中で作った表を読む
 add_executable(hs_station_table_test test_station_table.cpp HsTest.h)
@@ -186,6 +199,11 @@ target_compile_definitions(hs_edit_test PRIVATE
 add_test(NAME hs_edit_test COMMAND hs_edit_test)
 set_tests_properties(hs_edit_test PROPERTIES TIMEOUT 300)
 
+add_executable(hs_timemerge_test test_timemerge.cpp HsTest.h)
+target_link_libraries(hs_timemerge_test PRIVATE hs_core)
+add_test(NAME hs_timemerge_test COMMAND hs_timemerge_test)
+set_tests_properties(hs_timemerge_test PROPERTIES TIMEOUT 300)
+
 # 文書クラスの試験。wx には依存させない
 add_executable(hs_doc_test test_doc.cpp HsTest.h HsTestTmd.h)
 target_link_libraries(hs_doc_test PRIVATE hs_doc)
@@ -212,6 +230,11 @@ add_test(NAME hs_layout COMMAND hs_layout_test)
 add_executable(hs_render test_render.cpp HsTest.h)
 target_link_libraries(hs_render PRIVATE hs_graph)
 add_test(NAME hs_render COMMAND ${HS_DISPLAY} $<TARGET_FILE:hs_render>)
+
+# 地震波形の図。描画の命令を記録して調べる
+add_executable(hs_seismic_figure_test test_seismic_figure.cpp HsTest.h)
+target_link_libraries(hs_seismic_figure_test PRIVATE hs_graph)
+add_test(NAME hs_seismic_figure COMMAND ${HS_DISPLAY} $<TARGET_FILE:hs_seismic_figure_test>)
 
 # 画面の試験の実行ファイル。アプリと同じリソースを使う。引数は名前とソース(とヘッダー)
 if(WIN32)
@@ -247,6 +270,9 @@ endfunction()
 
 # 画面の試験
 hs_add_gui_test(hs_ui test_ui.cpp HsTest.h HsTestUi.h)
+
+# 時刻を合わせた一括追加、プラグインの順、一括変換の試験
+hs_add_gui_test(hs_ui_merge test_ui_merge.cpp HsTest.h HsTestUi.h)
 
 # 解析の画面の試験。M1015 の一連の操作は、データと正解データがない環境では省略する
 hs_add_gui_test(hs_ui_analysis test_ui_analysis.cpp HsTest.h HsTestTmd.h HsTestUi.h)
@@ -300,6 +326,9 @@ hs_add_gui_test(hs_ui_paste test_ui_paste.cpp HsTest.h HsTestTmd.h HsTestUi.h)
 # 読込設定の作成の画面と、読めなかったときの流れの試験
 hs_add_gui_test(hs_ui_textcfg test_ui_textcfg.cpp HsTest.h HsTestUi.h)
 target_compile_definitions(hs_ui_textcfg PRIVATE HS_DOC_SAMPLE_DIR="${PROJECT_SOURCE_DIR}/docs/sample")
+
+# 地震波形の画面の試験
+hs_add_gui_test(hs_ui_seismic test_ui_seismic.cpp HsTest.h HsTestStation.h HsTestTmd.h HsTestUi.h)
 
 # ここから後は Win32 API で入力を送るので、Windows だけで動く
 if(NOT WIN32)

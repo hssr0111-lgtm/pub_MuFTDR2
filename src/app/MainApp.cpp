@@ -12,9 +12,12 @@
 #include <wx/filename.h>
 #include <wx/stdpaths.h>
 
+#include "FolderConvert.h"
 #include "ImportPlugins.h"
 #include "MainFrame.h"
 #include "SingleInstance.h"
+#include "UiHost.h"
+#include "import/HsImport.h"
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 // [機能]	CMainAppクラス、wxのアプリケーション。引数の解析、単一起動の判定、ログ、メインウィンドウの生成
@@ -25,7 +28,8 @@ class CMainApp : public wxApp
 public:
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	// [関数]	CMainApp::OnInit
-	// [機能]	起動時の処理。単一起動で先の起動にファイルを渡せたら終了し、そうでなければメインウィンドウを出す
+	// [機能]	起動時の処理。単一起動で先の起動にファイルを渡せたら終了し、そうでなければメインウィンドウを出す。
+	//			-convert では、メインウィンドウを出さずに一括変換をする
 	// [引数]	なし
 	// [戻値]	true:起動を続ける、false:先の起動に渡したので終了する
 	// [備考]	なし
@@ -44,9 +48,13 @@ public:
 			m_strIni = name.GetFullPath();
 		}
 		const CAppSettings	settings(m_strIni);
-		// 単一起動---------------------------------------------------------------------------------
-		m_pSingle = std::make_unique<CHsSingleInstance>(strKey);
-		if (settings.m_bSingle)
+		// 単一起動。一括変換は、動いている MuFTDR2 があっても自分で処理する------------------------
+		const bool	bConvert	= !m_strConvert.empty();
+		if (!bConvert)
+		{
+			m_pSingle = std::make_unique<CHsSingleInstance>(strKey);
+		}
+		if (!bConvert && settings.m_bSingle)
 		{
 			wxString	strSend	= m_strFile;
 			if (!strSend.empty())		// 先の起動は、現在のフォルダーが違うことがある
@@ -80,6 +88,23 @@ public:
 				WriteLog("Plugin error: " + strError + "\n");
 			}
 		}
+		// 一括変換---------------------------------------------------------------------------------
+		if (bConvert)
+		{
+			HsImportSetTimeZone(settings.m_strTimeZone.utf8_str());
+			HsImportSetOrder(SplitPluginOrder(settings.m_strPluginOrder));
+			SetExitOnFrameDelete(false);		// 進捗の画面を閉じても終わらない
+			// 中止ボタンを受け付けるため、イベントの処理が始まってから行う
+			const wxString	strCfgDir	= wxFileName(strExe).GetPath();
+			CallAfter([this, strCfgDir]
+			{
+				const HsFolderConvertResult	result	= HsConvertFolders(m_strConvert, strCfgDir, nullptr);
+				HsUi().Message(nullptr, HsFolderConvertText(result), result.IsOk() ? wxICON_INFORMATION : wxICON_EXCLAMATION);
+				m_nExitCode = result.IsOk() ? 0 : 1;
+				ExitMainLoop();
+			});
+			return true;
+		}
 		// ウィンドウの表示-------------------------------------------------------------------------
 		CMainFrame*	pFrame	= new CMainFrame(m_strIni);	// 破棄はwxが行う
 		pFrame->Show();
@@ -91,6 +116,19 @@ public:
 			pFrame->CallAfter([pFrame, strFile] { pFrame->OpenFile(strFile); });
 		}
 		return true;
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	CMainApp::OnRun
+	// [機能]	イベントの処理を回して、終了コードを返す
+	// [引数]	なし
+	// [戻値]	終了コード。一括変換では、全部成功 0、失敗か中止あり 1
+	// [備考]	なし
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	int OnRun() override
+	{
+		const int	nCode	= wxApp::OnRun();
+		return m_strConvert.empty() ? nCode : m_nExitCode;
 	}
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -129,8 +167,8 @@ private:
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	// [関数]	CMainApp::ParseArguments
-	// [機能]	起動引数を解析し、m_strIni と m_strFile を設定する
-	//			開くファイルを1つと、設定ファイルの場所(-ini=パス)を受け付ける
+	// [機能]	起動引数を解析し、m_strIni、m_strFile、m_strConvert を設定する
+	//			開くファイルを1つと、設定ファイルの場所(-ini=パス)、一括変換の場所(-convert=パス)を受け付ける
 	// [引数]	なし
 	// [戻値]	なし
 	// [備考]	-ini は「-ini パス」「-ini=パス」「-ini:パス」の形。相対パスは絶対パスにする
@@ -154,6 +192,33 @@ private:
 					wxFileName	name(strIni);
 					name.MakeAbsolute();
 					m_strIni = name.GetFullPath();
+				}
+			}
+			else if (strArg.StartsWith("-convert=", &strIni) || strArg.StartsWith("-convert:", &strIni))
+			{
+#ifdef __WXMSW__
+				// "-convert=%~dp0" のように \" で終わる指定は、" が文字になり、後ろの引数までつながる。
+				// パスに " は使えないので、そこで分ける
+				const int	nQuote	= strIni.Find('"');
+				if (nQuote != wxNOT_FOUND)
+				{
+					wxString	strRest	= strIni.Mid(nQuote + 1);
+					strRest.Trim().Trim(false);
+					strIni.Truncate(nQuote);
+					wxString	strNext;
+					if (strRest.StartsWith("-ini=", &strNext) && !strNext.empty())
+					{
+						wxFileName	name(strNext);
+						name.MakeAbsolute();
+						m_strIni = name.GetFullPath();
+					}
+				}
+#endif
+				if (!strIni.empty())
+				{
+					wxFileName	name	= wxFileName::DirName(strIni);
+					name.MakeAbsolute();
+					m_strConvert = name.GetFullPath();
 				}
 			}
 			else if (m_strFile.empty() && !strArg.empty() && !IsSwitch(strArg))
@@ -183,6 +248,8 @@ private:
 
 	wxString	m_strFile;						// 起動時に開くファイル。なければ空
 	wxString	m_strIni;						// 設定ファイル(INI)のパス
+	wxString	m_strConvert;					// 一括変換の root。指定がなければ空
+	int			m_nExitCode	= 1;				// 一括変換の終了コード
 	wxString	m_strLog;						// 記録しないときは空
 	std::unique_ptr<CHsSingleInstance>	m_pSingle;	// 単一起動の管理
 };

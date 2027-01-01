@@ -7,6 +7,7 @@
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 #include "import/HsImportPlugin.h"
 #include "lib/HsMeas/HsDataMF.h"
+#include "lib/base/HsStringArray.h"
 #include "lib/HsMisc/HsProgress.h"
 
 //---------------------------------------------------------------------------------------------------------------------
@@ -24,9 +25,14 @@ enum class EHsImportResult
 	NewFormat,			// 新しい形式の TMD で、この版では開けない
 };
 
-//	登録されている形式。バイナリ、テキストの順で、それぞれ識別名の順。並びが判定の順
+//	登録されている形式。並びが判定の順。指定(HsImportSetOrder)がなければ初めの順
 int							HsGetImportFormatCount();
 const HsImportPlugin*		HsGetImportFormat(int nIndex);		// 0 ～ 個数-1。範囲外は nullptr
+//	初めの順。バイナリ、テキストの順で、それぞれ識別名の順。ただしテキストの先頭は JMA
+const HsImportPlugin*		HsGetDefaultImportFormat(int nIndex);
+//	判定の順を識別名の並びで指定する。並びにない形式は、初めの順での位置に入れる。空なら初めの順。
+//	登録されていない識別名は無視するが、覚えておき、後で登録されたら並びのとおりにする
+void						HsImportSetOrder(const CHsStringArray& astrId);
 
 //	プラグインの形式を登録する。同じ識別名の形式があれば置き換える。起動時だけに呼ぶ
 bool						HsImportAddPlugin(const HsImportPlugin* pPlugin);

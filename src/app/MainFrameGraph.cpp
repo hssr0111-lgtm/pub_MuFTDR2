@@ -1,7 +1,7 @@
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 //	装置		:	MuFTDR2 時系列データ表示・解析（画面）
 //	ファイル名	:	MainFrameGraph.cpp
-//	目的		:	メインウィンドウの詳細グラフ、印刷、図としてのコピー、SVG の保存
+//	目的		:	メインウィンドウの詳細グラフ、印刷、図としてのコピー、SVG の保存(地震波形の画面を含む)
 //	作成		:	2026/12/23	渡辺　裕朗
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 #include "MainFrame.h"
@@ -197,6 +197,10 @@ CHsPrintout* CMainFrame::NewPrintout()
 		return nullptr;
 	}
 	const wxString	strPath	= wxString::FromUTF8(m_doc.GetPath().GetData());
+	if (eView == VIEW_SEISMIC)
+	{
+		return m_pSeismic->HasFigure() ? new CHsSeismicPrintout(m_pSeismic->GetContent(), strPath) : nullptr;
+	}
 	if (IsExtView(eView))
 	{
 		const CExtGraphView&	view	= *m_apExtGraph[eView == VIEW_GRAPH_LINE_EXT ? 1 : 0];
@@ -276,8 +280,17 @@ void CMainFrame::CopyPicture()
 	{
 		return;
 	}
+	// 地震波形-------------------------------------------------------------------------------------
+	if (eView == VIEW_SEISMIC)
+	{
+		if (m_pSeismic->HasFigure())
+		{
+			HsCopyPagePicture(this, m_pSeismic->GetContent(),
+				wxSize(HS_SEISMIC_PAGE_WIDTH, HS_SEISMIC_PAGE_HEIGHT));
+		}
+	}
 	// 詳細グラフ-----------------------------------------------------------------------------------
-	if (IsExtView(eView))
+	else if (IsExtView(eView))
 	{
 		const CExtGraphView&	view	= *m_apExtGraph[eView == VIEW_GRAPH_LINE_EXT ? 1 : 0];
 		HsCopyExtGraphPicture(this, view.GetGraph(), view.GetDrawData(), view.GetContext());
@@ -295,22 +308,24 @@ void CMainFrame::CopyPicture()
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 // [関数]	CMainFrame::SaveSvg
-// [機能]	表示中の詳細グラフを SVG のファイルに保存する
+// [機能]	表示中の詳細グラフか地震波形を SVG のファイルに保存する
 // [引数]	なし
 // [戻値]	なし
-// [備考]	最初の名前は「データの名前_graph.svg」、フォルダーはデータと同じ。失敗したときは前のファイルを残す
+// [備考]	最初の名前は「データの名前_graph.svg」(地震波形は「データの名前_観測点.svg」)、フォルダーはデータと同じ。
+//			失敗したときは前のファイルを残す
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 void CMainFrame::SaveSvg()
 {
 	const EViewType	eView	= GetView();
-	if (!m_doc.HasData() || !IsExtView(eView))
+	const bool		bSeismic	= eView == VIEW_SEISMIC;
+	if (!m_doc.HasData() || !(IsExtView(eView) || (bSeismic && m_pSeismic->HasFigure())))
 	{
 		return;
 	}
 	CBusyFlag			busy(m_bBusy);		// 画面を開いている間にデータが変わらないようにする
 	const wxFileName	name(ToWx(m_doc.GetPath()));
 	const wxString		strPath	= HsAskFile(this, "図を SVG で保存", "SVG(*.svg)|*.svg", name.GetPath(), true, "svg",
-		name.GetName() + "_graph.svg");
+		bSeismic ? m_pSeismic->GetSvgName() : name.GetName() + "_graph.svg");
 	if (strPath.empty())
 	{
 		return;
@@ -318,8 +333,10 @@ void CMainFrame::SaveSvg()
 	const CExtGraphView&	view	= *m_apExtGraph[eView == VIEW_GRAPH_LINE_EXT ? 1 : 0];
 	CHsByteArray			abSvg;
 	CHsSafeFile				safe;
-	if (!CreateExtGraphSvg(view.GetGraph(), view.GetDrawData(), view.GetContext(), abSvg)
-		|| !safe.Open(strPath.utf8_str()) || !safe.File().Write(abSvg.GetData(), abSvg.GetSize())
+	const bool				bMade	= bSeismic
+		? CreatePageSvg(m_pSeismic->GetContent(), HS_SEISMIC_PAGE_WIDTH, HS_SEISMIC_PAGE_HEIGHT, abSvg)
+		: CreateExtGraphSvg(view.GetGraph(), view.GetDrawData(), view.GetContext(), abSvg);
+	if (!bMade || !safe.Open(strPath.utf8_str()) || !safe.File().Write(abSvg.GetData(), abSvg.GetSize())
 		|| safe.Commit() != EHsCommitResult::Ok)
 	{
 		HsUi().Message(this, strPath + U("\nに保存できませんでした。"), wxICON_EXCLAMATION);

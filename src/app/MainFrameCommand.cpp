@@ -91,7 +91,12 @@ const CMainFrame::SCommand* CMainFrame::GetCommands(size_t& nCount)
 		{ wxID_SAVE,				NEED_DATA,							[](CMainFrame& f) { f.Save(); } },
 		{ wxID_SAVEAS,				NEED_DATA,							[](CMainFrame& f) { f.SaveAs(); } },
 		{ ID_SAVE_TEXT,				NEED_DATA,							[](CMainFrame& f) { f.SaveText(); } },
-		{ ID_EXT_SAVE_SVG,				NEED_DATA | NEED_EXT,				[](CMainFrame& f) { f.SaveSvg(); } },
+		{ ID_EXT_SAVE_SVG,				NEED_DATA,							[](CMainFrame& f) { f.SaveSvg(); },
+			nullptr,
+			[](CMainFrame& f)
+			{
+				return IsExtView(f.GetView()) || (f.GetView() == VIEW_SEISMIC && f.m_pSeismic->HasFigure());
+			} },
 		{ ID_SAVE_DISPLAY,			NEED_GRAPH,							[](CMainFrame& f) { f.SaveDisplayRange(); } },
 		{ ID_SET_SAVE_RANGE,		NEED_GRAPH,							[](CMainFrame& f) { f.SetSaveRange(); } },
 		// 貼り付けと編集モード---------------------------------------------------------------------
@@ -110,22 +115,29 @@ const CMainFrame::SCommand* CMainFrame::GetCommands(size_t& nCount)
 			[](CMainFrame& f) { return f.m_doc.HasData() || !IsGraphView(f.GetView()); } },
 		{ ID_COPY_ALL,				NEED_NONE,							[](CMainFrame& f) { f.CopyAll(); },
 			nullptr,
-			[](CMainFrame& f) { return !IsGraphView(f.GetView()) && !IsExtView(f.GetView()); } },
+			[](CMainFrame& f)
+			{
+				return !IsGraphView(f.GetView()) && !IsExtView(f.GetView()) && f.GetView() != VIEW_SEISMIC;
+			} },
 		{ ID_INCLUDE_FIXED,			NEED_NONE,
 			[](CMainFrame& f) { f.m_bIncludeFixed = !f.m_bIncludeFixed; },
 			[](CMainFrame& f) { return f.m_bIncludeFixed; } },
 		{ ID_COPY_STAT,				NEED_DATA | NEED_STAT,				[](CMainFrame& f) { f.OnCopyStat(); } },
 		{ ID_COPY_PICTURE,			NEED_DATA,							[](CMainFrame& f) { f.CopyPicture(); },
 			nullptr,
-			[](CMainFrame& f) { return IsGraphView(f.GetView()) || IsExtView(f.GetView()); } },
+			[](CMainFrame& f)
+			{
+				return IsGraphView(f.GetView()) || IsExtView(f.GetView())
+					|| (f.GetView() == VIEW_SEISMIC && f.m_pSeismic->HasFigure());
+			} },
 		// 印刷-------------------------------------------------------------------------------------
 		// 情報の画面の「保存情報」は表ではないので、印刷しない
 		{ ID_PRINT,					NEED_NONE,							[](CMainFrame& f) { f.Print(false); },
 			nullptr,
-			[](CMainFrame& f) { return f.GetView() == VIEW_INFO ? f.m_pInfo->HasGrid() : f.m_doc.HasData(); } },
+			[](CMainFrame& f) { return f.CanPrint(); } },
 		{ ID_PRINT_PREVIEW,			NEED_NONE,							[](CMainFrame& f) { f.Print(true); },
 			nullptr,
-			[](CMainFrame& f) { return f.GetView() == VIEW_INFO ? f.m_pInfo->HasGrid() : f.m_doc.HasData(); } },
+			[](CMainFrame& f) { return f.CanPrint(); } },
 		{ ID_PRINT_SETUP,			NEED_NONE,							[](CMainFrame& f) { f.SetupPrinter(); } },
 		{ ID_PRINT_ALL,				NEED_GRAPH,							[](CMainFrame& f) { f.TogglePrintAll(); },
 			[](CMainFrame& f) { return f.m_abPrintAll[f.m_doc.GetActiveGraph()]; } },
@@ -177,6 +189,10 @@ const CMainFrame::SCommand* CMainFrame::GetCommands(size_t& nCount)
 		{ ID_VIEW_GRAPH_LINE_EXT,	NEED_DATA,
 			[](CMainFrame& f) { f.SwitchView(VIEW_GRAPH_LINE_EXT); },
 			[](CMainFrame& f) { return f.GetView() == VIEW_GRAPH_LINE_EXT; } },
+		{ ID_VIEW_SEISMIC,			NEED_DATA,
+			[](CMainFrame& f) { f.SwitchView(VIEW_SEISMIC); },
+			[](CMainFrame& f) { return f.GetView() == VIEW_SEISMIC; },
+			[](CMainFrame& f) { return f.m_pSeismic->HasStations(); } },
 		{ ID_NEXT_PANE,				NEED_NONE,							[](CMainFrame& f) { f.ShowNextPane(); },
 			nullptr,
 			[](CMainFrame& f) { return f.GetView() == VIEW_GRAPH_DUAL; } },
@@ -258,6 +274,7 @@ const CMainFrame::SCommand* CMainFrame::GetCommands(size_t& nCount)
 		{ ID_MARGE_FILE,			NEED_DATA,							[](CMainFrame& f) { f.OnMargeFile(); } },
 		{ ID_APPEND_FILE,			NEED_DATA,							[](CMainFrame& f) { f.OnAppendFile(); } },
 		{ ID_APPEND_FILES,			NEED_DATA,							[](CMainFrame& f) { f.OnAppendFiles(); } },
+		{ ID_APPEND_BY_TIME,		NEED_NONE,							[](CMainFrame& f) { f.OnAppendByTime(); } },
 		// データの編集-----------------------------------------------------------------------------
 		{ ID_DELETE_RANGE,			NEED_GRAPH,							[](CMainFrame& f) { f.OnDeleteRange(); },
 			nullptr,
@@ -373,6 +390,8 @@ void CMainFrame::BindCommands()
 	// メニューの項目を選んでいる間は、説明の欄を全幅にする
 	Bind(wxEVT_MENU_HIGHLIGHT, [this](wxMenuEvent& event) { m_pStatus->SetWide(true); event.Skip(); });
 	Bind(wxEVT_MENU_CLOSE, [this](wxMenuEvent& event) { m_pStatus->SetWide(false); event.Skip(); });
+	// 地震波形の右クリックの通知
+	Bind(wxEVT_MENU, [this](wxCommandEvent&) { ShowSeismicPopup(); }, ID_SEISMIC_POPUP);
 	// 詳細グラフの右クリックの通知
 	Bind(wxEVT_MENU, [this](wxCommandEvent& event)
 	{

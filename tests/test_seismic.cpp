@@ -15,7 +15,7 @@
 #include <limits>
 #include <vector>
 
-#include "import/HsSeismicCalc.h"
+#include "core/HsSeismicCalc.h"
 #include "HsTest.h"
 
 namespace

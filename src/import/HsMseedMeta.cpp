@@ -11,7 +11,7 @@
 #include <cstdlib>
 
 #include "import/HsImportCommon.h"
-#include "import/HsSeismicCalc.h"
+#include "core/HsSeismicCalc.h"
 #include "lib/base/HsConv.h"
 #include "lib/base/HsFile.h"
 
@@ -325,6 +325,7 @@ void AddPlaceExt(const Meta& meta, const ChannelInfo& info, CHsExtInfo& ext)
 	{
 		AddText(ext, "ev_name", meta.event.strName);
 		AddText(ext, "ev_time", meta.event.strTime);
+		ext.SetInt("utc_offset", meta.nOffsetMin);
 		AddReal(ext, "ev_lat", meta.event.dLat);
 		AddReal(ext, "ev_lon", meta.event.dLon);
 		AddReal(ext, "ev_depth", meta.event.dDepth);

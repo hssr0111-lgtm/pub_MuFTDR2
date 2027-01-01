@@ -25,7 +25,7 @@
 
 namespace
 {
-	constexpr char	APP_VERSION[]	= "0.4.0";		// MuFTDR2.rc の VERSIONINFO と合わせる
+	constexpr char	APP_VERSION[]	= "0.4.2";		// MuFTDR2.rc の VERSIONINFO と合わせる
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	// [関数]	KiloBytes
@@ -138,29 +138,74 @@ CPluginInfoDlg::CPluginInfoDlg(wxWindow* pParent)
 	: wxDialog(pParent, wxID_ANY, U("プラグイン情報"))
 {
 	HsInitDialog(*this);
-	// 取込みの形式の一覧===========================================================================
+	// 取込みの形式の一覧。並びが試す順=============================================================
 	wxArrayString	astrId;
 	for (int i = 0; i < HsGetImportFormatCount(); ++i)
 	{
 		astrId.Add(wxString::FromUTF8(HsGetImportFormat(i)->pszId));
 	}
-	// 一覧、説明の欄、終了ボタン-------------------------------------------------------------------
+	// 一覧、順を変えるボタン、説明の欄、OK と キャンセル-------------------------------------------
+	wxStaticText*	pCaption	= new wxStaticText(this, wxID_ANY, U("上から順に試します。"));
 	m_pList = new wxListBox(this, ID_LIST, wxDefaultPosition, FromDIP(wxSize(120, 180)), astrId);
 	m_pInfo = new wxTextCtrl(this, ID_INFO, wxString(), wxDefaultPosition, FromDIP(wxSize(280, 150)),
 		wxTE_MULTILINE | wxTE_READONLY | wxTE_DONTWRAP);
-	wxButton*	pClose	= HsNewButton(this, wxID_OK, "終了");
-	pClose->SetDefault();
-	SetEscapeId(wxID_OK);
+	wxButton*	pUp			= HsNewButton(this, ID_UP, "上へ");
+	wxButton*	pDown		= HsNewButton(this, ID_DOWN, "下へ");
+	wxButton*	pDefault	= HsNewButton(this, ID_DEFAULT, "初めの順に戻す");
+	wxButton*	pOk			= HsNewButton(this, wxID_OK, "OK");
+	wxButton*	pCancel		= HsNewButton(this, wxID_CANCEL, "ｷｬﾝｾﾙ");
+	pOk->SetDefault();
+	SetEscapeId(wxID_CANCEL);
 
-	// 配置と、一覧の選択のイベントの登録===========================================================
-	wxBoxSizer*	pRight	= new wxBoxSizer(wxVERTICAL);
-	pRight->Add(m_pInfo, 1, wxEXPAND);
-	pRight->Add(pClose, 0, wxALIGN_RIGHT | wxTOP, FromDIP(6));
+	// 配置と、イベントの登録=======================================================================
+	wxBoxSizer*	pMove	= new wxBoxSizer(wxHORIZONTAL);
+	pMove->Add(pUp, 1);
+	pMove->Add(pDown, 1, wxLEFT, FromDIP(4));
+	wxBoxSizer*	pLeft	= new wxBoxSizer(wxVERTICAL);
+	pLeft->Add(pCaption, 0, wxBOTTOM, FromDIP(4));
+	pLeft->Add(m_pList, 1, wxEXPAND);
+	pLeft->Add(pMove, 0, wxEXPAND | wxTOP, FromDIP(6));
+	pLeft->Add(pDefault, 0, wxEXPAND | wxTOP, FromDIP(4));
 	wxBoxSizer*	pBody	= new wxBoxSizer(wxHORIZONTAL);
-	pBody->Add(m_pList, 0, wxEXPAND);
-	pBody->Add(pRight, 1, wxEXPAND | wxLEFT, FromDIP(8));
-	HsFinishDialog(*this, pBody, new wxBoxSizer(wxHORIZONTAL));
-	m_pList->Bind(wxEVT_LISTBOX, [this](wxCommandEvent&) { ShowInfo(); });
+	pBody->Add(pLeft, 0, wxEXPAND);
+	pBody->Add(m_pInfo, 1, wxEXPAND | wxLEFT, FromDIP(8));
+	wxBoxSizer*	pButtons	= new wxBoxSizer(wxHORIZONTAL);
+	pButtons->Add(pOk);
+	pButtons->Add(pCancel, 0, wxLEFT, FromDIP(8));
+	HsFinishDialog(*this, pBody, pButtons);
+	m_pList->Bind(wxEVT_LISTBOX, [this](wxCommandEvent&)
+	{
+		ShowInfo();
+		UpdateButtons();
+	});
+	pUp->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { Move(-1); });
+	pDown->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { Move(1); });
+	pDefault->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { ResetOrder(); });
+	UpdateButtons();
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CPluginInfoDlg::GetOrder
+// [機能]	一覧の順の識別名を返す
+// [引数]	なし
+// [戻値]	識別名の並び。初めの順と同じなら空(後で増えたプラグインも初めの順になる)
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+CHsStringArray CPluginInfoDlg::GetOrder() const
+{
+	CHsStringArray	astrId;
+	bool			bDefault	= true;
+	for (unsigned i = 0; i < m_pList->GetCount(); ++i)
+	{
+		const wxString	str	= m_pList->GetString(i);
+		astrId.Add(str.utf8_str().data());
+		bDefault = bDefault && str == wxString::FromUTF8(HsGetDefaultImportFormat(static_cast<int>(i))->pszId);
+	}
+	if (bDefault)
+	{
+		astrId.RemoveAll();
+	}
+	return astrId;
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -172,8 +217,16 @@ CPluginInfoDlg::CPluginInfoDlg(wxWindow* pParent)
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 void CPluginInfoDlg::ShowInfo()
 {
-	const HsImportPlugin*	pFormat	= HsGetImportFormat(m_pList->GetSelection());
-	wxString				str;
+	const HsImportPlugin*	pFormat	= nullptr;
+	const wxString			strId	= m_pList->GetStringSelection();
+	for (int i = 0; i < HsGetImportFormatCount() && !pFormat; ++i)
+	{
+		if (strId == wxString::FromUTF8(HsGetImportFormat(i)->pszId))
+		{
+			pFormat = HsGetImportFormat(i);
+		}
+	}
+	wxString	str;
 	if (pFormat)
 	{
 		str = wxString::FromUTF8(pFormat->pszId) + "\n"
@@ -183,4 +236,62 @@ void CPluginInfoDlg::ShowInfo()
 			+ U("バージョン：") + wxString::FromUTF8(pFormat->pszVersion) + "\n";
 	}
 	m_pInfo->ChangeValue(str);
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CPluginInfoDlg::Move
+// [機能]	選んでいる形式を上下にずらす
+// [引数]	nDelta	: -1 か 1
+// [戻値]	なし
+// [備考]	端では何もしない
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CPluginInfoDlg::Move(int nDelta)
+{
+	const int	nFrom	= m_pList->GetSelection();
+	const int	nTo		= nFrom + nDelta;
+	if (nFrom < 0 || nTo < 0 || nTo >= static_cast<int>(m_pList->GetCount()))
+	{
+		return;
+	}
+	const wxString	str	= m_pList->GetString(nFrom);
+	m_pList->Delete(nFrom);
+	m_pList->Insert(str, nTo);
+	m_pList->SetSelection(nTo);
+	UpdateButtons();
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CPluginInfoDlg::ResetOrder
+// [機能]	一覧を初めの順にする。選んでいる形式は選んだままにする
+// [引数]	なし
+// [戻値]	なし
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CPluginInfoDlg::ResetOrder()
+{
+	const wxString	strId	= m_pList->GetStringSelection();
+	m_pList->Clear();
+	for (int i = 0; i < HsGetImportFormatCount(); ++i)
+	{
+		m_pList->Append(wxString::FromUTF8(HsGetDefaultImportFormat(i)->pszId));
+	}
+	if (!strId.empty())
+	{
+		m_pList->SetStringSelection(strId);
+	}
+	UpdateButtons();
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CPluginInfoDlg::UpdateButtons
+// [機能]	選んでいる位置に合わせて、上へと下へを使えるかを切り替える
+// [引数]	なし
+// [戻値]	なし
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CPluginInfoDlg::UpdateButtons()
+{
+	const int	nSel	= m_pList->GetSelection();
+	FindWindow(ID_UP)->Enable(nSel > 0);
+	FindWindow(ID_DOWN)->Enable(nSel >= 0 && nSel + 1 < static_cast<int>(m_pList->GetCount()));
 }

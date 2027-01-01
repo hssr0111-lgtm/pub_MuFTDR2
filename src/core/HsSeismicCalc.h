@@ -1,8 +1,8 @@
 #pragma once
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-//	装置		:	MuFTDR2 時系列データ表示・解析（データ取込み）
+//	装置		:	MuFTDR2 時系列データ表示・解析（データ・計算）
 //	ファイル名	:	HsSeismicCalc.h
-//	目的		:	地震波の計算。微分、積分、3成分の合成、計測震度
+//	目的		:	地震波の計算。微分、積分、3成分の合成、計測震度、気象庁の図の速度と変位
 //	作成		:	2026/12/31	渡辺　裕朗
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 #include <cstdint>
@@ -27,6 +27,15 @@ bool	HsDifferentiate(const double* pIn, int64_t nCount, double dRate, double* pO
 
 // nTimes 回(1 か 2)積分して、周期 dLowCutSec 秒より長い成分を除く。単位は、入力の単位 × s^nTimes
 bool	HsIntegrate(const double* pIn, int64_t nCount, double dRate, double dLowCutSec, int nTimes, double* pOut);
+
+//	気象庁の強震観測データの図に合わせた速度 [cm/s] と変位 [cm]。入力は加速度 [gal]。
+//	最初の 5秒(点数が足りなければ全部)の平均を引いてから、双一次変換の漸化式を区間の先頭から掛ける(過去の値だけを
+//	使う)。変位は固有周期6秒・減衰定数0.55の振動系、速度は周期5秒の3次のバターワース高域通過と積分。
+//	1点以上あれば求まる。出力先は、入力と同じ場所でもよい
+bool	HsJmaVelocity(const double* pAcc, int64_t nCount, double dRate, double* pOut);
+bool	HsJmaDisplacement(const double* pAcc, int64_t nCount, double dRate, double* pOut);
+// 上の2つが引く、最初の 5秒の平均
+double	HsJmaBaseline(const double* pAcc, int64_t nCount, double dRate);
 
 // 3成分の二乗和の平方根。点ごとに求める
 void	HsVectorSum(const double* pX, const double* pY, const double* pZ, int64_t nCount, double* pOut);

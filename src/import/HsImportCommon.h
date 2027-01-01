@@ -20,6 +20,10 @@ using FuncHsImportRead = EHsImportResult (*)(const char* pszUtf8Path, CHsTmdImag
 	const char* pszCfgDir);
 
 //	公開する各形式の読込み。HsReadNETCDF は NetCDF のライブラリ(hs_import_netcdf)にある
+// 気象庁の強震観測データ(CSV)。HsReadJMAThreads は計算のスレッド数を指定する版(0 以下は自動)
+EHsImportResult	HsReadJMA(const char* pszUtf8Path, CHsTmdImage& image, IHsProgress* pProgress, const char* pszCfgDir);
+EHsImportResult	HsReadJMAThreads(const char* pszUtf8Path, CHsTmdImage& image, IHsProgress* pProgress,
+	const char* pszCfgDir, int nThreads);
 EHsImportResult	HsReadMF_TXT(const char* pszUtf8Path, CHsTmdImage& image, IHsProgress* pProgress, const char* pszCfgDir);
 // 区切りテキストの共用の読込み。pszId は cfg の名前とヘッダーの装置名に使う。bReadUnmatched は、
 // どの区分にも合わないときに、調べた最後の区分で読むか(false は Unsupported)

@@ -34,6 +34,7 @@ plugin ──> import
 |---|---|
 | 起動、設定 | `MainApp`、`SingleInstance`、`AppSettings` |
 | メインウィンドウ | `MainFrame`（処理は `MainFrameAnalysis`、`MainFrameBatch`、`MainFrameCommand`（コマンドの表。コマンドはここに1行で加える）、`MainFrameEdit`、`MainFrameEvent`、`MainFrameFile`、`MainFrameGraph`、`MainFrameLine`、`MainFrameMenu`、`MainFrameSave` に分ける）、`CommandBar`、`CommandIds.h`、`DataFileText`、`StatusBar` |
+| 引数 `-convert` の一括変換（画面の部品は進捗だけ） | `FolderConvert` |
 | グラフ | `GraphView`、`GraphRenderer`、`ExtGraphView`、`ExtGraphRenderer`、`MargeGraph` |
 | 情報と結果の表 | `DataViews`、`InfoPages`、`TableGrid` |
 | 設定画面 | `Dialogs`、`AnalysisDlgs`、`AutoLineDlgs`、`BatchDlgs`、`EditDlgs`、`EventListDlg`、`MargeDlg`、`SelectTagDlg`、`SetupGraphDlg`、`DistanceLayoutDlg`（距離順の配置）、`FilterListDlg`（フィルターの条件の並び）、`SetupExtGraphDlg`、`AboutDlg`、`DlgGrid` |
@@ -63,6 +64,9 @@ plugin ──> import
 | `HsAutoLine` | 読み取り線の自動追加 |
 | `HsEventList` | イベント一覧。区間の検索と、区間ごとの値 |
 | `HsSpectrum` | スペクトルの計算と、数値のコピーの表 |
+| `HsSeismicCalc` | 微分、積分、合成、震度の計算。形式に依存しない |
+| `HsSeismicWave`、`HsSeismicFigure` | 地震波形表示の観測点の検索と計算、図の描画 |
+| `HsTravelTime` | P波とS波の到着の目安の表。地球モデル IASP91 から計算したもの |
 | `HsBatch`、`HsSaveRange` | 一括処理、保存する範囲の換算 |
 
 ## import
@@ -70,6 +74,8 @@ plugin ──> import
 旧版にない形式は、地震波形の miniSEED 2（`HsReadMSEED`、*.mseed、復号は複数のスレッド。周波数が混じるファイルは、周波数と開始の位相のグループごとの表にして、プラグインの境界の版2のイメージで渡す。長い欠測は版3、拡張情報は版4で渡す）と、NetCDF の classic、64bit offset、CDF5、NetCDF-4（`HsReadNETCDF`、*.nc など）。`HsReadNETCDF` は NetCDF の C ライブラリを使うので、別の `hs_import_netcdf` にして、そのプラグインと試験だけに結び付ける。Linux では libnetcdf がなければ、このプラグインだけが読み込めない。
 
 周波数ごとの表を持つデータでは、グラフは元の点を直線で結び、統計、積算、2次元頻度、フィルター、計算式は元の点で計算する。`CHsDataMF::AssignGroupView`（1つのグループを普通の表に見せる）と `CHsGroupViews` を通して、1つの周波数のデータと同じ計算の関数を使う。引き伸ばしの要る保存と編集の前には `IHsProgress::OnExpand` か `HsConfirmExpand` で確認する。
+
+気象庁の強震観測データ（`HsReadJMA`、*.csv）は、1行目の `SITE CODE` で見分ける。拡張子が同じなので、MF_TXT より先に試す。
 
 区切りテキスト（`HsReadMF_TXT`、*.csv）は、区切り、見出しの行、日時の形、チャンネルを `MF_TXT.cfg` の区分で指定する。どの区分にも合わないファイルは読まず、後の形式に任せる。読込みは、識別名と合わないときの扱いを引数にした `HsReadDelimText`。
 
@@ -83,11 +89,11 @@ TMD以外の形式はプラグインで読む。本体には入っていない�
 | `HsImportCommon`、`HsImportCfg`、`HsImportOld` | 各形式が共用する行の読み方、設定ファイル、旧版と同じ変換 |
 | `HsTmdImage` | 読んだ内容をTMDの形に組み立てる |
 | `HsMseedMeta`、`HsStationTable` | miniSEED の設定、観測点とチャンネルと震源の表 |
-| `HsMseedCalc`、`HsSeismicCalc` | 読込時の計算。`HsSeismicCalc` は微分、積分、合成、震度の計算そのもので、形式に依存しない |
+| `HsMseedCalc` | 読込時の計算。計算そのものは `core/HsSeismicCalc` |
 | `HsMseedClip` | 振り切れの検出 |
 | `HsMseedInternal.h` | miniSEED の読込みの中で共用する型 |
 
-設定ファイル（UTF-8。Shift_JIS のcfgも読める）の元は `plugin/cfg/` にある。ビルドすると `plugins` のプラグインと同じ場所に出て、試験用の写しがビルドのフォルダーの `cfg/` に出る。`MF_TXT.cfg` は「JEPXスポット」と旧版の区分の1つ、`MSEED.cfg` と `NETCDF.cfg` は新版で加えたもの。
+設定ファイル（UTF-8。Shift_JIS のcfgも読める）の元は `plugin/cfg/` にある。ビルドすると `plugins` のプラグインと同じ場所に出て、試験用の写しがビルドのフォルダーの `cfg/` に出る。`MF_TXT.cfg` は「JEPXスポット」と旧版の区分の1つ、`MSEED.cfg`、`NETCDF.cfg`、`JMA.cfg` は新版で加えたもの。
 
 ### プラグインを加える手順
 
@@ -117,6 +123,7 @@ TMD以外の形式はプラグインで読む。本体には入っていない�
 | | `HsDataGroup`、`HsBlosc2`、`HsExtInfo`、`HsEpicenter` | 新規。周波数ごとの表（欠測の塊を省ける）、BLOSC2 の圧縮、チャンネルの拡張情報、震央距離と方位 |
 | | `HsFftBand` | 新規。PocketFFT で周波数の範囲を残す。`include/HsMath` の `HSMFFT4` の代わり |
 | | `HsGroupEdit` | 新規。周波数の違うチャンネルを持つデータの編集 |
+| | `HsTimeMerge` | 新規。開始日時の違うデータを1つの時間軸にまとめる |
 | | `HsFormulaAnal`、`HsFuncParserEx`、`HsIntegralData`、`HsLineChartCfg`、`HsReadLine` | `Lib/HsMeas` の同じ名前のもの（`HsReadLine` は `HsDataReadLine`） |
 | `pocketfft/` | `pocketfft_hdronly.h` | 外部。PocketFFT（BSD-3-Clause）の `cpp` ブランチのヘッダーをそのまま取り込んだもの |
 | `HsGraph/` | `HsExtGraph`、`grp/`（内蔵する既定の設定） | `Lib/HsGraph` |

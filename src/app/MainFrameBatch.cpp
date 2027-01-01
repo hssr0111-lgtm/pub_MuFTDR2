@@ -704,3 +704,205 @@ void CMainFrame::OnAppendFiles()
 	}
 	HsUi().Message(this, strResult, wxICON_EXCLAMATION);
 }
+
+//---------------------------------------------------------------------------------------------------------------------
+//	時刻を合わせた追加
+//---------------------------------------------------------------------------------------------------------------------
+namespace
+{
+	//	空きを含めた大きさがこれを超え、実際の値の何倍にもなるときは、始める前に聞く
+	constexpr int64_t	MERGE_CONFIRM_BYTES	= int64_t(1) << 30;
+	constexpr int64_t	MERGE_CONFIRM_RATIO	= 2;
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	TagList
+	// [機能]	TAG を「, 」で並べる
+	// [引数]	aTag	: TAG
+	// [戻値]	並べた文字列。LIST_MAX 件を超える分は件数だけ
+	// [備考]	なし
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	wxString TagList(const CHsStringArray& aTag)
+	{
+		wxArrayString	astr;
+		for (int64_t i = 0; i < aTag.GetSize(); ++i)
+		{
+			astr.Add(ToWx(aTag[i]));
+		}
+		return List(astr);
+	}
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMainFrame::OnAppendByTime
+// [機能]	「時刻を合わせて一括追加」のイベント。選んだファイルを、開始日時を合わせて1つにまとめる
+// [引数]	なし
+// [戻値]	なし
+// [備考]	中止、失敗、メモリ不足では、開いているデータを変えない。加えられないファイルは飛ばして知らせる
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CMainFrame::OnAppendByTime()
+{
+	CommitEdits();
+	CBusyFlag		busy(m_bBusy);
+	// ファイルの選択-------------------------------------------------------------------------------
+	CAppendFilesDlg	dlg(this, m_settings.m_strLastLoad, true);
+	if (HsUi().ShowModal(dlg) != wxID_OK)
+	{
+		return;
+	}
+	const wxArrayString	astrInput	= FullPaths(dlg.GetFilePanel().GetFiles());
+	if (astrInput.empty())
+	{
+		return;
+	}
+	const wxString	strTitle	= U("時刻を合わせて一括追加");
+	const bool		bData		= m_doc.HasData();
+	CHsArray<CHsDataMF>	aFile;		// 読んだデータ。まとめ終わるまで保つ
+	CHsTimeMerge		merge;
+	wxArrayString		astrFail, astrTruncated;
+	int					nAdded		= 0;
+	if (!aFile.SetSize(static_cast<int64_t>(astrInput.size())))
+	{
+		HsUi().Message(this, U("メモリが足りません。"), wxICON_EXCLAMATION);
+		return;
+	}
+	if (bData)
+	{
+		CHsString			strTag;
+		const EHsMergeCheck	eCheck	= merge.Add(m_doc.GetData(), &strTag);
+		if (eCheck != EHsMergeCheck::Ok)
+		{
+			HsUi().Message(this, U("開いているデータには追加できません。") + "\n" + HsMergeCheckText(eCheck, strTag),
+				wxICON_EXCLAMATION);
+			return;
+		}
+	}
+	// 読み込み-------------------------------------------------------------------------------------
+	{
+		wxBusyCursor	cursor;
+		CBatchProgress	progress(this, strTitle, astrInput.size());
+		for (size_t i = 0; i < astrInput.size(); ++i)
+		{
+			const wxString&	strInput	= astrInput[i];
+			CHsDataMF&		add			= aFile[static_cast<int64_t>(i)];
+			EHsImportResult	eLoad		= EHsImportResult::Canceled;
+			if (progress.SetFile(i, strInput))
+			{
+				progress.SetStep(U("ファイル読み込み中"));
+				eLoad = LoadOther(strInput, add, &progress);
+			}
+			if (eLoad == EHsImportResult::Canceled || progress.IsCanceled())
+			{
+				HsUi().Message(this, U("処理を中止しました。データは変えていません。"), wxICON_EXCLAMATION);
+				return;
+			}
+			if (eLoad != EHsImportResult::Ok)
+			{
+				astrFail.Add(strInput + " : " + HsLoadErrorText(eLoad));
+				continue;
+			}
+			CHsString			strTag;
+			const EHsMergeCheck	eCheck	= merge.Add(add, &strTag);
+			if (eCheck != EHsMergeCheck::Ok)
+			{
+				astrFail.Add(strInput + " : " + HsMergeCheckText(eCheck, strTag));
+				add = CHsDataMF();
+				continue;
+			}
+			++nAdded;
+			if (add.IsTruncated())
+			{
+				astrTruncated.Add(strInput);
+			}
+		}
+	}
+	const wxString	strFail	= astrFail.empty() ? wxString() : "\n\n" + U("加えなかったファイル:") + List(astrFail);
+	if (nAdded == 0)
+	{
+		HsUi().Message(this, U("加えられるファイルがありません。") + strFail, wxICON_EXCLAMATION);
+		return;
+	}
+	// 大きさの確認---------------------------------------------------------------------------------
+	HsTimeMergeSize		size;
+	HsTimeMergeResult	result;
+	CHsDataMF			work;
+	EHsEditResult		eResult	= merge.Prepare(size);
+	if (eResult == EHsEditResult::Ok && size.nDense > MERGE_CONFIRM_BYTES
+		&& size.nDense / MERGE_CONFIRM_RATIO > size.nHeld)
+	{
+		constexpr double	MB	= 1024.0 * 1024.0;
+		if (!HsUi().ConfirmNo(this, U("ファイルの間の空きが長いため、データが非常に大きくなります。") + "\n"
+			+ wxString::Format(U("時間の長さ: %.1f 日"), size.dSec / 86400.0) + "\n"
+			+ wxString::Format(U("データの大きさ: %.1f MB (空きを含めると %.1f MB)"), static_cast<double>(size.nHeld) / MB,
+				static_cast<double>(size.nDense) / MB) + "\n" + U("続けますか？")))
+		{
+			return;
+		}
+	}
+	// まとめる-------------------------------------------------------------------------------------
+	if (eResult == EHsEditResult::Ok)
+	{
+		wxBusyCursor	cursor;
+		CBatchProgress	progress(this, strTitle, 1);
+		if (progress.SetFile(0, U("データをまとめています")))
+		{
+			progress.SetStep(U("データ追加中"));
+			eResult = merge.Build(work, result, &progress);
+		}
+		else
+		{
+			eResult = EHsEditResult::Canceled;
+		}
+	}
+	if (eResult == EHsEditResult::Canceled)
+	{
+		HsUi().Message(this, U("処理を中止しました。データは変えていません。"), wxICON_EXCLAMATION);
+		return;
+	}
+	if (eResult != EHsEditResult::Ok)
+	{
+		ReportEditError(eResult);
+		return;
+	}
+	// 取り込み-------------------------------------------------------------------------------------
+	aFile.RemoveAll();		// 読んだデータは、もう要らない
+	m_doc.AssignMerged(work, result);
+	if (!bData)
+	{
+		m_pInfo->SelectPage(INFO_FILE);
+		ShowDataSize();
+		if (m_doc.Anal().bFilterLoad)
+		{
+			RunFilterList();
+		}
+		if (m_doc.Anal().bRecalcLoad)
+		{
+			RunFormula();
+		}
+		ReloadExtGraphs();
+	}
+	// 結果の通知-----------------------------------------------------------------------------------
+	wxString	str	= wxString::Format(U("%d 件中 %d 件を追加しました。"), static_cast<int>(astrInput.size()), nAdded)
+		+ strFail;
+	if (result.nOverlap > 0)
+	{
+		str += "\n\n" + wxString::Format(U("同じ TAG で重なった点が %lld 点あります。先のデータの値を残しました。"),
+			static_cast<long long>(result.nOverlap));
+	}
+	if (result.dMaxShift > 1.0e-7)
+	{
+		str += "\n\n" + wxString::Format(U("点の位置を合わせるため、最大 %g 秒ずらしました。"), result.dMaxShift);
+	}
+	if (!result.aRealTag.IsEmpty())
+	{
+		str += "\n\n" + U("欠測を表すため、整数から実数にしたチャンネル:") + TagList(result.aRealTag);
+	}
+	if (!result.aZeroTag.IsEmpty())
+	{
+		str += "\n\n" + U("欠測を表せないため、空きを 0 にしたチャンネル:") + TagList(result.aZeroTag);
+	}
+	if (!astrTruncated.empty())
+	{
+		str += "\n\n" + U("途中で切れているファイル (読めた部分を追加しました):") + List(astrTruncated);
+	}
+	HsUi().Message(this, str, astrFail.empty() ? wxICON_INFORMATION : wxICON_EXCLAMATION);
+}

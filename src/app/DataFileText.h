@@ -9,6 +9,7 @@
 
 #include "import/HsImport.h"
 #include "lib/HsMeas/HsSaveTmd.h"
+#include "lib/HsMeas/HsTimeMerge.h"
 
 // 開くファイルの選択のフィルター
 wxString	HsDataFileFilter();
@@ -16,3 +17,5 @@ wxString	HsDataFileFilter();
 wxString	HsLoadErrorText(EHsImportResult eResult);
 //	保存の失敗の理由。中止は呼び出し元で扱う
 wxString	HsSaveErrorText(EHsSaveResult eResult);
+//	時刻を合わせてまとめられない理由。strTag は、同じ TAG の違いで断ったときの TAG
+wxString	HsMergeCheckText(EHsMergeCheck eCheck, const CHsString& strTag);

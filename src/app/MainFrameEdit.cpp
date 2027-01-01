@@ -298,5 +298,6 @@ void CMainFrame::OnChannelExt()
 	if (HsUi().ShowModal(dlg) == wxID_OK)
 	{
 		m_doc.SetChannelExt(nCh, dlg.GetExt());
+		m_pSeismic->Invalidate();		// 位置や震源が変わると、観測点も変わる
 	}
 }

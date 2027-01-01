@@ -649,6 +649,26 @@ bool HsCopyGraphPicture(wxWindow* pParent, const CHsDataMF& data, const CHsLineC
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	HsCopyPagePicture
+// [機能]	1ページの図を図としてクリップボードにコピーする
+// [引数]	pParent	: 親ウィンドウ
+//			content	: 図の中身
+//			sizeHm	: 図の大きさ(0.01mm)
+// [戻値]	true:成功
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+bool HsCopyPagePicture(wxWindow* pParent, const IHsPageContent& content, const wxSize& sizeHm)
+{
+	CHsGraphPicture	picture;
+	if (CreatePagePicture(content, sizeHm, picture) && HsUi().SetClipboardPicture(pParent, picture))
+	{
+		return true;
+	}
+	Warn(pParent, "図をコピーできませんでした。");
+	return false;
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 // [関数]	HsCopyExtGraphPicture
 // [機能]	詳細グラフを図としてクリップボードにコピーする
 // [引数]	pParent	: 親ウィンドウ

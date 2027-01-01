@@ -13,11 +13,14 @@
 namespace
 {
 	constexpr int	FORMAT_MAX	= 100;	// 登録できる形式の数の上限
+	constexpr char	TEXT_FIRST_ID[]	= "JMA";	// 初めの順で、テキストの先頭にする形式
 
 	//-----------------------------------------------------------------------------------------------------------------
 	//	目的:	取込みの形式の登録表。起動時にプラグインを登録する
 	//-----------------------------------------------------------------------------------------------------------------
+	const HsImportPlugin*	g_apDefault[FORMAT_MAX]	= {};	// 初めの順
 	const HsImportPlugin*	g_apFormat[FORMAT_MAX]	= {};	// 並びが判定の順
+	CHsStringArray			g_astrOrder;					// 指定された判定の順(識別名)。空は初めの順
 	int						g_nFormats				= 0;	// 登録されている形式の数
 	CHsString				g_strTimeZone;					// プラグインに渡す時間帯。空は UTC のまま
 
@@ -189,7 +192,57 @@ namespace
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	bool IsBefore(const HsImportPlugin& a, const HsImportPlugin& b)
 	{
-		return a.nText != b.nText ? a.nText < b.nText : std::strcmp(a.pszId, b.pszId) < 0;
+		if (a.nText != b.nText)
+		{
+			return a.nText < b.nText;
+		}
+		// JMA の CSV は、区切りテキストとしても読めるので、テキストの先頭にする
+		const bool	bFirstA	= a.nText != 0 && std::strcmp(a.pszId, TEXT_FIRST_ID) == 0;
+		const bool	bFirstB	= b.nText != 0 && std::strcmp(b.pszId, TEXT_FIRST_ID) == 0;
+		return bFirstA != bFirstB ? bFirstA : std::strcmp(a.pszId, b.pszId) < 0;
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	ApplyOrder
+	// [機能]	指定の順と初めの順から、判定の順を作る
+	// [引数]	なし
+	// [戻値]	なし
+	// [備考]	指定にない形式は、初めの順で自分より後の形式のうち、並びで最初にあるものの前に入れる
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	void ApplyOrder()
+	{
+		int		nCount	= 0;
+		bool	abUsed[FORMAT_MAX]	= {};
+		for (int64_t i = 0; i < g_astrOrder.GetSize(); ++i)
+		{
+			for (int n = 0; n < g_nFormats; ++n)
+			{
+				if (!abUsed[n] && g_astrOrder[i] == g_apDefault[n]->pszId)
+				{
+					abUsed[n]			= true;
+					g_apFormat[nCount++]	= g_apDefault[n];
+					break;
+				}
+			}
+		}
+		for (int n = 0; n < g_nFormats; ++n)
+		{
+			if (abUsed[n])
+			{
+				continue;
+			}
+			int	nIndex	= 0;
+			while (nIndex < nCount && !IsBefore(*g_apDefault[n], *g_apFormat[nIndex]))
+			{
+				++nIndex;
+			}
+			for (int j = nCount; j > nIndex; --j)
+			{
+				g_apFormat[j] = g_apFormat[j - 1];
+			}
+			g_apFormat[nIndex] = g_apDefault[n];
+			++nCount;
+		}
 	}
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -241,6 +294,31 @@ const HsImportPlugin* HsGetImportFormat(int nIndex)
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	HsGetDefaultImportFormat
+// [機能]	初めの順の番号で形式を返す
+// [引数]	nIndex	: 形式の番号(0 ～ 個数-1)
+// [戻値]	形式の情報。範囲外は nullptr
+// [備考]	順の指定に左右されない。ファイルを選ぶ画面の絞り込みのように、番号を保存する所で使う
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+const HsImportPlugin* HsGetDefaultImportFormat(int nIndex)
+{
+	return nIndex >= 0 && nIndex < g_nFormats ? g_apDefault[nIndex] : nullptr;
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	HsImportSetOrder
+// [機能]	判定の順を指定する
+// [引数]	astrId	: 識別名の並び。空なら初めの順
+// [戻値]	なし
+// [備考]	起動時と、「プラグイン情報」で変えたときに呼ぶ。読込みの途中では呼ばない
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void HsImportSetOrder(const CHsStringArray& astrId)
+{
+	g_astrOrder = astrId;
+	ApplyOrder();
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 // [関数]	HsImportAddPlugin
 // [機能]	プラグインの形式を登録表に加える
 // [引数]	pPlugin	: プラグインの情報。プログラムの終了まで有効であること
@@ -263,12 +341,12 @@ bool HsImportAddPlugin(const HsImportPlugin* pPlugin)
 	// 同じ識別名の形式を外す-----------------------------------------------------------------------
 	for (int i = 0; i < g_nFormats; ++i)
 	{
-		if (std::strcmp(g_apFormat[i]->pszId, pPlugin->pszId) == 0)
+		if (std::strcmp(g_apDefault[i]->pszId, pPlugin->pszId) == 0)
 		{
 			--g_nFormats;
 			for (int j = i; j < g_nFormats; ++j)
 			{
-				g_apFormat[j] = g_apFormat[j + 1];
+				g_apDefault[j] = g_apDefault[j + 1];
 			}
 			break;
 		}
@@ -279,13 +357,14 @@ bool HsImportAddPlugin(const HsImportPlugin* pPlugin)
 	}
 	// 並びの位置に入れる---------------------------------------------------------------------------
 	int	nIndex	= g_nFormats;
-	while (nIndex > 0 && IsBefore(*pPlugin, *g_apFormat[nIndex - 1]))
+	while (nIndex > 0 && IsBefore(*pPlugin, *g_apDefault[nIndex - 1]))
 	{
-		g_apFormat[nIndex] = g_apFormat[nIndex - 1];
+		g_apDefault[nIndex] = g_apDefault[nIndex - 1];
 		--nIndex;
 	}
-	g_apFormat[nIndex] = pPlugin;
+	g_apDefault[nIndex] = pPlugin;
 	++g_nFormats;
+	ApplyOrder();
 	return true;
 }
 

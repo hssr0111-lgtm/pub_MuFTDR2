@@ -20,7 +20,7 @@
 #include "core/HsEventList.h"
 #include "core/HsStatAnal.h"
 #include "doc/MuFTDRDoc.h"
-#include "import/HsSeismicCalc.h"
+#include "core/HsSeismicCalc.h"
 #include "lib/HsMeas/HsSaveTmd.h"
 #include "lib/HsMeas/HsValueText.h"
 #include "HsTest.h"

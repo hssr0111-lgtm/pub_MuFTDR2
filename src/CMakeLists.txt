@@ -38,6 +38,14 @@ add_library(hs_core STATIC
 	core/HsIntegAnal.h
 	core/HsSaveRange.cpp
 	core/HsSaveRange.h
+	core/HsSeismicCalc.cpp
+	core/HsSeismicCalc.h
+	core/HsSeismicFigure.cpp
+	core/HsSeismicFigure.h
+	core/HsSeismicWave.cpp
+	core/HsSeismicWave.h
+	core/HsTravelTime.cpp
+	core/HsTravelTime.h
 	core/HsSpectrum.cpp
 	core/HsSpectrum.h
 	core/HsStatAnal.cpp
@@ -65,6 +73,7 @@ add_library(hs_import_read STATIC
 	import/HsImportCfg.h
 	import/HsImportOld.cpp
 	import/HsImportOld.h
+	import/HsReadJMA.cpp
 	import/HsReadMF_TXT.cpp
 	import/HsReadMSEED.cpp
 	import/HsMseedCalc.cpp
@@ -74,8 +83,6 @@ add_library(hs_import_read STATIC
 	import/HsMseedInternal.h
 	import/HsMseedMeta.cpp
 	import/HsMseedMeta.h
-	import/HsSeismicCalc.cpp
-	import/HsSeismicCalc.h
 	import/HsStationTable.cpp
 	import/HsStationTable.h
 	import/HsTextCfg.cpp

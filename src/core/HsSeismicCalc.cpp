@@ -1,5 +1,5 @@
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-//	装置		:	MuFTDR2 時系列データ表示・解析（データ取込み）
+//	装置		:	MuFTDR2 時系列データ表示・解析（データ・計算）
 //	ファイル名	:	HsSeismicCalc.cpp
 //	目的		:	地震波の計算。微分、積分、3成分の合成、計測震度
 //	作成		:	2026/12/31	渡辺　裕朗
@@ -13,7 +13,7 @@
 //					震度の a は、大きい方から n 番目(n は 0.3秒分の点数)の値。1秒ごとの塊の大きい n 個を残して、
 //					窓の中の塊を大きい順に合わせて求める
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-#include "import/HsSeismicCalc.h"
+#include "core/HsSeismicCalc.h"
 
 #include <algorithm>
 #include <atomic>
@@ -41,6 +41,11 @@ namespace
 	constexpr int64_t	PAD_MAX				= 1 << 23;		// 同じく上限。周期の指定が極端でも作業域を抑える
 	constexpr int64_t	COUNT_MAX			= int64_t{ 1 } << 40;	// 受け付ける点数の上限
 	constexpr double	SHINDO_SEC			= 0.3;			// a 以上の時間の合計 [s]
+	// 気象庁の図に合わせる速度と変位
+	constexpr double	JMA_MEAN_SEC		= 5.0;			// 基準にする最初の区間の長さ [s]
+	constexpr double	JMA_DISP_PERIOD		= 6.0;			// 変位の振動系の固有周期 [s]
+	constexpr double	JMA_DISP_DAMPING	= 0.55;			// 同じく減衰定数
+	constexpr double	JMA_VEL_PERIOD		= 5.0;			// 速度の高域通過の周期 [s]
 
 	constexpr int64_t	COLUMN_BLOCK		= 8;			// 一度に取り出して変換する列の数
 	constexpr int		TWIDDLE_BITS		= 11;			// 回転の係数の表を2つに分ける位置
@@ -216,6 +221,44 @@ namespace
 		CHsArray<CDOUBLE>	m_aLow;					// 回転の係数の下の桁
 		CHsArray<CDOUBLE>	m_aHigh;				// 上の桁
 		CHsArray<CDOUBLE>	m_aColumn;				// 取り出した列
+	};
+
+	//-----------------------------------------------------------------------------------------------------------------
+	//	目的:	双一次変換した2次以下の漸化式。静止した状態から始める(転置直接型II)
+	//-----------------------------------------------------------------------------------------------------------------
+	class CBiquad
+	{
+	public:
+		//	(b2 s^2 + b1 s + b0) / (a2 s^2 + a1 s + a0) を、周波数 dRate [Hz] で変換する
+		CBiquad(double dRate, double b2, double b1, double b0, double a2, double a1, double a0)
+		{
+			const double	k	= 2.0 * dRate;
+			const double	d	= a2 * k * k + a1 * k + a0;
+			m_b0	= (b2 * k * k + b1 * k + b0) / d;
+			m_b1	= 2.0 * (b0 - b2 * k * k) / d;
+			m_b2	= (b2 * k * k - b1 * k + b0) / d;
+			m_a1	= 2.0 * (a0 - a2 * k * k) / d;
+			m_a2	= (a2 * k * k - a1 * k + a0) / d;
+		}
+		// 1次の式 b0 / (s + a0)
+		CBiquad(double dRate, double b0, double a0)
+		{
+			const double	d	= 2.0 * dRate + a0;
+			m_b0	= b0 / d;
+			m_b1	= b0 / d;
+			m_a1	= (a0 - 2.0 * dRate) / d;
+		}
+		double	Step(double x)
+		{
+			const double	y	= m_b0 * x + m_z1;
+			m_z1	= m_b1 * x - m_a1 * y + m_z2;
+			m_z2	= m_b2 * x - m_a2 * y;
+			return y;
+		}
+
+	private:
+		double	m_b0	= 0.0, m_b1	= 0.0, m_b2	= 0.0, m_a1	= 0.0, m_a2	= 0.0;
+		double	m_z1	= 0.0, m_z2	= 0.0;
 	};
 
 	// すべて有限の値なら true
@@ -458,6 +501,85 @@ bool HsIntegrate(const double* pIn, int64_t nCount, double dRate, double dLowCut
 		dRe = nTimes == 1 ? 0.0 : -dCut / (w * w);		// 1/(iω) と 1/(iω)^2
 		dIm = nTimes == 1 ? -dCut / w : 0.0;
 	});
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	HsJmaBaseline
+// [機能]	最初の 5秒の平均を求める
+// [引数]	pAcc	: 加速度
+//			nCount	: 点数
+//			dRate	: 周波数 [Hz]
+// [戻値]	平均。引数の誤りは 0
+// [備考]	点数が 5秒分に足りなければ、全部の平均
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+double HsJmaBaseline(const double* pAcc, int64_t nCount, double dRate)
+{
+	if (!pAcc || nCount < 1 || !(dRate > 0.0) || !std::isfinite(dRate))
+	{
+		return 0.0;
+	}
+	const int64_t	n	= std::clamp<int64_t>(std::llround(std::min(JMA_MEAN_SEC * dRate,
+		static_cast<double>(COUNT_MAX))), 1, nCount);
+	double			d	= 0.0;
+	for (int64_t i = 0; i < n; ++i)
+	{
+		d += pAcc[i];
+	}
+	return d / static_cast<double>(n);
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	HsJmaVelocity
+// [機能]	気象庁の図に合わせた速度を求める
+// [引数]	pAcc	: 加速度 [gal]
+//			nCount	: 点数
+//			dRate	: 周波数 [Hz]
+//			pOut	: 出力先 [cm/s]
+// [戻値]	true:成功、false:引数の誤り、数でない値
+// [備考]	周期5秒の3次のバターワース高域通過 s^3/((s+w)(s^2+ws+w^2)) と 1/s。s を約して、
+//			s^2/(s^2+ws+w^2) と 1/(s+w) の2段にする
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+bool HsJmaVelocity(const double* pAcc, int64_t nCount, double dRate, double* pOut)
+{
+	if (!pAcc || !pOut || nCount < 1 || !(dRate > 0.0) || !std::isfinite(dRate) || !IsAllFinite(pAcc, nCount))
+	{
+		return false;
+	}
+	const double	dMean	= HsJmaBaseline(pAcc, nCount, dRate);
+	const double	w		= 2.0 * PI / JMA_VEL_PERIOD;
+	CBiquad			high(dRate, 1.0, 0.0, 0.0, 1.0, w, w * w);
+	CBiquad			first(dRate, 1.0, w);
+	for (int64_t i = 0; i < nCount; ++i)
+	{
+		pOut[i] = first.Step(high.Step(pAcc[i] - dMean));
+	}
+	return true;
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	HsJmaDisplacement
+// [機能]	気象庁の図に合わせた変位を求める
+// [引数]	pAcc	: 加速度 [gal]
+//			nCount	: 点数
+//			dRate	: 周波数 [Hz]
+//			pOut	: 出力先 [cm]
+// [戻値]	true:成功、false:引数の誤り、数でない値
+// [備考]	固有周期6秒、減衰定数0.55 の振動系 1/(s^2+2hws+w^2)
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+bool HsJmaDisplacement(const double* pAcc, int64_t nCount, double dRate, double* pOut)
+{
+	if (!pAcc || !pOut || nCount < 1 || !(dRate > 0.0) || !std::isfinite(dRate) || !IsAllFinite(pAcc, nCount))
+	{
+		return false;
+	}
+	const double	dMean	= HsJmaBaseline(pAcc, nCount, dRate);
+	const double	w		= 2.0 * PI / JMA_DISP_PERIOD;
+	CBiquad			sys(dRate, 0.0, 0.0, 1.0, 1.0, 2.0 * JMA_DISP_DAMPING * w, w * w);
+	for (int64_t i = 0; i < nCount; ++i)
+	{
+		pOut[i] = sys.Step(pAcc[i] - dMean);
+	}
+	return true;
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++

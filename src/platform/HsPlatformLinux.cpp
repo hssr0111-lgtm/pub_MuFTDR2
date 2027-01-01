@@ -225,6 +225,10 @@ FILE* HsPlatformOpenFile(const char* pszUtf8Path, const char* pszMode)
 	case 'a':	nFlags |= O_CREAT | O_APPEND;	break;
 	default:	return nullptr;
 	}
+	if (std::strchr(pszMode, 'x'))
+	{
+		nFlags |= O_EXCL;
+	}
 	// 開いてロックする-----------------------------------------------------------------------------
 	const int	fd	= ::open(pszUtf8Path, nFlags, 0666);
 	if (fd < 0)
@@ -413,6 +417,19 @@ bool HsPlatformFileExists(const char* pszUtf8Path)
 bool HsPlatformDeleteFile(const char* pszUtf8Path)
 {
 	return IsValidPath(pszUtf8Path) && IsReplaceable(pszUtf8Path) && ::unlink(pszUtf8Path) == 0;
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	HsPlatformIsLink
+// [機能]	ほかの場所を指すリンクかを調べる
+// [引数]	pszUtf8Path	: パス(UTF-8)
+// [戻値]	true:リンク、false:リンクでないか、ない
+// [備考]	シンボリックリンク
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+bool HsPlatformIsLink(const char* pszUtf8Path)
+{
+	struct stat	info	= {};
+	return IsValidPath(pszUtf8Path) && ::lstat(pszUtf8Path, &info) == 0 && S_ISLNK(info.st_mode);
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++

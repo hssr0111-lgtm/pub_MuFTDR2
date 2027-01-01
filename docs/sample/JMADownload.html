@@ -1,0 +1,569 @@
+<!DOCTYPE html>
+<html lang="ja">
+<!-- MuFTDR2 に添える道具。MIT ライセンス。https://github.com/hssr0111-lgtm/pub_MuFTDR2 -->
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>強震データの取得 (気象庁)</title>
+<style>
+:root { --ink:#1b2733; --sub:#5b6b7a; --line:#d5dce3; --bg:#eef2f5; --card:#fff; --acc:#0b6e8f; --sel:#d9eef5; --warn:#a33b12; }
+* { box-sizing:border-box; }
+[hidden] { display:none !important; }
+body { margin:0; height:100vh; display:flex; flex-direction:column; background:var(--bg); color:var(--ink);
+	font:13px/1.5 "Yu Gothic UI","Meiryo","Noto Sans CJK JP",sans-serif; }
+header { display:flex; flex-wrap:wrap; gap:6px 16px; align-items:center; padding:6px 14px; background:#17384a; color:#fff; }
+header h1 { font-size:15px; margin:0; }
+header .grow { flex:1; }
+header button { background:transparent; color:#fff; border-color:#7f9aa8; }
+main { flex:1; min-height:0; display:flex; padding:8px; }
+section { flex:1; background:var(--card); border:1px solid var(--line); border-radius:6px; padding:8px 10px; display:flex; flex-direction:column; min-height:0; min-width:0; gap:6px; }
+h2 { font-size:14px; margin:0; }
+.row { display:flex; flex-wrap:wrap; gap:4px 12px; align-items:center; }
+input,button { font:inherit; color:inherit; padding:2px 6px; border:1px solid #aab6c0; border-radius:4px; background:#fff; }
+input[type=checkbox] { margin:0; }
+button { cursor:pointer; } button.main { background:var(--acc); border-color:var(--acc); color:#fff; font-weight:600; padding:4px 16px; }
+button:disabled { opacity:.45; cursor:default; }
+:focus-visible { outline:2px solid #e08a00; outline-offset:1px; }
+.note { color:var(--sub); } .warn { color:var(--warn); }
+.grid { flex:1; min-height:120px; border:1px solid var(--line); overflow:auto; }
+table { width:100%; border-collapse:collapse; table-layout:fixed; min-width:760px; }
+th { position:sticky; top:0; z-index:1; background:#e6ecf1; border-bottom:1px solid var(--line); padding:0; text-align:left; }
+th button { width:100%; border:0; background:transparent; border-radius:0; text-align:left; padding:2px 6px; font-weight:600; white-space:nowrap; }
+td { padding:1px 6px; height:23px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; border-bottom:1px solid #eef2f5; }
+.n, th.n button { text-align:right; font-variant-numeric:tabular-nums; }
+tbody tr { cursor:pointer; } tbody tr:hover { background:#f3f7fa; } tbody tr.on { background:var(--sel); }
+.st-done { color:#0b4fd0; font-weight:700; } .st-ready { color:#1d6b3a; font-weight:600; } .st-part, .st-bad { color:var(--warn); } .st-none { color:var(--sub); }
+#guide { padding:4px 8px; background:var(--sel); border-radius:4px; }
+footer { background:var(--card); border-top:1px solid var(--line); padding:8px 14px; display:flex; flex-direction:column; gap:6px; }
+progress { width:220px; }
+#log { max-height:96px; overflow:auto; white-space:pre-wrap; font-size:12px; }
+#log:empty { display:none; }
+#credit { font-size:12px; color:var(--sub); }
+@media (max-height:520px) { body { height:auto; } .grid { height:320px; flex:none; } }
+</style>
+</head>
+<body>
+<header>
+	<h1>強震データの取得</h1><span id="folder">保存先: 未選択</span><span class="grow"></span>
+	<button id="pick" disabled>保存先を選ぶ…</button>
+</header>
+<main>
+<section aria-label="地震の一覧">
+	<h2>1. 地震を選ぶ <span class="note" style="font-weight:normal">（1997年4月以後の主な地震）</span></h2>
+	<div id="guide">「保存先を選ぶ」を押して、このファイル (JMADownload.html) を置いたフォルダーを選んでください。データはそのフォルダーに保存します。</div>
+	<div class="row">
+		<button class="main" id="list" disabled>リスト取得</button><button id="rescan" disabled title="保存先のフォルダーを調べて、状態を表示し直す">更新</button>
+		<button id="all" disabled>全選択</button><button id="fresh" disabled>未取得だけを選ぶ</button><button id="none" disabled>選択をすべて外す</button>
+		<span id="count" class="note" role="status"></span>
+	</div>
+	<div class="grid"><table>
+		<colgroup><col style="width:32px"><col style="width:128px"><col><col style="width:48px"><col style="width:80px"><col style="width:84px"><col style="width:150px"></colgroup>
+		<thead><tr id="head"></tr></thead><tbody id="body"></tbody>
+	</table></div>
+</section>
+</main>
+<footer>
+	<div class="row"><h2>2. 取得する</h2>
+		<button class="main" id="get" disabled>データ取得</button><button id="stop" hidden>中止</button>
+		<span id="estimate"></span>
+		<progress id="bar" value="0" max="1" hidden></progress><span id="state" role="status"></span></div>
+	<div class="row"><h2>3. TMD にする</h2><span>取得が終わったら、保存先の <b>TMD変換.bat</b> をダブルクリックします。終わってこの画面に戻ると「取得済」になります。</span></div>
+	<div id="log"></div>
+	<div id="credit">
+		出典: 気象庁ホームページ「<a href="https://www.data.jma.go.jp/eqev/data/kyoshin/jishin/index.html" target="_blank" rel="noopener">強震観測データ</a>」（https://www.data.jma.go.jp/eqev/data/kyoshin/jishin/index.html）。
+		利用するときは、<a href="https://www.jma.go.jp/jma/kishou/info/coment.html" target="_blank" rel="noopener">気象庁ホームページの利用規約</a>に従ってください。データを編集・加工して使うときは、出典とは別に、加工したことを書いてください（例: 気象庁「強震観測データ」（上の URL）を加工して作成）。<br>
+		強震データの注意事項: 取得したデータを第三者へ提供することは禁止されています。成果を公表するときは、気象庁と、提供元の地方公共団体などの名称をすべて挙げてください。くわしくは、一覧のページと各地震のページの注意事項を読んでください。<br>
+		このページは気象庁が作ったものではありません。データは気象庁のサーバーからブラウザーが直接取得します。必要な分だけ取得してください。</div>
+</footer>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const SITE = "https://www.data.jma.go.jp/eqev/data/kyoshin/jishin/";
+const SELF = "JMADownload.html", LIST = "jma_list.json", CSVDIR = "csv", INFO = "earthquake.txt";
+const FORMAT = 1;			// jma_list.json の形。ページの読み方を変えたら上げる
+const PARALLEL = 3;			// 同時に取得する数
+const GAP = 300;			// 取得を始める間隔 [ms]
+const WAIT = [2000, 5000, 10000];	// やり直すまでの間隔 [ms]
+const TIMEOUT = 120e3;		// 1回の取得の制限時間 [ms]
+const S = { dir: null, saved: null, data: { format: FORMAT, listed: null, quakes: [] }, state: new Map(), sel: new Set(), busy: null, sort: "time", order: -1 };
+
+//---- 保存先のフォルダーを覚える (IndexedDB)
+const db = new Promise(ok => {
+	try {
+		const q = indexedDB.open("jmadownload", 1);
+		q.onupgradeneeded = () => q.result.createObjectStore("kv");
+		q.onsuccess = () => ok(q.result); q.onerror = () => ok(null);
+	} catch { ok(null); }
+});
+async function store(mode, run) {
+	const d = await db; if (!d) return undefined;
+	return new Promise(ok => {
+		try { const t = d.transaction("kv", mode), q = run(t.objectStore("kv")); t.oncomplete = () => ok(q.result); t.onerror = t.onabort = () => ok(undefined); }
+		catch { ok(undefined); }
+	});
+}
+
+//---- 画面の文字
+function log(s, warn) { const d = document.createElement("div"); d.textContent = s; if (warn) d.className = "warn"; $("log").append(d); $("log").scrollTop = 1e9; }
+const guide = (s, warn) => { $("guide").textContent = s; $("guide").className = warn ? "warn" : ""; };
+const half = s => s.normalize("NFKC");
+const span = sec => sec < 90 ? `${Math.ceil(sec)} 秒` : `${Math.round(sec / 60)} 分`;
+
+//---- ファイル
+async function missing(p) { try { return await p; } catch (e) { if (e.name === "NotFoundError" || e.name === "TypeMismatchError") return null; throw e; } }
+async function writeFile(dir, name, data) {		// close するまで、元の内容は変わらない
+	const w = await (await dir.getFileHandle(name, { create: true })).createWritable();
+	try { await w.write(data); await w.close(); }
+	catch (e) { try { await w.abort(); } catch { } throw e; }
+}
+let writing = Promise.resolve();
+function saveList() {		// 書き込みは順に行う
+	const dir = S.dir;
+	return writing = writing.then(() => writeFile(dir, LIST, JSON.stringify(S.data, null, 1))).catch(e => log(`${LIST} を書けませんでした: ${e.message}`, true));
+}
+async function readList() {
+	const h = await missing(S.dir.getFileHandle(LIST));
+	S.data = { format: FORMAT, listed: null, quakes: [] };
+	if (!h) return;
+	try { const d = JSON.parse(await (await h.getFile()).text()); if (Array.isArray(d.quakes)) S.data = d; else throw new Error("形が違います"); }
+	catch (e) { log(`${LIST} を読めませんでした。「リスト取得」で作り直します。(${e.message})`, true); }
+}
+// 1つの地震の csv フォルダーを調べる
+async function inspect(dir) {
+	const r = { csv: new Map(), info: null, swap: [] };
+	for await (const [name, h] of dir.entries()) {
+		if (h.kind !== "file") continue;
+		if (/\.csv$/i.test(name)) { const f = await missing(h.getFile()); if (f && f.size) r.csv.set(name, f.size); }
+		else if (name === INFO) { const f = await missing(h.getFile()); if (f) r.info = await f.text(); }
+		else if (/\.crswap$/i.test(name)) r.swap.push(name);		// 書いている途中で閉じたときの残り
+	}
+	return r;
+}
+// earthquake.txt の count と station がそろい、その CSV が全部あるか
+function complete(info, csv) {
+	const count = +(/^count=(\d+)\s*$/m.exec(info)?.[1] ?? 0);
+	const names = [...info.matchAll(/^station=(.+?)(?:,-?[\d.]+)?\s*$/gm)].map(m => m[1].toLowerCase());
+	const have = new Set([...csv.keys()].map(n => n.toLowerCase()));
+	return count > 0 && names.length === count && new Set(names).size === count && names.every(n => have.has(n));
+}
+// 空や、書きかけの TMD を取得済にしない
+async function isTmd(f) { return f.size > 1024 && (await f.slice(0, 6).text()) === "TMD_MK"; }
+let scanning = null;
+function scan() { return scanning || (scanning = doScan().finally(() => scanning = null)); }
+async function doScan() {		// 状態は、フォルダーを実際に見て決める
+	if (!S.dir) return;
+	try {
+		const tmd = new Map(), folders = new Map(), state = new Map(); let changed = false;
+		for await (const [name, h] of S.dir.entries()) if (h.kind === "file" && /\.tmd$/i.test(name)) tmd.set(name.slice(0, -4).toLowerCase(), h);
+		const csv = await missing(S.dir.getDirectoryHandle(CSVDIR));
+		if (csv) for await (const [name, h] of csv.entries()) if (h.kind === "directory") folders.set(name.toLowerCase(), h);
+		for (const q of S.data.quakes) {
+			const key = q.name.toLowerCase(), h = tmd.get(key), d = folders.get(key), f = h ? await missing(h.getFile()) : null;
+			const t = f && await isTmd(f) ? f : null;
+			let st = { kind: "none" };
+			if (t) st = { kind: "done" };
+			else if (d) {
+				const r = await missing(inspect(d));
+				if (r) {
+					if (r.info !== null && complete(r.info, r.csv)) st = { kind: "ready" };
+					else if (r.csv.size) st = { kind: "part", n: r.csv.size, m: q.count };
+				}
+			}
+			if (f && !t && st.kind === "none") st = { kind: "bad" };
+			state.set(q.url, st);
+			const done = !!t, at = t ? stamp(t.lastModified) : null;
+			if (!!q.done !== done || (done && q.doneAt !== at)) { q.done = done; q.doneAt = at; if (done) delete q.sizes; changed = true; }
+		}
+		S.state = state;
+		if (changed) await saveList();
+	} catch (e) { log(`保存先を調べられませんでした: ${e.message}`, true); }
+	show();
+}
+const stamp = t => new Date(t + 9 * 3600e3).toISOString().slice(0, 19) + "+09:00";
+
+//---- 一覧の表
+const stateText = q => { const s = S.state.get(q.url) || { kind: "none" }; return s.kind === "done" ? "取得済" : s.kind === "ready" ? "CSVあり（変換待ち）" : s.kind === "part" ? (s.n < s.m ? `途中 ${s.n}/${s.m}` : "途中（要再取得）") : s.kind === "bad" ? "TMD が不完全" : "未取得"; };
+const shindo = v => ({ "7": 8, "6強": 7, "6+": 7, "6": 6.5, "6弱": 6, "5強": 5, "5": 4.5, "5弱": 4, "4": 3, "3": 2, "2": 1, "1": 0.5 })[v] ?? -1;
+const COLS = [
+	{ id: "on", label: "選", key: q => S.sel.has(q.url) ? 0 : 1 },
+	{ id: "time", label: "日時", key: q => q.time, text: q => q.time.replace("T", " ") },
+	{ id: "name", label: "名前", key: q => q.title, text: q => q.title },
+	{ id: "mag", label: "M", n: 1, key: q => q.mag ?? -9, text: q => q.mag == null ? "-" : q.mag.toFixed(1) },
+	{ id: "max", label: "最大震度", tip: "そのページに載っている観測点の中の最大", key: q => shindo(q.maxint), text: q => q.maxint || "-" },
+	{ id: "count", label: "観測点数", n: 1, key: q => q.count ?? -1, text: q => q.count ?? "?" },
+	{ id: "state", label: "状態", key: q => ({ none: 0, bad: 0.5, part: 1, ready: 2, done: 3 })[S.state.get(q.url)?.kind || "none"], text: stateText },
+];
+for (const c of COLS) {
+	const th = document.createElement("th"), b = document.createElement("button");
+	b.type = "button"; th.className = c.n ? "n" : ""; if (c.tip) th.title = c.tip; th.append(b); $("head").append(th); c.b = b;
+	b.onclick = () => { S.order = S.sort === c.id ? -S.order : 1; S.sort = c.id; show(); };
+}
+function show() {
+	const sort = COLS.find(c => c.id === S.sort);
+	for (const c of COLS) c.b.textContent = c.label + (c === sort ? (S.order > 0 ? " ▲" : " ▼") : "");
+	const rows = S.data.quakes.slice().sort((a, b) => { const x = sort.key(a), y = sort.key(b); return (x < y ? -1 : x > y ? 1 : 0) * S.order || b.time.localeCompare(a.time); });
+	const focused = document.activeElement?.closest?.("#body tr")?.dataset.url;
+	$("body").replaceChildren(...rows.map(q => {
+		const tr = document.createElement("tr"); tr.dataset.url = q.url; if (S.sel.has(q.url)) tr.className = "on";
+		for (const c of COLS) {
+			const td = document.createElement("td"); if (c.n) td.className = "n";
+			if (c.id === "on") { const x = document.createElement("input"); x.type = "checkbox"; x.checked = S.sel.has(q.url); x.setAttribute("aria-label", q.name); td.append(x); }
+			else td.textContent = c.text(q);
+			if (c.id === "name") td.title = q.name;
+			if (c.id === "state") td.className = "st-" + (S.state.get(q.url)?.kind || "none");
+			tr.append(td);
+		}
+		return tr;
+	}));
+	if (focused) [...$("body").rows].find(r => r.dataset.url === focused)?.querySelector("input").focus({ preventScroll: true });
+	buttons();
+}
+function buttons() {
+	const Q = S.data.quakes, sel = Q.filter(q => S.sel.has(q.url)), idle = !!S.dir && !S.busy;
+	const todo = sel.filter(q => S.state.get(q.url)?.kind !== "done" && S.state.get(q.url)?.kind !== "ready");
+	$("pick").disabled = !!S.busy || !window.showDirectoryPicker;
+	for (const id of ["list", "rescan"]) $(id).disabled = !idle;
+	for (const id of ["all", "fresh", "none"]) $(id).disabled = !Q.length || !!S.busy;
+	$("get").disabled = !idle || !todo.length;
+	$("stop").hidden = !S.busy;
+	$("count").textContent = Q.length ? `${Q.length} 件、選択 ${S.sel.size} 件（リスト取得: ${S.data.listed ? S.data.listed.slice(0, 16).replace("T", " ") : "-"}）` : S.dir ? "「リスト取得」を押してください。" : "";
+	$("estimate").textContent = !sel.length ? "地震が選ばれていません" : `${todo.length} 地震、観測点 ${todo.reduce((s, q) => s + (q.count || 0), 0)}` + (sel.length > todo.length ? `（取得済と変換待ちの ${sel.length - todo.length} 件は取り直しません）` : "");
+}
+$("body").onclick = e => {
+	const tr = e.target.closest("tr"); if (!tr || S.busy) return;
+	const u = tr.dataset.url; if (!S.sel.delete(u)) S.sel.add(u);
+	tr.className = S.sel.has(u) ? "on" : ""; tr.querySelector("input").checked = S.sel.has(u); buttons();
+};
+$("all").onclick = () => { S.data.quakes.forEach(q => S.sel.add(q.url)); show(); };
+$("none").onclick = () => { S.sel.clear(); show(); };
+$("fresh").onclick = async () => { await scan(); S.sel = new Set(S.data.quakes.filter(q => ["none", "bad"].includes(S.state.get(q.url)?.kind || "none")).map(q => q.url)); show(); };
+$("rescan").onclick = scan;
+addEventListener("focus", () => { if (S.dir && !S.busy) scan(); });
+
+//---- 取得。取得を始める間隔を空ける
+const sleep = (ms, signal) => new Promise((ok, no) => {
+	if (signal.aborted) return no(signal.reason);
+	const stop = () => { clearTimeout(t); no(signal.reason); }, t = setTimeout(() => { signal.removeEventListener("abort", stop); ok(); }, ms);
+	signal.addEventListener("abort", stop, { once: true });
+});
+let slot = 0;
+async function pace(signal) { const now = Date.now(), at = Math.max(now, slot); slot = at + GAP; if (at > now) await sleep(at - now, signal); }
+async function request(url, signal, method = "GET") {		// 失敗は WAIT の回数だけやり直す
+	for (let n = 0; ; n++) {
+		await pace(signal);
+		try {
+			const r = await fetch(url, { method, cache: "no-cache", signal: AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT)]) });
+			if (!r.ok) { const e = new Error(`サーバーの応答 ${r.status}`); e.status = r.status; throw e; }
+			return { modified: r.headers.get("Last-Modified"), data: method === "GET" ? new Uint8Array(await r.arrayBuffer()) : null };
+		} catch (e) {
+			if (signal.aborted) throw e;
+			if (n >= WAIT.length || (e.status >= 400 && e.status < 500 && e.status !== 429)) {
+				throw e.status ? e : new Error(e.name === "TimeoutError" ? "時間切れ" : "通信できないか、途中で切れました");
+			}
+			await sleep(WAIT[n], signal);
+		}
+	}
+}
+async function pool(list, n, run) { let i = 0; await Promise.all(Array.from({ length: n }, async () => { while (i < list.length) { const k = i++; await run(list[k], k); } })); }
+function decode(bytes) {
+	try { return new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
+	catch { return new TextDecoder("shift_jis").decode(bytes); }
+}
+
+//---- 一覧のページと地震のページを読む
+const parse = bytes => new DOMParser().parseFromString(decode(bytes), "text/html");
+const clean = s => s.replace(/[\t\r\n ]+/g, " ").trim();
+function parseIndex(bytes) {
+	const out = new Map();
+	for (const a of parse(bytes).querySelectorAll("a[href]")) {
+		const text = clean(a.textContent), m = /^(\d{4})年\s*(\d+)月\s*(\d+)日\s*(\d+)時\s*(\d+)分/.exec(half(text));
+		if (!m) continue;
+		const time = `${m[1]}-${m[2].padStart(2, "0")}-${m[3].padStart(2, "0")}T${m[4].padStart(2, "0")}:${m[5].padStart(2, "0")}`;
+		if (time < "1997-04") continue;		// これより前は、観測の方式が違う
+		const url = new URL(a.getAttribute("href"), SITE + "index.html").href;
+		if (url.startsWith(SITE)) out.set(url, { url, text, time });
+	}
+	return [...out.values()];
+}
+// ファイル名に使えない文字を _ にする。前後の空白と点は除く
+const safeName = s => s.replace(/[\\\/:*?"<>|\p{Cc}\p{Cf}]/gu, "_").replace(/^[\s.~]+|[\s.~]+$/g, "") || "_";
+const quakeName = text => {		// 震源の名前。リンクの文字から日時と、全体を囲むかぎかっこを除く
+	const s = text.replace(/^[0-9０-９]{4}年[0-9０-９\s]*月[0-9０-９\s]*日[0-9０-９\s]*時[0-9０-９\s]*分\s*/, "").trim();
+	return s.startsWith("「") ? s.slice(1).replace(/」$/, "") : s || text;
+};
+function grid(table) {		// rowspan と colspan を開いて、列の番号をそろえる
+	const g = [];
+	[...table.rows].forEach((tr, r) => {
+		g[r] = g[r] || []; let c = 0;
+		for (const cell of tr.cells) {
+			while (g[r][c]) c++;
+			for (let i = 0; i < cell.rowSpan; i++) for (let j = 0; j < cell.colSpan; j++) (g[r + i] = g[r + i] || [])[c + j] = cell;
+			c += cell.colSpan;
+		}
+	});
+	return g;
+}
+const value = cell => cell ? half(cell.textContent).replace(/\s+/g, "") : "";
+const column = (g, test) => { for (const row of g) { const i = row.findIndex(c => test(value(c))); if (i >= 0) return i; } return -1; };
+const angle = s => { const m = /(\d+)度([\d.]+)分/.exec(s); return m ? +m[1] + m[2] / 60 : null; };
+const number = s => { const m = /-?\d+(\.\d+)?/.exec(s); return m ? +m[0] : null; };
+function parsePage(bytes, url) {
+	const doc = parse(bytes), files = new Map(), tables = new Map(), hypo = {};
+	let max = "";
+	for (const a of doc.querySelectorAll("a[href]")) {
+		const u = new URL(a.getAttribute("href"), url);
+		if (!/\.csv$/i.test(u.pathname)) continue;
+		const name = safeName(decodeURIComponent(u.pathname.split("/").pop()));
+		if (files.has(name)) continue;		// 同じ観測点の行が2つあるページがある
+		const f = { name, url: u.href, km: null }; files.set(name, f);
+		const tr = a.closest("tr"), table = a.closest("table"); if (!tr) continue;
+		let t = tables.get(table);
+		if (!t) { const g = grid(table); tables.set(table, t = { g, km: column(g, s => s.includes("震央距離")), int: column(g, s => s === "震度") }); }
+		// リンクの日付の誤りがあるので、同じ行の波形の図の名前(wav….png)からも作っておく
+		const wave = [...tr.querySelectorAll("a[href]")].map(x => /(?:^|\/)wav(\w+)\.png$/i.exec(x.getAttribute("href"))).find(m => m);
+		if (wave && `acc${wave[1]}.csv` !== name) f.alt = { name: `acc${wave[1]}.csv`, url: new URL(`acc${wave[1]}.csv`, u).href };
+		const row = t.g[tr.rowIndex];
+		if (t.km >= 0) f.km = number(value(row[t.km]));
+		const v = t.int >= 0 ? value(row[t.int]) : "";
+		if (shindo(v) > shindo(max)) max = v;
+	}
+	// 新しい形は「震源要素」の表。古い形は見出しの文
+	for (const table of doc.querySelectorAll("table")) {
+		const g = grid(table), t = column(g, s => s === "震源時刻"); if (t < 0 || g.length < 2) continue;
+		const row = g[1], at = label => value(row[column(g, s => s === label)]);
+		const m = /(\d{4})年(\d+)月(\d+)日(\d+)時(\d+)分([\d.]+)秒/.exec(value(row[t]));
+		if (m) hypo.time = Date.UTC(m[1], m[2] - 1, m[3], m[4], m[5]) + Math.round(m[6] * 1000);
+		hypo.lat = angle(at("緯度")); hypo.lon = angle(at("経度")); hypo.depth = number(at("深さ")); hypo.mag = number(at("M"));
+		break;
+	}
+	if (hypo.lat == null) {
+		const text = half(doc.body.textContent).replace(/\s+/g, "");
+		const m = /(?:(\d{4})年(\d+)月(\d+)日(\d+)時(\d+)分[^北]{0,8})?北緯(\d+度[\d.]+分)東経(\d+度[\d.]+分)深さ約?(\d+)kmM([\d.]+)/.exec(text);
+		if (m) {
+			Object.assign(hypo, { lat: angle(m[6]), lon: angle(m[7]), depth: +m[8], mag: +m[9] });
+		}
+	}
+	return { files: [...files.values()], maxint: max, hypo };
+}
+// CSV の1行目: コードと地点名, 緯度, 経度, 深さ, M, 発生時刻(Excel の通し値、日本時間), 走時
+function csvHypo(bytes) {
+	const f = decode(bytes.subarray(0, bytes.indexOf(10) + 1 || bytes.length)).split(",").map(s => s.trim());
+	const at = i => f[i] ? Number(f[i]) : NaN, r = {};
+	if (at(1) && at(2)) { r.lat = at(1); r.lon = at(2); }
+	if (at(3) >= 0) r.depth = at(3);
+	if (at(4) > 0) r.mag = at(4);
+	if (at(5) > 30000) r.time = Math.round((at(5) - 25569) * 86400e3);
+	return r;
+}
+// ページの値は表示の桁に丸められている。CSV の値がそれと合えば、細かい CSV の値を使う。合わなければページの値
+function hypocenter(q, page, csv) {
+	const pick = (k, tol) => page[k] == null ? csv[k] : csv[k] != null && Math.abs(csv[k] - page[k]) <= tol ? csv[k] : page[k];
+	const listed = Date.parse(q.time + ":00Z");		// 日本時間を UTC のように扱う
+	const time = page.time ?? (csv.time != null && Math.abs(csv.time - listed) < 120e3 ? csv.time : listed);
+	return { time, lat: pick("lat", 0.002), lon: pick("lon", 0.002), depth: pick("depth", 0.5), mag: page.mag ?? csv.mag };
+}
+function infoText(q, h, files) {
+	const t = new Date(Math.round(h.time / 100) * 100).toISOString().slice(0, 21);
+	const L = [`name=${quakeName(q.text)}`, `time=${t}+09:00`];
+	if (h.lat != null) L.push(`lat=${h.lat.toFixed(4)}`, `lon=${h.lon.toFixed(4)}`);
+	if (h.depth != null) L.push(`depth=${+h.depth.toFixed(2)}`);
+	if (h.mag != null) L.push(`mag=${h.mag.toFixed(1)}`);
+	L.push(`count=${files.length}`, ...files.map(f => f.km == null ? `station=${f.name}` : `station=${f.name},${f.km}`));
+	return L.join("\n") + "\n";
+}
+
+//---- リスト取得
+async function getList() {
+	const stop = S.busy = new AbortController(), signal = stop.signal, failed = [];
+	$("log").textContent = ""; $("bar").hidden = false; $("bar").value = 0; $("state").textContent = "一覧を取得中…"; buttons();
+	try {
+		const list = parseIndex((await request(SITE + "index.html", signal)).data);
+		if (!list.length) throw new Error("一覧のページに地震がありません。ページの形が変わった可能性があります");
+		const old = new Map(S.data.quakes.map(q => [q.url, q])), reuse = S.data.format === FORMAT;
+		// 同じ名前があれば、古い方から順に番号を付ける
+		list.sort((a, b) => a.time.localeCompare(b.time));
+		const used = new Set();
+		for (const e of list) {
+			const base = safeName(e.text); let name = base;
+			for (let i = 2; used.has(name.toLowerCase()); i++) name = `${base} (${i})`;
+			used.add(name.toLowerCase()); e.name = name;
+		}
+		$("bar").max = list.length; let done = 0, read = 0;
+		const quakes = new Array(list.length);
+		await pool(list, PARALLEL, async (e, i) => {
+			const prev = old.get(e.url), base = { ...prev, ...e, title: quakeName(e.text) };
+			// 前に取得したページは、更新日時が同じなら読み直さない
+			let q = null;
+			try {
+				if (reuse && prev?.modified && prev.count != null && (await request(e.url, signal, "HEAD")).modified === prev.modified) q = base;
+				if (!q) {
+					const r = await request(e.url, signal), p = parsePage(r.data, e.url), h = p.hypo; read++;
+					if (!p.files.length) throw new Error("CSV のリンクがありません");
+					q = { ...base, modified: r.modified, count: p.files.length, maxint: p.maxint, mag: h.mag ?? null, lat: round(h.lat), lon: round(h.lon), depth: h.depth ?? null };
+				}
+			} catch (x) {
+				if (signal.aborted) throw x;
+				failed.push(`${e.name}（${x.message}）`); q = { ...base, count: prev?.count ?? null, modified: null };
+			}
+			quakes[i] = q; $("bar").value = ++done; $("state").textContent = `地震のページを確認中 ${done} / ${list.length}`;
+		});
+		S.data = { format: FORMAT, listed: stamp(Date.now()), quakes };
+		S.sel = new Set([...S.sel].filter(u => quakes.some(q => q.url === u)));
+		await saveList();
+		log(`${quakes.length} 件の一覧を取得しました（ページを読んだのは ${read} 件）。`);
+		if (failed.length) log(`読めなかったページ ${failed.length} 件。もう一度「リスト取得」を押すと読み直します: ${failed.join("、")}`, true);
+	} catch (e) {
+		log(signal.aborted ? "リスト取得を中止しました。一覧は前のままです。" : `リストを取得できませんでした: ${e.message}`, !signal.aborted);
+	}
+	S.busy = null; $("bar").hidden = true; $("state").textContent = ""; await scan(); show();
+}
+const round = v => v == null ? null : +v.toFixed(4);
+
+//---- データ取得
+const isCsv = b => b.length > 100 && /^(\xef\xbb\xbf)?\s*SITE CODE/.test(String.fromCharCode(...b.subarray(0, 20)));
+async function getQuake(q, signal, step) {		// 戻り値は、取得できなかったファイル
+	const r = await request(q.url, signal), page = parsePage(r.data, q.url), files = page.files;
+	if (!files.length) throw new Error("地震のページに CSV のリンクがありません");
+	const dir = await (await S.dir.getDirectoryHandle(CSVDIR, { create: true })).getDirectoryHandle(q.name, { create: true });
+	const have = await inspect(dir);
+	// 全部そろうまで、変換の対象にしない
+	if (have.info !== null) await dir.removeEntry(INFO);
+	for (const n of have.swap) await missing(dir.removeEntry(n));
+	step.quake(files.length, q.count);		// 一覧の数と違えば、残りの数を直す
+	q.count = files.length; q.sizes = q.sizes || {};
+	const bad = [], gone = [], names = new Set(files.map(f => f.name)); let saved = Date.now();
+	const same = name => have.csv.get(name) && have.csv.get(name) === q.sizes[name];
+	const get = async f => {
+		try { return (await request(f.url, signal)).data; }
+		catch (e) {
+			if (e.status !== 404 || !f.alt || names.has(f.alt.name)) throw e;
+			const data = (await request(f.alt.url, signal)).data;
+			f.name = f.alt.name; return data;
+		}
+	};
+	await pool(files, PARALLEL, async f => {
+		if (signal.aborted) return;
+		// 書き終えたときの大きさと同じなら、取得しない
+		if (same(f.name)) { step.file(false); return; }
+		if (f.alt && !names.has(f.alt.name) && same(f.alt.name)) { f.name = f.alt.name; step.file(false); return; }
+		try {
+			const data = await get(f);
+			if (!isCsv(data)) throw new Error("強震データの形ではありません");
+			await writeFile(dir, f.name, data);
+			q.sizes[f.name] = data.length;
+		} catch (e) {
+			if (signal.aborted) return;
+			if (e.name === "NotAllowedError" || e.name === "QuotaExceededError" || e.name === "NoModificationAllowedError") throw e;
+			if (e.status === 404) gone.push(f);		// サイトにないものは、除いて進める
+			else bad.push(`${f.name}（${e.message}）`);
+		}
+		step.file(true);
+		if (Date.now() - saved > 3000) { saved = Date.now(); await saveList(); }
+	});
+	if (signal.aborted) throw signal.reason;
+	const got = files.filter(f => !gone.includes(f));
+	if (!got.length) throw new Error("CSV がサイトにありません");
+	if (gone.length) log(`気象庁のサイトにないもの（${q.name}） ${gone.length} 件: ${gone.map(f => f.name).join("、")}。これを除いて変換します。`, true);
+	if (!bad.length) {
+		const first = await (await (await dir.getFileHandle(got[0].name)).getFile()).slice(0, 400).arrayBuffer();
+		await writeFile(dir, INFO, infoText(q, hypocenter(q, page.hypo, csvHypo(new Uint8Array(first))), got));
+		q.fetchedAt = stamp(Date.now());
+	}
+	return bad;
+}
+async function download() {
+	const stop = S.busy = new AbortController(), signal = stop.signal;
+	buttons(); await scan();		// 調べる前に、2度目の押下を止める
+	const list = [...$("body").rows].map(tr => S.data.quakes.find(q => q.url === tr.dataset.url))
+		.filter(q => S.sel.has(q.url) && !["done", "ready"].includes(S.state.get(q.url)?.kind));
+	if (!list.length) { S.busy = null; buttons(); return; }
+	const bad = [], t0 = Date.now();
+	const total = list.reduce((s, q) => s + (q.count || 1), 0);
+	let done = 0, fetched = 0, k = 0, n = 0, files = 0, ok = 0, all = total;
+	$("log").textContent = ""; $("bar").hidden = false; $("bar").value = 0; $("bar").max = total; buttons();
+	const progress = () => {
+		const rest = fetched >= 3 ? `、残り およそ ${span((Date.now() - t0) / 1000 / fetched * Math.max(0, all - done))}` : "";
+		$("state").textContent = `地震 ${k} / ${list.length}、この地震 ${n} / ${files}、全体 ${done} / ${all}${rest}`;
+		$("bar").max = all; $("bar").value = done;
+	};
+	let broken = false;
+	try {
+		for (const q of list) {
+			if (signal.aborted) break;
+			k++; n = files = 0; progress(); guide(`取得中: ${q.name}`);
+			try {
+				const b = await getQuake(q, signal, {
+					quake: (m, listed) => { files = m; all += m - (listed || 1); progress(); },
+					file: got => { n++; done++; if (got) fetched++; progress(); },
+				});
+				if (b.length) bad.push([q, b]); else ok++;
+			} catch (e) {
+				if (signal.aborted) break;
+				if (e.name === "NotAllowedError" || e.name === "QuotaExceededError") throw e;
+				bad.push([q, [e.message]]);
+			}
+			await saveList(); await scan();
+		}
+	} catch (e) { broken = true; stop.abort(); log(`保存先に書けないので、中止しました: ${e.message}`, true); }
+	S.busy = null; $("bar").hidden = true; $("state").textContent = "";
+	await saveList(); await scan();
+	if (signal.aborted && !broken) log("中止しました。もう一度「データ取得」を押すと、続きから取得します。");
+	log(`${ok} / ${list.length} 地震の取得が終わりました。`, ok < list.length && !signal.aborted);
+	for (const [q, b] of bad) log(`取得できなかったもの（${q.name}） ${b.length} 件: ${b.join("、")}`, true);
+	if (bad.length) log("もう一度「データ取得」を押すと、足りないものだけを取得します。", true);
+	if (ok) guide("取得が終わりました。保存先のフォルダーの「TMD変換.bat」をダブルクリックしてください。変換が終わってこの画面に戻ると、「取得済」に変わります。");
+	else guide(signal.aborted ? "取得を中止しました。" : "取得できませんでした。下の記録を見てください。", !signal.aborted);
+	show();
+}
+
+//---- 保存先
+async function open(dir) {
+	S.dir = dir; S.sel.clear(); S.state = new Map();
+	$("folder").textContent = `保存先: ${dir.name}`; $("pick").textContent = "保存先を変える…";
+	await readList(); await scan(); show();
+	if (!await missing(dir.getFileHandle(SELF))) guide(`このフォルダーには ${SELF} がありません。違うフォルダーを選んでいるかもしれません（このまま使うこともできます）。`, true);
+	else guide(S.data.quakes.length ? "地震を選んで「データ取得」を押してください。新しい地震は「リスト取得」で加わります。" : "「リスト取得」を押すと、気象庁のサイトから地震の一覧を取得します。");
+}
+async function pick() {
+	try {
+		// 覚えたフォルダーがあれば、先に許可を確かめる
+		if (S.saved) {
+			const h = S.saved; S.saved = null;
+			if (await h.requestPermission({ mode: "readwrite" }) === "granted") { await open(h); return; }
+			$("pick").textContent = "保存先を選ぶ…"; return;
+		}
+		const h = await window.showDirectoryPicker({ id: "jmadownload", mode: "readwrite" });
+		await store("readwrite", s => s.put(h, "dir"));
+		$("log").textContent = "";
+		await open(h);
+	} catch (e) {
+		if (e.name !== "AbortError") log(`保存先を開けませんでした: ${e.message}`, true);
+		if (!S.dir) $("pick").textContent = "保存先を選ぶ…";
+	}
+}
+$("pick").onclick = pick;
+$("list").onclick = getList;
+$("get").onclick = download;
+$("stop").onclick = () => S.busy && S.busy.abort();
+addEventListener("beforeunload", e => { if (S.busy) e.preventDefault(); });
+(async () => {
+	show();
+	if (!window.showDirectoryPicker || !window.indexedDB || !AbortSignal.any) {
+		guide("このブラウザーでは使えません。フォルダーを選んで保存する機能 (File System Access API) がないためです。パソコンの Edge か Chrome の新しい版で開いてください。", true);
+		return;
+	}
+	const h = await store("readonly", s => s.get("dir"));
+	if (h) {
+		try {
+			if (await h.queryPermission({ mode: "readwrite" }) === "granted") await open(h);
+			else {
+				S.saved = h; $("pick").textContent = `「${h.name}」を開く（許可の確認）`;
+				guide(`前に選んだフォルダー「${h.name}」を使います。右上のボタンを押して、保存を許可してください。`);
+			}
+		} catch (e) { log(`前の保存先を開けませんでした。選び直してください: ${e.message}`, true); }
+	}
+	buttons(); document.body.dataset.ready = 1;
+})();
+</script>
+</body>
+</html>

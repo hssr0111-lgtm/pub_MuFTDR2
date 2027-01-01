@@ -7,6 +7,7 @@
 #include "MuFTDRDoc.h"
 
 #include <algorithm>
+#include <cmath>
 
 #include "core/HsChartScale.h"
 
@@ -87,9 +88,22 @@ EHsImportResult CMuFTDRDoc::Load(const char* pszUtf8Path, IHsProgress* pProgress
 	{
 		m_data.SetFileName(strPath);
 	}
-	// 面ごとの表示設定と表示範囲-------------------------------------------------------------------
 	m_strPath	= strPath;
 	m_strFormat	= pFormat ? pFormat->pszName : "";
+	InitLoaded();
+	return eResult;
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMuFTDRDoc::InitLoaded
+// [機能]	読み込んだデータに合わせて、表示範囲、読み取り線、解析の結果などを初期化して知らせる
+// [引数]	なし
+// [戻値]	なし
+// [備考]	m_data と m_strPath を設定してから呼ぶ
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CMuFTDRDoc::InitLoaded()
+{
+	// 面ごとの表示設定と表示範囲-------------------------------------------------------------------
 	for (SGraphState& graph : m_aGraph)
 	{
 		AssignCfg(graph);
@@ -113,14 +127,76 @@ EHsImportResult CMuFTDRDoc::Load(const char* pszUtf8Path, IHsProgress* pProgress
 	m_anal.stat		= CHsStatResult();
 	m_anal.event	= CHsEventResult();
 	m_saveRange.Reset(m_data);
-	m_strTextPath	= TextPathOf(strPath);
+	m_strTextPath	= TextPathOf(m_strPath);
 	// 変更の知らせ---------------------------------------------------------------------------------
 	const unsigned	nModified	= m_bModified ? DOC_MODIFIED : 0;
 	m_bModified		= false;
 	TouchGraphs();
 	++m_nDataSerial;
 	Notify(DOC_DATA | DOC_GRAPH | DOC_LINES | DOC_TABLE | nModified);
-	return eResult;
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMuFTDRDoc::AssignMerged
+// [機能]	時刻を合わせてまとめたデータを取り込む
+// [引数]	data	: まとめたデータ。内容は移される
+//			result	: まとめた結果。今のデータの位置の移り方を使う
+// [戻値]	なし
+// [備考]	今のデータがあるときは編集。先頭が前に延びるか、周波数が上がると、位置で覚えている内容は移すか消す
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CMuFTDRDoc::AssignMerged(CHsDataMF& data, const HsTimeMergeResult& result)
+{
+	if (!HasData())
+	{
+		m_data		= std::move(data);
+		m_strPath.Empty();
+		m_strFormat.Empty();
+		InitLoaded();
+		SetModified(true);
+		return;
+	}
+	m_data	= std::move(data);
+	const double	dFirst	= result.dFirstPos;
+	const double	dRatio	= result.dFirstRatio;
+	const bool		bMoved	= dFirst != 0.0 || dRatio != 1.0;
+	if (bMoved)
+	{
+		const auto	Move	= [dFirst, dRatio](int64_t nPos)
+		{
+			return static_cast<int64_t>(std::llround(dFirst + static_cast<double>(nPos) * dRatio));
+		};
+		CHsInt64Array	anLine;
+		if (anLine.SetSize(m_lines.GetSize()))
+		{
+			for (int64_t i = 0; i < m_lines.GetSize(); ++i)
+			{
+				anLine[i] = Move(m_lines.GetAt(i));
+			}
+			m_lines.Assign(std::move(anLine));
+		}
+		else
+		{
+			m_lines.RemoveAll();
+		}
+		for (SGraphState& graph : m_aGraph)
+		{
+			graph.nStart	= Move(graph.nStart);
+			graph.nEnd		= Move(graph.nEnd);
+			graph.nOldStart	= 0;
+			graph.nOldEnd	= 0;
+		}
+		// 位置で持つ解析の結果は、消す
+		m_nClipStart	= 0;
+		m_nClipEnd		= 0;
+		m_bClipStat		= false;
+		m_anal.stat		= CHsStatResult();
+		m_anal.event	= CHsEventResult();
+	}
+	Edited(EHsEditResult::Ok, true);
+	if (bMoved)
+	{
+		Notify(DOC_LINES | DOC_STAT | DOC_EVENT);
+	}
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++

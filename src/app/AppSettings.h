@@ -10,8 +10,10 @@
 #include <wx/string.h>
 
 #include "core/HsDistanceLayout.h"
+#include "core/HsSeismicWave.h"
 #include "lib/HsGraph/HsExtGraph.h"
 #include "lib/HsMeas/HsDateTime.h"
+#include "lib/base/HsStringArray.h"
 
 //---------------------------------------------------------------------------------------------------------------------
 //	目的:	ファイルの履歴の種類
@@ -54,6 +56,10 @@ struct SSpectrumPictureStyle
 	double			dFrameWidth	= 0.75;		// 枠の幅 [pt]
 	double			dGridWidth	= 0.75;		// 目盛りの線の幅(主と補助) [pt]
 };
+
+//	プラグインを試す順の、INI の文字列と識別名の並びの変換
+CHsStringArray	SplitPluginOrder(const wxString& str);
+wxString		JoinPluginOrder(const CHsStringArray& astrId);
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 // [機能]	CAppSettingsクラスの宣言、アプリの設定(INI)とファイルの履歴を読み書きする
@@ -105,9 +111,11 @@ public:
 	int						m_nSelectTagMode	= 1;		// データ選択の項目名表示
 	int						m_nSelectTagColumns	= 5;		// データ選択の列数
 	wxString				m_strTimeZone		= "+09:00";	// UTC で記録されたデータを直す時間帯
+	wxString				m_strPluginOrder;				// プラグインを試す順(識別名を , で区切る)。空は初めの順
 	CHsDateTimeStyle		m_dateStyle;					// 日時の表示の形式
 	HsDistanceOption		m_distance;						// 距離順の配置の指定
 	SSpectrumPictureStyle	m_spectrumPic;					// スペクトルの図の書式
+	HsWaveSetting			m_seismic;						// 地震波形の画面の条件
 
 private:
 	void					Load();	// INIから設定と履歴を読む

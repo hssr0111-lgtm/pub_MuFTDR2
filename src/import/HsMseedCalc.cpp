@@ -23,7 +23,7 @@
 #include <system_error>
 #include <thread>
 
-#include "import/HsSeismicCalc.h"
+#include "core/HsSeismicCalc.h"
 #include "import/HsStationTable.h"
 #include "lib/base/HsConv.h"
 #include "lib/base/HsParallel.h"

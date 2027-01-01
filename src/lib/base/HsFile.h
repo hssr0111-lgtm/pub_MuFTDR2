@@ -24,6 +24,7 @@ public:
 
 	bool		OpenRead(const char* pszUtf8Path);		// 読込み用に開く
 	bool		OpenWrite(const char* pszUtf8Path);		// 既存の内容は消える
+	bool		OpenNew(const char* pszUtf8Path);		// 同じ名前のファイルがあれば失敗する
 	bool		Close();								// 書込みの失敗があれば false
 	bool		IsOpen() const							{ return m_fp != nullptr;	}
 

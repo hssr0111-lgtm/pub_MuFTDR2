@@ -547,12 +547,12 @@ namespace
 		const auto			file	= Labels(*bar.GetMenu(0));
 		const auto			edit	= Labels(*bar.GetMenu(1));
 		const auto			view	= Labels(*bar.GetMenu(3));
-		HS_CHECK(HasRun(file, { "一括ファイルの追加...", "-", "印刷(&P)...\tCtrl+P", "印刷ﾌﾟﾚﾋﾞｭｰ(&V)",
+		HS_CHECK(HasRun(file, { "一括ファイルの追加...", "時刻を合わせて一括追加...", "-", "印刷(&P)...\tCtrl+P", "印刷ﾌﾟﾚﾋﾞｭｰ(&V)",
 			"ﾌﾟﾘﾝﾀの設定(&R)...", "全域印刷", "-", "単一起動", "-", "ｱﾌﾟﾘｹｰｼｮﾝの終了(&X)" }));
 		HS_CHECK(HasRun(edit, { "統計データ全コピー(&W)\tCtrl+W", "図としてコピー\tCtrl+J", "-", "行列名を含む(&I)", "-",
 			"貼り付け(&V)\tCtrl+V" }));
 		HS_CHECK(HasRun(view, { "情報表示(&I)\tCtrl+I", "結果表示(&R)\tCtrl+R", "グラフ表示(&G)\tCtrl+G",
-			"詳細グラフ表示(&G)\tCtrl+D", "読取り線詳細グラフ表示(&G)", "グラフ２面表示(&W)", "-" }));
+			"詳細グラフ表示(&G)\tCtrl+D", "読取り線詳細グラフ表示(&G)", "グラフ２面表示(&W)", "地震波形表示", "-" }));
 
 		// データがないとき-------------------------------------------------------------------------
 		HS_CHECK(!Enabled(frame, ID_VIEW_GRAPH_EXT) && !Enabled(frame, ID_VIEW_GRAPH_LINE_EXT));

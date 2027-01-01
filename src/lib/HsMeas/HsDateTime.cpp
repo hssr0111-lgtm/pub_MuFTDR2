@@ -584,3 +584,37 @@ int HsTimeDigits(double dValue, double dStep)
 	const double	dDigits	= std::floor(std::log10(dAbs)) - std::floor(std::log10(dDiff) + 1.0e-9) + 1.0;
 	return static_cast<int>(std::clamp(dDigits, 6.0, 15.0));
 }
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	HsStartTimeNs
+// [機能]	開始日時を、時間帯を考えない 1970/01/01 からのナノ秒にする
+// [引数]	data	: 対象のデータ
+//			nNs		: 出力先
+// [戻値]	false:開始日時が正しくない
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+bool HsStartTimeNs(const CHsDataMF& data, int64_t& nNs)
+{
+	return StartNs(data, nNs);
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	HsStartTimeText
+// [機能]	ナノ秒を、TMD の開始日時の形にする
+// [引数]	nNs	: 1970/01/01 からのナノ秒
+// [戻値]	YYYY/MM/DD-hh:mm:ss。負は空
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+CHsString HsStartTimeText(int64_t nNs)
+{
+	CHsString	str;
+	if (nNs >= 0)
+	{
+		const int64_t	nSec	= nNs / NS;
+		const int		nDay	= static_cast<int>(nSec % DAY_SEC);
+		int				nYear, nMonth, nDate;
+		CivilFromDays(nSec / DAY_SEC, nYear, nMonth, nDate);
+		str.Format("%04d/%02d/%02d-%02d:%02d:%02d", nYear, nMonth, nDate, nDay / 3600, nDay / 60 % 60, nDay % 60);
+	}
+	return str;
+}

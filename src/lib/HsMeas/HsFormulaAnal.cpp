@@ -23,7 +23,6 @@
 #include "lib/base/HsFile.h"
 #include "lib/base/HsNumText.h"
 #include "lib/base/HsParallel.h"
-#include "platform/HsPlatform.h"
 
 namespace
 {
@@ -601,19 +600,9 @@ bool CHsFormulaAnal::Save(const char* pszUtf8Path, int nNo) const
 		return false;
 	}
 	// 一時ファイルに書いてから置き換える===========================================================
-	const CHsString	strTemp	= CHsString(pszUtf8Path) + ".tmp";
-	CHsFile			file;
-	if (!file.OpenWrite(strTemp))
-	{
-		return false;
-	}
-	const bool	bWritten	= file.Write(strSjis.GetData(), strSjis.GetLength()) == strSjis.GetLength();
-	if (!file.Close() || !bWritten || !HsPlatformReplaceFile(strTemp, pszUtf8Path))
-	{
-		HsPlatformDeleteFile(strTemp);
-		return false;
-	}
-	return true;
+	CHsSafeFile	safe;
+	return safe.Open(pszUtf8Path) && safe.File().Write(strSjis.GetData(), strSjis.GetLength()) == strSjis.GetLength()
+		&& safe.Commit() == EHsCommitResult::Ok;
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++

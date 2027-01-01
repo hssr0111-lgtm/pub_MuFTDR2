@@ -61,6 +61,7 @@ function(hs_add_import_plugin name)
 endfunction()
 
 # 公開する形式。非公開の形式は、plugin_priv があればそこで加える
+hs_add_import_plugin(JMA)
 hs_add_import_plugin(MF_TXT)
 hs_add_import_plugin(MSEED)
 # NETCDF だけは、NetCDF のライブラリもリンクする

@@ -107,6 +107,8 @@ enum
 	ID_SPECTRUM,								// スペクトル
 	ID_TEXT_CFG,								// CSV の読込設定の作成
 	ID_EXT_SAVE_SVG,								// 詳細グラフを SVG で保存
+	ID_VIEW_SEISMIC,							// 地震波形の画面
+	ID_APPEND_BY_TIME,							// 時刻を合わせて一括追加
 	ID_HISTORY_EMPTY,	// 履歴がないときの灰色の項目
 	// 履歴。種類ごとに HISTORY_MAX 個
 	ID_HISTORY_FIRST	= wxID_HIGHEST + 1000,									// 履歴の先頭のID

@@ -723,19 +723,23 @@ void CPickupDlg::ShowChannels()
 // [機能]	一括ファイルの追加の「複数ファイルの追加」の画面を作る。最大化して開く
 // [引数]	pParent	: 親のウィンドウ
 //			strDir	: ファイル追加の最初のフォルダー
+//			bByTime	: true:時刻を合わせる追加の画面
 // [戻値]	なし
 // [備考]	なし
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-CAppendFilesDlg::CAppendFilesDlg(wxWindow* pParent, const wxString& strDir)
-	: wxDialog(pParent, wxID_ANY, U("複数ファイルの追加"), wxDefaultPosition, wxDefaultSize,
+CAppendFilesDlg::CAppendFilesDlg(wxWindow* pParent, const wxString& strDir, bool bByTime)
+	: wxDialog(pParent, wxID_ANY, U(bByTime ? "時刻を合わせて一括追加" : "複数ファイルの追加"), wxDefaultPosition, wxDefaultSize,
 		wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER | wxMAXIMIZE_BOX)
 {
 	HsInitDialog(*this);
 	m_pFiles	= new CFileListPanel(this, strDir);
 	wxBoxSizer*	pBody	= new wxBoxSizer(wxVERTICAL);
 	pBody->Add(m_pFiles, 1, wxEXPAND);
-	m_pGap		= new wxCheckBox(this, ID_GAP, U("欠測補間あり"));
-	m_pGap->SetValue(true);
+	if (!bByTime)
+	{
+		m_pGap	= new wxCheckBox(this, ID_GAP, U("欠測補間あり"));
+		m_pGap->SetValue(true);
+	}
 	HsFinishDialog(*this, pBody, Buttons(this, "OK", m_pGap));
 	Maximize();
 }

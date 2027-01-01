@@ -6,6 +6,9 @@
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 #include "lib/base/HsFile.h"
 
+#include <cerrno>
+#include <chrono>
+
 #include "platform/HsPlatform.h"
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -58,6 +61,18 @@ bool CHsFile::OpenRead(const char* pszUtf8Path)
 bool CHsFile::OpenWrite(const char* pszUtf8Path)
 {
 	return Open(pszUtf8Path, "wb");
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CHsFile::OpenNew
+// [機能]	新しいファイルを作り、書込み用にバイナリで開く
+// [引数]	pszUtf8Path	: ファイルのパス(UTF-8)
+// [戻値]	true:成功、false:失敗。同じ名前のファイルがあるときも失敗で、その内容は変わらない
+// [備考]	有無の確認と作成は分かれないので、ほかのプロセスと同時に呼んでも、成功するのは1つだけ
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+bool CHsFile::OpenNew(const char* pszUtf8Path)
+{
+	return Open(pszUtf8Path, "wbx");
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -213,28 +228,42 @@ bool CHsFile::Sync()
 // [機能]	目的のファイルと同じフォルダーに、書込み用の一時ファイルを作る
 // [引数]	pszUtf8Path	: 目的のファイルのパス(UTF-8)
 // [戻値]	true:成功、false:パスが空、または一時ファイルを作れない
-// [備考]	一時ファイル名は「パス.tmp番号」。番号は 0～99 の空いているもの
+// [備考]	名前は「~時刻_番号.tmp」(1970年からのミリ秒)。目的の名前を使わないので、長い名前でも作れる
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 bool CHsSafeFile::Open(const char* pszUtf8Path)
 {
-	constexpr int	MAX_TEMP_FILES	= 100;
+	constexpr int	MAX_TEMP_FILES	= 1000;
 	// 準備-----------------------------------------------------------------------------------------
 	Discard();
 	if (!pszUtf8Path || *pszUtf8Path == '\0')
 	{
 		return false;
 	}
-	// 使われていない名前を探して作る---------------------------------------------------------------
+	// フォルダー-----------------------------------------------------------------------------------
+	const char*	pName	= pszUtf8Path;
+	for (const char* p = pszUtf8Path; *p; ++p)
+	{
+		if (*p == '/' || *p == HsPlatformPathSeparator() || *p == ':')
+		{
+			pName = p + 1;
+		}
+	}
+	const CHsString	strFolder(pszUtf8Path, static_cast<int>(pName - pszUtf8Path));
+	const long long	nTime		= std::chrono::duration_cast<std::chrono::milliseconds>(
+		std::chrono::system_clock::now().time_since_epoch()).count();
+	// 使われていない名前で作る---------------------------------------------------------------------
 	for (int i = 0; i < MAX_TEMP_FILES; ++i)
 	{
 		CHsString	strTemp;
-		strTemp.Format("%s.tmp%d", pszUtf8Path, i);
-		if (HsPlatformFileExists(strTemp))
+		strTemp.Format("%s~%lld_%d.tmp", strFolder.GetData(), nTime, i);
+		errno = 0;
+		if (!m_file.OpenNew(strTemp))
 		{
-			continue;
-		}
-		if (!m_file.OpenWrite(strTemp))
-		{
+			// 失敗の後で有無を調べると、その間に相手が置き換えを終えて、なくなっていることがある
+			if (errno == EEXIST || HsPlatformFileExists(strTemp))
+			{
+				continue;
+			}
 			return false;
 		}
 		m_strPath	= pszUtf8Path;

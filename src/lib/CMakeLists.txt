@@ -35,6 +35,8 @@ add_library(hs_lib STATIC
 	HsMeas/HsDataEdit.h
 	HsMeas/HsGroupEdit.cpp
 	HsMeas/HsGroupEdit.h
+	HsMeas/HsTimeMerge.cpp
+	HsMeas/HsTimeMerge.h
 	HsMeas/HsDataGroup.cpp
 	HsMeas/HsDataGroup.h
 	HsMeas/HsDataMF.cpp

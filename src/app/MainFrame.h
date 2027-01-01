@@ -13,6 +13,7 @@
 #include "ExtGraphView.h"
 #include "GraphView.h"
 #include "Printing.h"
+#include "SeismicView.h"
 #include "SetupExtGraphDlg.h"
 #include "SetupGraphDlg.h"
 #include "core/HsAutoLine.h"
@@ -37,6 +38,7 @@ enum EViewType
 	VIEW_GRAPH_DUAL,		// グラフ2面
 	VIEW_GRAPH_EXT,			// 詳細グラフ
 	VIEW_GRAPH_LINE_EXT,	// 読取り線詳細グラフ
+	VIEW_SEISMIC,			// 地震波形
 };
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -69,6 +71,7 @@ public:
 	wxSplitterWindow&	GetSplitter()			{ return *m_pSplitter;							}
 	CResultView&		GetResult()			{ return *m_pResult;	}
 	CInfoView&			GetInfo()			{ return *m_pInfo;		}
+	CSeismicView&		GetSeismic()		{ return *m_pSeismic;	}
 	CAppSettings&		GetSettings() override	{ return m_settings;	}
 	//	メニューの処理のうち、値を選んだ後の部分。オートスケール、表示範囲のクリップ、表示チャンネル
 	void				AutoScale(const bool* abSelect);
@@ -135,6 +138,12 @@ public:
 	int64_t				GetExtStartOverride() const	{ return m_nExtStart;	}
 	//	全域印刷。通常グラフの面ごと
 	bool				IsPrintAll(int nGraph) const	{ return m_abPrintAll[nGraph];	}
+	// 表示中の画面に印刷するものがあるか
+	bool				CanPrint()
+	{
+		return GetView() == VIEW_INFO ? m_pInfo->HasGrid()
+			: m_doc.HasData() && (GetView() != VIEW_SEISMIC || m_pSeismic->HasFigure());
+	}
 	//	表示中の画面の印刷の内容。印刷するものがない画面は nullptr。呼び出し元が破棄する
 	CHsPrintout*		NewPrintout();
 	//	印刷(bPreview なら印刷プレビュー)
@@ -143,7 +152,7 @@ public:
 	void				SetupPrinter();
 	//	図としてコピー
 	void				CopyPicture();
-	void				SaveSvg();				// 表示中の詳細グラフを SVG のファイルに保存する
+	void				SaveSvg();				// 表示中の詳細グラフか地震波形を SVG のファイルに保存する
 
 	// MainFrameAnalysis.cpp------------------------------------------------------------------------
 	// 演算式の読込。失敗したら false
@@ -167,6 +176,8 @@ private:
 	void				ShowDataSize();
 	// 文書の変更の通知。nWhat は DOC_* の組み合わせ
 	void				OnDocChanged(unsigned nWhat) override;
+	//	地震波形の画面に変更を伝える。表示中で観測点がなくなったら、ほかの画面へ移る
+	void				UpdateSeismic(unsigned nWhat);
 	//	全部の面のスクロールバーを合わせて描き直す
 	void				UpdateGraphs();
 	//	全部の面を描き直す。曲線は、変わっていなければ前のものを使う
@@ -250,6 +261,7 @@ private:
 	void				ShowResultPopup();
 	void				ShowInfoPopup();
 	void				ShowExtGraphPopup(CExtGraphView& view);
+	void				ShowSeismicPopup();
 	// 表示と印刷の項目を追加する
 	static void			AppendViewItems(wxMenu& menu, const char* pszDual);
 	static void			AppendPrintItems(wxMenu& menu);
@@ -396,6 +408,8 @@ private:
 	// ファイルの追加のイベント
 	void				OnAppendFile();
 	void				OnAppendFiles();
+	//	開始日時を合わせて、選んだファイルを1つにまとめる。開いているデータがあれば、最初の1つにする
+	void				OnAppendByTime();
 
 	// 起動直後と読込の前の表示
 	static constexpr char	UNTITLED[]	= "無題 - MuFTDR2";	// データがないときのタイトル
@@ -410,6 +424,7 @@ private:
 	wxSplitterWindow*	m_pSplitter	= nullptr;		// 2面の上下
 	CGraphView*			m_apGraph[GRAPH_COUNT]	= {};	// グラフの面
 	CExtGraphView*		m_apExtGraph[2]	= {};			// 詳細、読取り線詳細
+	CSeismicView*		m_pSeismic	= nullptr;		// 地震波形の画面
 	// 詳細グラフの2つの表示で共有する
 	int					m_nExtTimeMode	= HS_TIME_MODE_PERCENT;	// 詳細グラフの時間軸の表し方
 	int64_t				m_nExtStart		= -1;					// 詳細グラフの開始位置の上書き。負はなし

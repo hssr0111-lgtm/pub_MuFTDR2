@@ -36,6 +36,7 @@ struct HsTestSample
 // 公開する形式。サンプルはないので、試験で作るファイルで確かめる
 constexpr Reader	PUBLIC_READERS[]	=
 {
+	{ "JMA", "気象庁 強震観測データ(*.csv)", "*.csv",					1,	HsReadJMA		},
 	{ "MSEED", "miniSEED Data(*.mseed)",   "*.mseed;*.ms;*.miniseed;*.seed",	0,	HsReadMSEED		},
 	{ "NETCDF", "NetCDF Data(*.nc)",       "*.nc;*.nc4;*.cdf;*.netcdf",		0,	HsReadNETCDF	},
 	{ "MF_TXT", "区切りテキスト(*.csv)", "*.csv",							1,	HsReadMF_TXT	},
@@ -48,7 +49,7 @@ constexpr Reader	PUBLIC_READERS[]	=
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 // [関数]	HsTestReaderList
-// [機能]	全部の形式を、判定の順(種別、識別名の順)に並べた一覧を返す。プラグインの登録表も同じ並びになること
+// [機能]	全部の形式を、判定の順(種別、識別名の順。JMA だけはテキストの先頭)に並べた一覧を返す。プラグインの登録表も同じ並びになること
 // [引数]	なし
 // [戻値]	形式の一覧
 // [備考]	なし
@@ -63,7 +64,10 @@ inline const std::vector<Reader>& HsTestReaderList()
 #endif
 		std::sort(readers.begin(), readers.end(), [](const Reader& a, const Reader& b)
 		{
-			return a.nText != b.nText ? a.nText < b.nText : std::strcmp(a.pszId, b.pszId) < 0;
+			const bool	bJmaA	= std::strcmp(a.pszId, "JMA") == 0;
+			const bool	bJmaB	= std::strcmp(b.pszId, "JMA") == 0;
+			return a.nText != b.nText ? a.nText < b.nText
+				: bJmaA != bJmaB ? bJmaA : std::strcmp(a.pszId, b.pszId) < 0;
 		});
 		return readers;
 	}();
