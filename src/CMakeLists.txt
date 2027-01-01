@@ -44,6 +44,8 @@ add_library(hs_core STATIC
 	core/HsSeismicCalc.h
 	core/HsSeismicFigure.cpp
 	core/HsSeismicFigure.h
+	core/HsPArrival.cpp
+	core/HsPArrival.h
 	core/HsSeismicWave.cpp
 	core/HsSeismicWave.h
 	core/HsTravelTime.cpp

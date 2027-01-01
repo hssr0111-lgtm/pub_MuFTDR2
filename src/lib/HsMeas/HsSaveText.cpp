@@ -13,6 +13,7 @@
 #include "lib/HsMeas/HsValueText.h"
 #include "lib/base/HsConv.h"
 #include "lib/base/HsFile.h"
+#include "lib/base/HsTranslate.h"
 
 namespace
 {
@@ -88,7 +89,7 @@ EHsSaveResult HsSaveText(const CHsDataMF& data, const char* pszUtf8Path, const H
 		// 保存対象のチャンネルを集めながら、タグ名、データ名、単位を並べる
 		CHsArray<int>	anSave;
 		CHsString		strTag	= "TIME";
-		CHsString		strName	= "時間";
+		CHsString		strName	= HsTr("時間");
 		CHsString		strUnit	= "sec.";
 		for (int i = 0; i < nChannels; ++i)
 		{

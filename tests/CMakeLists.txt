@@ -26,6 +26,12 @@ target_link_libraries(hs_tests PRIVATE hs_import_read)
 target_compile_definitions(hs_tests PRIVATE HS_DATA_DIR="${HS_SAMPLE_DIR}/DATA")
 add_test(NAME hs_tests COMMAND hs_tests)
 
+# 言語ファイルの読み込みと、訳の漏れ。ソースと lang を読む
+add_executable(hs_translate_test test_translate.cpp HsTest.h)
+target_link_libraries(hs_translate_test PRIVATE hs_lib)
+target_compile_definitions(hs_translate_test PRIVATE HS_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+add_test(NAME hs_translate COMMAND hs_translate_test)
+
 # 試験がファイルを作るための NetCDF。hs_import_netcdf は PRIVATE でリンクしているので、ここでも指定する
 if(WIN32)
 	find_package(hdf5 CONFIG REQUIRED)
@@ -240,6 +246,11 @@ add_test(NAME hs_render COMMAND ${HS_DISPLAY} $<TARGET_FILE:hs_render>)
 add_executable(hs_seismic_figure_test test_seismic_figure.cpp HsTest.h)
 target_link_libraries(hs_seismic_figure_test PRIVATE hs_graph)
 add_test(NAME hs_seismic_figure COMMAND ${HS_DISPLAY} $<TARGET_FILE:hs_seismic_figure_test>)
+
+# 表示の言語の選び方
+add_executable(hs_language_test test_language.cpp HsTest.h)
+target_link_libraries(hs_language_test PRIVATE hs_gui)
+add_test(NAME hs_language COMMAND ${HS_DISPLAY} $<TARGET_FILE:hs_language_test>)
 
 # 画面の試験の実行ファイル。アプリと同じリソースを使う。引数は名前とソース(とヘッダー)
 if(WIN32)

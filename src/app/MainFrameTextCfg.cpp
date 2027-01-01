@@ -100,8 +100,8 @@ bool CMainFrame::RunTextCfg(const wxString& strPath)
 	const EHsTextLoad	eLoad	= sample.Load(strFull.utf8_str());
 	if (eLoad != EHsTextLoad::Ok)
 	{
-		HsUi().Message(this, strFull + U("\n") + (eLoad == EHsTextLoad::Binary ? U("はテキストではありません。")
-			: eLoad == EHsTextLoad::Empty ? U("は空のファイルです。") : U("を開けません。")), wxICON_EXCLAMATION);
+		HsUi().Message(this, wxString::Format(eLoad == EHsTextLoad::Binary ? U("%s\nはテキストではありません。")
+			: eLoad == EHsTextLoad::Empty ? U("%s\nは空のファイルです。") : U("%s\nを開けません。"), strFull), wxICON_EXCLAMATION);
 		return false;
 	}
 	CTextCfgDlg	dlg(this, strFull, sample, wxFileName(wxStandardPaths::Get().GetExecutablePath()).GetPath());

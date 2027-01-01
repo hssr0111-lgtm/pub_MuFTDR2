@@ -14,6 +14,7 @@
 #include "lib/HsMeas/HsValueText.h"
 #include "lib/base/HsNumText.h"
 #include "lib/base/HsParallel.h"
+#include "lib/base/HsTranslate.h"
 
 namespace
 {
@@ -559,9 +560,9 @@ CHsString CHsEventTable::GetText(int64_t nRow, int nCol) const
 		};
 		if (!m_bDate && (nCol == COL_TIME || nCol == COL_PEAK_TIME))
 		{
-			return nCol == COL_TIME ? "開始時間[秒]" : "最大振幅の時間[秒]";
+			return nCol == COL_TIME ? HsTr("開始時間[秒]") : HsTr("最大振幅の時間[秒]");
 		}
-		return HEAD[nCol];
+		return HsTr(HEAD[nCol]);
 	}
 	// 区間=========================================================================================
 	const HsEvent&	event	= m_result.aEvent[nRow - 1];

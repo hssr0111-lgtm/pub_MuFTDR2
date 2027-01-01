@@ -17,6 +17,7 @@
 // スレッドは使わない。設定は HsFftBand.cpp と同じにする
 #define POCKETFFT_NO_MULTITHREADING
 #include "pocketfft_hdronly.h"
+#include "lib/base/HsTranslate.h"
 
 namespace
 {
@@ -526,7 +527,7 @@ CHsString CHsSpectrumTable::GetText(int64_t nRow, int nCol) const
 	{
 		if (col.bFreq)
 		{
-			return "周波数[Hz]";
+			return HsTr("周波数[Hz]");
 		}
 		CHsString		str		= line.strName;
 		const CHsString	strUnit	= HsSpectrumUnit(line.strUnit, m_eQuantity);
@@ -562,7 +563,7 @@ CHsString CHsSpectrumListTable::GetText(int64_t nRow, int nCol) const
 	}
 	if (nRow == 0)
 	{
-		const char* const	apsz[]	= { "項目名", "最大の周波数[Hz]", "周期[s]", "区切り[個]", "欠測で除外[個]" };
+		const char* const	apsz[]	= { HsTr("項目名"), HsTr("最大の周波数[Hz]"), HsTr("周期[s]"), HsTr("区切り[個]"), HsTr("欠測で除外[個]") };
 		return apsz[nCol];
 	}
 	const CHsSpectrumLine&	line	= m_result.aLine[m_anLine[nRow - 1]];

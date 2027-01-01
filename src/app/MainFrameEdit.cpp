@@ -66,7 +66,7 @@ void CMainFrame::OnMargeFile()
 	{
 		wxBusyCursor	cursor;
 		CProgressBox	progress(this, U("データをマージ中"),
-			wxString::FromUTF8(m_doc.GetPath().GetData()) + U(" へデータ結合中"), &CUiHost::OnEditProgress);
+			wxString::Format(U("%s へデータ結合中"), wxString::FromUTF8(m_doc.GetPath().GetData())), &CUiHost::OnEditProgress);
 		result = m_doc.Marge(dlg.GetAddData(), dlg.GetGraph().GetLine(0), dlg.GetGraph().GetLine(1), &progress);
 	}
 	// 失敗の通知-----------------------------------------------------------------------------------
@@ -159,7 +159,7 @@ void CMainFrame::OnAddBlank()
 	CommitEdits();
 	CBusyFlag					busy(m_bBusy);
 	const CNumberDlg::SField	field	= { "追加するステップ数", 0, 0, INT32_MAX };
-	CNumberDlg					dlg(this, "ブランクステップを追加する", &field, 1, "OK", "Cancel", true);
+	CNumberDlg					dlg(this, "ブランクステップを追加する", &field, 1, "OK", "ｷｬﾝｾﾙ", true);
 	if (HsUi().ShowModal(dlg) != wxID_OK)
 	{
 		return;

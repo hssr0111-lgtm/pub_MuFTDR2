@@ -138,10 +138,10 @@ wxSizer* CSeismicLayoutPanel::CreateListSide()
 	for (int i = 0; i < COLUMNS; ++i)
 	{
 		m_pList->AppendColumn(U(COLUMN_NAMES[i]), i <= COL_SITE ? wxLIST_FORMAT_LEFT : wxLIST_FORMAT_RIGHT,
-			FromDIP(COLUMN_WIDTH[i]));
-		nWidth += COLUMN_WIDTH[i];
+			HsFitWidth(m_pList, COLUMN_NAMES[i], FromDIP(COLUMN_WIDTH[i]), FromDIP(12)));
+		nWidth += m_pList->GetColumnWidth(i);
 	}
-	m_pList->SetMinSize(FromDIP(wxSize(nWidth + 24, 240)));		// 縦のスクロールバーと縁の分を足す
+	m_pList->SetMinSize(wxSize(nWidth + FromDIP(24), FromDIP(240)));		// 縦のスクロールバーと縁の分を足す
 
 	wxBoxSizer*	pButtons	= new wxBoxSizer(wxHORIZONTAL);
 	pButtons->Add(HsNewButton(this, ID_LAYOUT_ALL, "全部"), 0);

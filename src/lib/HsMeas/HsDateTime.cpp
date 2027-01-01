@@ -476,10 +476,25 @@ bool HsHasDateTime(const CHsDataMF& data)
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 CHsString HsFormatDateTime(const CHsDataMF& data, int64_t nPos, const CHsDateTimeStyle& style)
 {
+	int64_t	nElapsed	= 0;
+	return HsElapsedNs(data.GetRate(), data.GetRateType(), nPos, nElapsed)
+		? HsFormatElapsedDateTime(data, nElapsed, style) : CHsString();
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	HsFormatElapsedDateTime
+// [機能]	開始日時からの経過時間の日時を文字列にする
+// [引数]	data		: 対象のデータ
+//			nElapsedNs	: 開始日時からの時間 [ns]。負は開始より前
+//			style		: 表示の形式
+// [戻値]	日時の文字列。開始日時が正しくないか、1970年より前になれば空
+// [備考]	丸め方は HsFormatDateTime と同じ
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+CHsString HsFormatElapsedDateTime(const CHsDataMF& data, int64_t nElapsedNs, const CHsDateTimeStyle& style)
+{
 	// 時刻を求める=================================================================================
 	int64_t	nStart		= 0;
-	int64_t	nElapsed	= 0;
-	if (!StartNs(data, nStart) || !HsElapsedNs(data.GetRate(), data.GetRateType(), nPos, nElapsed))
+	if (!StartNs(data, nStart) || nElapsedNs < -nStart)
 	{
 		return CHsString();
 	}
@@ -490,7 +505,7 @@ CHsString HsFormatDateTime(const CHsDataMF& data, int64_t nPos, const CHsDateTim
 	{
 		nUnit /= 10;
 	}
-	int64_t	nTime	= nStart + nElapsed;
+	int64_t	nTime	= nStart + nElapsedNs;
 	if (nDigits > 0)
 	{
 		nTime += nUnit / 2;			// 年月日に分ける前に丸めて、繰り上がりを正しくする

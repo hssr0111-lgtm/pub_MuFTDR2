@@ -14,6 +14,7 @@
 
 #include "FolderConvert.h"
 #include "ImportPlugins.h"
+#include "Language.h"
 #include "MainFrame.h"
 #include "SingleInstance.h"
 #include "UiHost.h"
@@ -48,6 +49,7 @@ public:
 			m_strIni = name.GetFullPath();
 		}
 		const CAppSettings	settings(m_strIni);
+		const bool			bLanguage	= HsApplyLanguage(settings.m_strLanguage);
 		// 単一起動。一括変換は、動いている MuFTDR2 があっても自分で処理する------------------------
 		const bool	bConvert	= !m_strConvert.empty();
 		if (!bConvert)
@@ -76,6 +78,10 @@ public:
 			name.SetExt("log");
 			m_strLog = name.GetFullPath();
 			WriteLog("Start MuFTDR2\n");
+			if (!bLanguage)
+			{
+				WriteLog("Language file error\n");
+			}
 		}
 		// 取込みのプラグインの読込み。画面が形式の一覧を使う前に行う-------------------------------
 		wxArrayString	astrError;

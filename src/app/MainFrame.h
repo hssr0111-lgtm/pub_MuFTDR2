@@ -252,6 +252,7 @@ private:
 	// メニューバーの作成
 	void				CreateMenu();
 	//	bBar ならメニューバー用で、履歴は m_apHistoryMenu を使う
+	wxMenu*				CreateLanguageMenu();		// 表示の言語
 	wxMenu*				CreateLineMenu(bool bBar);
 	// 履歴の項目をメニューに追加する
 	void				AppendHistory(wxMenu& menu, EHsHistory eKind);

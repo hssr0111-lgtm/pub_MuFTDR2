@@ -6,6 +6,7 @@
 //	作成		:	2026/12/31	渡辺　裕朗
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 #include <cstdint>
+#include <limits>
 
 #include "lib/HsMeas/HsAnalResult.h"
 #include "lib/HsMeas/HsDataMF.h"
@@ -21,6 +22,17 @@ inline constexpr int		HS_WAVE_COMP		= 3;
 inline constexpr double		HS_WAVE_WINDOW_SEC	= 5.0;		// 震度の時間変化で、さかのぼる長さ [s]
 inline constexpr double		HS_WAVE_DAMPING		= 0.05;		// 応答スペクトルの減衰定数
 inline constexpr int64_t	HS_WAVE_MAX_POINTS	= 1 << 21;	// 表示する範囲の、1成分の点数の上限
+
+//---------------------------------------------------------------------------------------------------------------------
+//	目的:	P波の到着の位置の決め方
+//---------------------------------------------------------------------------------------------------------------------
+enum class EHsArrival
+{
+	None,		// 分からない
+	Theory,		// 震源からの計算値
+	Origin,		// 計算値。発生時刻の秒がないので、多くの観測点の波形から求めた発生時刻を使う
+	Picked,		// 波形から見つけた
+};
 
 //---------------------------------------------------------------------------------------------------------------------
 //	目的:	3成分のそろった、1つの観測点の記録
@@ -45,6 +57,11 @@ struct HsWaveStation
 	CHsString	strEvent;				// 震源の場所の名前
 	double		dPSec		= -1.0;		// 発生からP波の到着までの秒。求められなければ負
 	double		dSSec		= -1.0;		// 同じくS波
+	bool		bOriginMinute	= false;	// true:発生時刻の秒が 0 で、分までしか分からないらしい
+	double		dOriginShift	= 0.0;		// 波形から求めて、発生時刻に足した秒(HsPickArrivals)
+	EHsArrival	eArrival	= EHsArrival::None;		// 以下の到着の決め方
+	double		dPPos		= std::numeric_limits<double>::quiet_NaN();	// P波の到着(データの先頭からの秒)。NaN はなし
+	double		dSPos		= std::numeric_limits<double>::quiet_NaN();	// 同じくS波
 };
 typedef CHsArray<HsWaveStation>	CHsWaveStationArray;
 
@@ -52,6 +69,8 @@ typedef CHsArray<HsWaveStation>	CHsWaveStationArray;
 bool	HsIsCalculatedTag(const CHsString& strTag);
 //	チャンネル nCh の拡張情報から、震源と震央距離を station に入れる。足りなければ bEvent は false のまま
 void	HsSetWaveEvent(const CHsDataMF& data, int nCh, HsWaveStation& station);
+//	発生時刻と走時から、到着の位置(dPPos、dSPos、eArrival)を計算値にする
+void	HsSetTheoryArrival(HsWaveStation& station);
 
 //	3成分のそろう観測点を探し、震央距離の近い順に並べる(分からないものは後ろに、元の順で)。
 //	対象は、拡張情報に位置(lat、lon)か地点名(site)があり、単位が m/s か m/s2 か gal(加速度計)で、周波数が
@@ -66,7 +85,20 @@ enum class EHsWaveRange
 	Auto,		// P波の前から。震源が分からなければ全体
 	View,		// グラフの表示範囲
 	All,		// 全体
+	PWave,		// P波の前 dPreSec 秒から、後 dPostSec 秒まで。P波が分からなければ全体
 };
+
+//---------------------------------------------------------------------------------------------------------------------
+//	目的:	図の時間軸の目盛の種類。設定に番号で保存する
+//---------------------------------------------------------------------------------------------------------------------
+enum class EHsWaveAxis
+{
+	Elapsed,	// P波の到着からの秒。P波が分からなければ図の左端から
+	Clock,		// 時刻
+};
+
+inline constexpr double		HS_WAVE_PRE_MAX		= 3600.0;	// dPreSec、dPostSec の上限 [s]
+inline constexpr double		HS_WAVE_POST_MAX	= 36000.0;
 
 //---------------------------------------------------------------------------------------------------------------------
 //	目的:	速度と変位の求め方
@@ -86,6 +118,8 @@ inline constexpr double		HS_WAVE_AUTO_LOWCUT_SEC	= 100.0;
 struct HsWaveSetting
 {
 	EHsWaveRange	eRange		= EHsWaveRange::Auto;
+	double			dPreSec		= 10.0;		// eRange が PWave のときの、P波の前の長さ [s]。0 以上
+	double			dPostSec	= 60.0;		// 同じく後の長さ [s]。正
 	EHsWaveInteg	eInteg		= EHsWaveInteg::Auto;
 	double			dLowCutSec	= 100.0;	// eInteg が LowCut のとき、積分で、これより長い周期を除く [s]
 	double			dSmoothHz	= 0.4;		// フーリエスペクトルの平滑化の幅(HsFourierSpectrum) [Hz]。0 はしない
@@ -99,6 +133,8 @@ struct HsWaveResult
 {
 	double			dRate		= 0.0;
 	double			dStartSec	= 0.0;				// 波形の先頭(データの先頭からの秒)
+	double			dAxisStart	= 0.0;				// 図の時間軸の範囲(データの先頭からの秒)。記録のない所も含む
+	double			dAxisEnd	= 0.0;
 	bool			bRotated	= false;			// true:N・E・上下に直した。または元から N・E
 	bool			bPartial	= false;			// true:欠測があり、範囲の中の途切れのない一番長い所だけを計算した
 													// (記録の前後の、3成分とも欠測の所は数えない)

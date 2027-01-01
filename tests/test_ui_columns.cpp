@@ -251,6 +251,7 @@ namespace
 		{
 			CMuFTDRDoc&		doc		= frame.GetDoc();
 			HS_CHECK(dlg.GetBook() && dlg.GetBook()->GetSelection() == 1);
+			HS_CHECK(!dlg.FindWindow(CSetupGraphDlg::ID_GRID));		// 「グラフ」タブは、表示するときに作る
 			CSeismicLayoutPanel&	panel	= *dlg.GetSeismicPanel();
 			wxListCtrl&		list	= panel.GetList();
 			HS_CHECK(panel.IsLoaded() && list.GetItemCount() == 12);
@@ -335,7 +336,7 @@ namespace
 			Choose(panel, ID_LAYOUT_COLUMNS, 1);
 			SetText(panel, ID_LAYOUT_ROWS, "25");
 			Push(dlg, wxID_APPLY);
-			dlg.GetBook()->ChangeSelection(0);
+			dlg.GetBook()->SetSelection(0);
 			const int	nRevision	= static_cast<int>(doc.GetRevision(GRAPH_COL1));
 			Push(dlg, wxID_APPLY);
 			HS_CHECK(static_cast<int>(doc.GetRevision(GRAPH_COL1)) > nRevision);
@@ -346,10 +347,12 @@ namespace
 		Menu(frame, ID_VIEW_GRAPH);
 		Setup(frame, [&frame](CSetupGraphDlg& dlg)
 		{
-			HS_CHECK(dlg.GetBook()->GetSelection() == 0 && !dlg.GetSeismicPanel()->IsLoaded());
+			HS_CHECK(dlg.GetBook()->GetSelection() == 0 && !dlg.GetSeismicPanel());
+			const wxSize	size	= dlg.GetSize();
 			dlg.GetBook()->SetSelection(1);
 			Pump();
-			HS_CHECK(dlg.GetSeismicPanel()->IsLoaded());
+			HS_CHECK(dlg.GetSize().x == size.x);		// 切り替えで幅が変わらない
+			HS_CHECK(dlg.GetSeismicPanel() && dlg.GetSeismicPanel()->IsLoaded());
 			Push(dlg, wxID_APPLY);
 			HS_CHECK(frame.GetView() == VIEW_GRAPH_COLUMNS);
 		});
@@ -468,7 +471,7 @@ namespace
 		}
 		Setup(frame, [](CSetupGraphDlg& dlg)
 		{
-			dlg.GetBook()->ChangeSelection(0);
+			dlg.GetBook()->SetSelection(0);
 			Push(dlg, wxID_APPLY);
 		});
 		HS_CHECK(doc.GetCfg(GRAPH_COL1)[nLine].m_nShift == nMax);
@@ -534,9 +537,9 @@ namespace
 				if (bDialog)
 				{
 					Capture(dlg, "dlg_seismic");
-					dlg.GetBook()->ChangeSelection(0);
+					dlg.GetBook()->SetSelection(0);
 					Capture(dlg, "dlg_graph");
-					dlg.GetBook()->ChangeSelection(1);
+					dlg.GetBook()->SetSelection(1);
 					dlg.SetSize(wxSize(1700, 1500));
 					dlg.Layout();
 					Capture(dlg, "dlg_seismic_large");

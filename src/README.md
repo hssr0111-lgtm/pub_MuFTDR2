@@ -32,7 +32,7 @@ plugin ──> import
 
 | 分類 | ファイル |
 |---|---|
-| 起動、設定 | `MainApp`、`SingleInstance`、`AppSettings` |
+| 起動、設定 | `MainApp`、`SingleInstance`、`AppSettings`、`Language`（表示の言語） |
 | メインウィンドウ | `MainFrame`（処理は `MainFrameAnalysis`、`MainFrameBatch`、`MainFrameCommand`（コマンドの表。コマンドはここに1行で加える）、`MainFrameEdit`、`MainFrameEvent`、`MainFrameFile`、`MainFrameGraph`、`MainFrameLine`、`MainFrameMenu`、`MainFrameSave` に分ける）、`CommandBar`、`CommandIds.h`、`DataFileText`、`StatusBar` |
 | 引数 `-convert` の一括変換（画面の部品は進捗だけ） | `FolderConvert` |
 | グラフ | `GraphView`、`GraphRenderer`、`ExtGraphView`、`ExtGraphRenderer`、`MargeGraph` |
@@ -66,6 +66,7 @@ plugin ──> import
 | `HsEventList` | イベント一覧。区間の検索と、区間ごとの値 |
 | `HsSpectrum` | スペクトルの計算と、数値のコピーの表 |
 | `HsSeismicCalc` | 微分、積分、合成、震度の計算。形式に依存しない |
+| `HsPArrival` | 波形からの、P波の到着の検出 |
 | `HsSeismicWave`、`HsSeismicFigure` | 地震波形表示の観測点の検索と計算、図の描画 |
 | `HsTravelTime` | P波とS波の到着の目安の表。地球モデル IASP91 から計算したもの |
 | `HsBatch`、`HsSaveRange` | 一括処理、保存する範囲の換算 |
@@ -115,6 +116,7 @@ TMD以外の形式はプラグインで読む。本体には入っていない�
 | `base/` | `HsString`、`HsStringArray`、`HsArray`、`HsFile` | `include` の `HsString`、`HsArray`、`HsBufferedFile` |
 | | `HsConv`、`HsNumText` | 新規。文字コードの変換と、VC6と同じ数値の文字列化 |
 | | `HsParallel`、`HsCrc32` | 新規。複数のスレッドへの割り振り、CRC-32 |
+| | `HsTranslate` | 新規。画面の文を、言語ファイル（.po）の訳に置き換える |
 | `HsMisc/` | `HsProfile`、`BalloonTip` | `Lib/HsMisc` の `HsProfile`、`HsBalloonHelp` |
 | | `HsProgress` | 新規。進捗の通知と中止の窓口 |
 | `HsMath/` | `HsMathVC6` | 新規。VC6と同じ結果になる数学関数 |

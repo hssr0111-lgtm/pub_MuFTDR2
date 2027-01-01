@@ -19,7 +19,9 @@
 #include <system_error>
 #include <vector>
 
+#include "core/HsPArrival.h"
 #include "core/HsSeismicCalc.h"
+#include "core/HsSeismicLayout.h"
 #include "core/HsSeismicWave.h"
 #include "core/HsTravelTime.h"
 #include "import/HsImportCommon.h"
@@ -964,6 +966,182 @@ namespace
 	}
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	Quake
+	// [機能]	決まった時刻に揺れ始める波形を作る
+	// [引数]	n		: 点数
+	//			dRate	: 周波数 [Hz]
+	//			dOnset	: 揺れ始め [s]。NaN は雑音だけ
+	//			dAmp	: 揺れの振幅。雑音は ±1
+	//			nSeed	: 雑音の種
+	// [戻値]	波形。1000 の片寄りを含む
+	// [備考]	なし
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	std::vector<double> Quake(int64_t n, double dRate, double dOnset, double dAmp, uint32_t nSeed)
+	{
+		std::vector<double>	ad(static_cast<size_t>(n));
+		for (int64_t i = 0; i < n; ++i)
+		{
+			nSeed = nSeed * 1664525u + 1013904223u;
+			const double	t	= static_cast<double>(i) / dRate - dOnset;
+			ad[static_cast<size_t>(i)] = 1000.0 + (nSeed >> 8) / 8388608.0 - 1.0
+				+ (t >= 0.0 ? dAmp * std::exp(-t / 20.0) * std::sin(2.0 * PI * 4.0 * t) : 0.0);
+		}
+		return ad;
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	TestPicks
+	// [機能]	P波の到着の検出を、揺れ始めの分かっている波形で確かめる
+	// [引数]	なし
+	// [戻値]	なし
+	// [備考]	なし
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	void TestPicks()
+	{
+		// 揺れ始めの点=================================================================================
+		double	dWorst	= 0.0;
+		for (const double dRate : { 20.0, 50.0, 100.0, 200.0 })
+		{
+			for (uint32_t nSeed = 1; nSeed <= 20; ++nSeed)
+			{
+				const int64_t				n		= static_cast<int64_t>(60 * dRate);
+				const double				dOnset	= 20.0 + 0.37 * nSeed;
+				const std::vector<double>	ad		= Quake(n, dRate, dOnset, 30.0, nSeed);
+				const int64_t				nPick	= HsPickOnset(ad.data(), n, dRate, 0, n);
+				HS_CHECK(nPick >= 0);
+				dWorst = std::max(dWorst, std::fabs(static_cast<double>(nPick) / dRate - dOnset));
+			}
+		}
+		std::printf("onset error max %.3f s\n", dWorst);
+		HS_CHECK(dWorst <= 0.15);
+		// 見つからない場合
+		const std::vector<double>	noise	= Quake(6000, 100, NAN, 0, 7);
+		const std::vector<double>	quake	= Quake(6000, 100, 30, 30, 7);
+		const std::vector<double>	flat(6000, 5.0);
+		HS_CHECK(HsPickOnset(noise.data(), 6000, 100, 0, 6000) == -1 && HsPickOnset(flat.data(), 6000, 100, 0, 6000) == -1);
+		HS_CHECK(HsPickOnset(quake.data(), 6000, 100, 0, 2500) == -1);		// 探す範囲の後
+		HS_CHECK(HsPickOnset(nullptr, 6000, 100, 0, 6000) == -1 && HsPickOnset(quake.data(), 0, 100, 0, 0) == -1
+			&& HsPickOnset(quake.data(), 6000, NAN, 0, 6000) == -1 && HsPickOnset(quake.data(), 6000, 1, 0, 6000) == -1
+			&& HsPickOnset(quake.data(), 50, 100, 0, 50) == -1);
+
+		// 観測点=======================================================================================
+		constexpr int	N			= 20000;		// 100Hz で 200秒。データの先頭は 2024-03-01T00:00:00
+		const double	adDist[]	= { 60.0, 90.0, 120.0, 150.0, 180.0 };
+		const auto		Network		= [&](CHsDataMF& data, const char* pszEvent, double dEvent, double dExtra)
+		{
+			std::vector<Spec>	all;
+			for (int s = 0; s < 5; ++s)
+			{
+				std::vector<Spec>	a		= Three("XX.P0" + std::to_string(s) + ".00.", N, 100);
+				const double		dOnset	= dEvent + HsTravelTimeP(adDist[s] / (6371.0 * PI / 180.0), 10.0) + dExtra;
+				for (Spec& spec : a)
+				{
+					spec.dDist		= adDist[s];
+					spec.strEvTime	= pszEvent;
+					spec.ad			= Quake(N, 100, s == 4 ? NAN : dOnset, 30.0, 100 + s);		// 最後は雑音だけ
+				}
+				all.insert(all.end(), a.begin(), a.end());
+			}
+			return Make(data, all);
+		};
+		// 発生時刻の秒が分かる地震。揺れは計算値の 1.5秒後
+		CHsDataMF	data;
+		HS_CHECK(Network(data, "2024-03-01T00:00:50", 50.0, 1.5));
+		const CHsWaveStationArray	theory	= Find(data);
+		CHsWaveStationArray			st		= theory;
+		HS_CHECK(st.GetSize() == 5);
+		HsPickArrivals(data, st);
+		for (int s = 0; s < 5 && st.GetSize() == 5; ++s)
+		{
+			const double	dP	= theory[s].dEventPos + theory[s].dPSec;
+			HS_CHECK(!theory[s].bOriginMinute && theory[s].eArrival == EHsArrival::Theory && theory[s].dPPos == dP
+				&& theory[s].dSPos == theory[s].dEventPos + theory[s].dSSec);
+			HS_CHECK(st[s].eArrival == (s == 4 ? EHsArrival::Theory : EHsArrival::Picked) && st[s].dOriginShift == 0.0);
+			HS_CHECK(s == 4 ? st[s].dPPos == dP : Near(st[s].dPPos, dP + 1.5, 0.1));
+			HS_CHECK(Near(st[s].dSPos - st[s].dPPos, st[s].dSSec - st[s].dPSec, 1e-9));
+		}
+		// 秒の分からない地震。本当の発生は 33.7秒後
+		CHsDataMF	minute;
+		HS_CHECK(Network(minute, "2024-03-01T00:01:00", 93.7, 0.0));
+		CHsWaveStationArray	sm	= Find(minute);
+		HS_CHECK(sm.GetSize() == 5 && sm[0].bOriginMinute);
+		HsPickArrivals(minute, sm);
+		for (int s = 0; s < 5 && sm.GetSize() == 5; ++s)
+		{
+			HS_CHECK(sm[s].eArrival == (s == 4 ? EHsArrival::Origin : EHsArrival::Picked));
+			HS_CHECK(Near(sm[s].dOriginShift, 33.7, 0.1) && Near(sm[s].dEventPos, 93.7, 0.1)
+				&& Near(sm[s].dPPos, 93.7 + sm[s].dPSec, 0.15));
+		}
+		// スレッド数によらない。震源のないデータは、そのまま
+		for (const int nThreads : { 1, 3, 8 })
+		{
+			CHsWaveStationArray	sn	= Find(minute);
+			HsPickArrivals(minute, sn, nThreads);
+			for (int s = 0; s < 5 && sn.GetSize() == 5; ++s)
+			{
+				HS_CHECK(sn[s].dPPos == sm[s].dPPos && sn[s].dSPos == sm[s].dSPos && sn[s].eArrival == sm[s].eArrival);
+			}
+		}
+		// 横分割の地点も、同じ位置を使う
+		for (const auto& [pData, pStation] : { std::pair(&data, &st), std::pair(&minute, &sm) })
+		{
+			CHsLayoutPointArray	aPoint;
+			HS_CHECK(HsFindLayoutPoints(*pData, aPoint) && aPoint.GetSize() == 5);
+			int	nSame	= 0;
+			for (int64_t i = 0; i < aPoint.GetSize(); ++i)
+			{
+				for (int64_t k = 0; k < pStation->GetSize(); ++k)
+				{
+					const HsWaveStation&	station	= (*pStation)[k];
+					nSame += aPoint[i].dDistKm == station.dDistKm && Near(aPoint[i].dPPos, station.dPPos, 1e-9)
+						&& Near(aPoint[i].dSPos, station.dSPos, 1e-9) && aPoint[i].dEventPos == station.dEventPos ? 1 : 0;
+				}
+			}
+			HS_CHECK(nSame == 5);
+		}
+		CHsDataMF	none;
+		HS_CHECK(Make(none, Three("XX.NON.00.", N, 100)));
+		CHsWaveStationArray	so	= Find(none);
+		HsPickArrivals(none, so);
+		HS_CHECK(so.GetSize() == 1 && so[0].eArrival == EHsArrival::None && std::isnan(so[0].dPPos) && std::isnan(so[0].dSPos));
+
+		// P波の前後の範囲===============================================================================
+		HsWaveSetting	setting;
+		HsWaveResult	r;
+		setting.eRange		= EHsWaveRange::PWave;
+		setting.dPreSec		= 5.0;
+		setting.dPostSec	= 20.0;
+		const double	dP	= st[0].dPPos;
+		HS_CHECK(HsCalcWave(data, st[0], setting, 0, 0, r) == EHsAnalResult::Ok);
+		HS_CHECK(r.dAxisStart == dP - 5.0 && r.dAxisEnd == dP + 20.0 && Near(r.dStartSec, dP - 5.0, 0.0101)
+			&& r.dStartSec >= r.dAxisStart && std::llabs(r.adAcc[0].GetSize() - 2500) <= 1);
+		// 記録の前と後は、軸だけが広がる
+		setting.dPreSec		= 100.0;
+		setting.dPostSec	= 300.0;
+		HS_CHECK(HsCalcWave(data, st[0], setting, 0, 0, r) == EHsAnalResult::Ok);
+		HS_CHECK(r.dAxisStart == dP - 100.0 && r.dAxisEnd == dP + 300.0 && r.dStartSec == 0.0
+			&& r.adAcc[0].GetSize() == N && !r.bPartial);
+		// P波が分からなければ全体。使えない値
+		HS_CHECK(HsCalcWave(none, so[0], setting, 0, 0, r) == EHsAnalResult::Ok && r.adAcc[0].GetSize() == N
+			&& r.dAxisStart == 0.0 && r.dAxisEnd == (N - 1) / 100.0);
+		for (const double dBad : { -1.0, static_cast<double>(NAN), 1.0e9 })
+		{
+			setting.dPreSec = dBad;
+			HS_CHECK(HsCalcWave(data, st[0], setting, 0, 0, r) == EHsAnalResult::BadArgument);
+		}
+		setting.dPreSec		= 5.0;
+		setting.dPostSec	= 0.0;
+		HS_CHECK(HsCalcWave(data, st[0], setting, 0, 0, r) == EHsAnalResult::BadArgument);
+		// 自動: P波が記録より少し前なら、軸をそこまで広げる
+		HsWaveStation	early	= st[0];
+		early.dPPos	= -8.0;
+		early.dSPos	= 0.0;
+		setting	= HsWaveSetting();
+		HS_CHECK(HsCalcWave(data, early, setting, 0, 0, r) == EHsAnalResult::Ok && r.dStartSec == 0.0
+			&& r.dAxisStart == -10.0);
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	// [関数]	TestLimit
 	// [機能]	1成分の点数の上限を確かめる
 	// [引数]	なし
@@ -1106,6 +1284,7 @@ int main(int argc, char** argv)
 	TestWaveforms();
 	TestRotate();
 	TestLayouts();
+	TestPicks();
 	TestLimit();
 	TestImport();
 	if (argc > 1 && std::strcmp(argv[1], "bench") == 0)

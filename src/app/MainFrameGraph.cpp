@@ -341,6 +341,6 @@ void CMainFrame::SaveSvg()
 	if (!bMade || !safe.Open(strPath.utf8_str()) || !safe.File().Write(abSvg.GetData(), abSvg.GetSize())
 		|| safe.Commit() != EHsCommitResult::Ok)
 	{
-		HsUi().Message(this, strPath + U("\nに保存できませんでした。"), wxICON_EXCLAMATION);
+		HsUi().Message(this, wxString::Format(U("%s\nに保存できませんでした。"), strPath), wxICON_EXCLAMATION);
 	}
 }

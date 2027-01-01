@@ -22,7 +22,9 @@
 #include <wx/stattext.h>
 #include <wx/utils.h>
 
+#include "Dialogs.h"
 #include "WxText.h"
+#include "core/HsPArrival.h"
 #include "lib/HsMeas/HsDateTime.h"
 #include "lib/base/HsNumText.h"
 
@@ -32,6 +34,8 @@ namespace
 	constexpr int	PANE_MIN	= 150;		// 左右の幅の下限 [DIP]
 	constexpr int	SITE_WIDTH	= 80;		// 地点名の欄の幅の下限 [DIP]。長い名前があれば広げる
 	constexpr int	SITE_MARGIN	= 16;		// 地点名の欄の、文字の左右の余白 [DIP]
+	constexpr int	NUMBER_WIDTH	= 60;		// 数値の欄の幅の下限 [DIP]
+	constexpr double	POST_MIN	= 0.1;		// P波の後の長さの下限 [s]
 
 	// 条件の選択肢
 	// 積分で除く周期の選択肢。先頭の2つは自動と気象庁の方法
@@ -261,7 +265,23 @@ CSeismicView::CSeismicView(wxWindow* pParent, const CMuFTDRDoc& doc, CAppSetting
 	astr.Add(U("自動（P波の前から）"));
 	astr.Add(U("グラフの表示範囲"));
 	astr.Add(U("全体"));
+	astr.Add(U("P波の前後"));
 	m_pRange = Choice(ID_SEISMIC_RANGE, "範囲", astr);
+	const auto			Number	= [this, pLeft, pGrid](int nId, const char* pszLabel, double dMin, double dMax)
+	{
+		pGrid->Add(new wxStaticText(pLeft, wxID_ANY, U(pszLabel)), 0, wxALIGN_CENTRE_VERTICAL);
+		CHsNumberText*	pEdit	= new CHsNumberText(pLeft, nId, -1, wxDefaultSize, wxTE_PROCESS_ENTER);
+		pEdit->SetRange(dMin, dMax);
+		pEdit->SetMinSize(wxSize(FromDIP(NUMBER_WIDTH), -1));
+		pGrid->Add(pEdit, 0, wxEXPAND);
+		return pEdit;
+	};
+	m_pPre	= Number(ID_SEISMIC_PRE, "P波の前 [秒]", 0.0, HS_WAVE_PRE_MAX);
+	m_pPost	= Number(ID_SEISMIC_POST, "P波の後 [秒]", POST_MIN, HS_WAVE_POST_MAX);
+	astr.Clear();
+	astr.Add(U("P波からの秒"));
+	astr.Add(U("時刻"));
+	m_pAxis = Choice(ID_SEISMIC_AXIS, "横軸", astr);
 	astr.Clear();
 	astr.Add(U("自動"));
 	astr.Add(U("気象庁の図に合わせる"));
@@ -310,6 +330,19 @@ CSeismicView::CSeismicView(wxWindow* pParent, const CMuFTDRDoc& doc, CAppSetting
 		Bind(wxEVT_CHOICE, &CSeismicView::OnSetting, this, nId);
 	}
 	Bind(wxEVT_CHECKBOX, &CSeismicView::OnSetting, this, ID_SEISMIC_ROTATE);
+	Bind(wxEVT_CHOICE, &CSeismicView::OnAxis, this, ID_SEISMIC_AXIS);
+	for (CHsNumberText* pEdit : { m_pPre, m_pPost })
+	{
+		pEdit->Bind(wxEVT_TEXT_ENTER, [this](wxCommandEvent&) { CommitWindow(); });
+		pEdit->Bind(wxEVT_KILL_FOCUS, [this](wxFocusEvent& event)
+		{
+			event.Skip();
+			if (!IsBeingDeleted())
+			{
+				CommitWindow();
+			}
+		});
+	}
 	m_pList->Bind(wxEVT_LIST_ITEM_SELECTED, &CSeismicView::OnSelect, this);
 	m_pList->Bind(wxEVT_LIST_COL_CLICK, &CSeismicView::OnColumn, this);
 }
@@ -323,6 +356,11 @@ void CSeismicView::ShowSetting()
 		: static_cast<int>(setting.eInteg));
 	m_pSmooth->SetSelection(Nearest(SMOOTH, setting.dSmoothHz));
 	m_pRotate->SetValue(setting.bRotate);
+	m_pPre->SetNumber(setting.dPreSec);
+	m_pPost->SetNumber(setting.dPostSec);
+	m_pPre->Enable(setting.eRange == EHsWaveRange::PWave);
+	m_pPost->Enable(setting.eRange == EHsWaveRange::PWave);
+	m_pAxis->SetSelection(static_cast<int>(m_settings.m_eWaveAxis));
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -335,7 +373,10 @@ void CSeismicView::ShowSetting()
 void CSeismicView::OnSetting(wxCommandEvent& WXUNUSED(event))
 {
 	HsWaveSetting&	setting	= m_settings.m_seismic;
-	setting.eRange		= static_cast<EHsWaveRange>(std::clamp(m_pRange->GetSelection(), 0, 2));
+	setting.eRange		= static_cast<EHsWaveRange>(std::clamp(m_pRange->GetSelection(), 0,
+		static_cast<int>(EHsWaveRange::PWave)));
+	m_pPre->Enable(setting.eRange == EHsWaveRange::PWave);
+	m_pPost->Enable(setting.eRange == EHsWaveRange::PWave);
 	const int	nInteg	= std::max(m_pLowCut->GetSelection(), 0);
 	setting.eInteg		= nInteg < INTEG_METHODS ? static_cast<EHsWaveInteg>(nInteg) : EHsWaveInteg::LowCut;
 	if (nInteg >= INTEG_METHODS)
@@ -346,6 +387,39 @@ void CSeismicView::OnSetting(wxCommandEvent& WXUNUSED(event))
 	setting.bRotate		= m_pRotate->GetValue();
 	m_bCalc = true;
 	UpdateView();
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CSeismicView::CommitWindow
+// [機能]	P波の前後の長さを設定に覚えて、変わっていれば計算し直す
+// [引数]	なし
+// [戻値]	なし
+// [備考]	欄を触っていなければ、表示の丸めで値を変えない
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CSeismicView::CommitWindow()
+{
+	HsWaveSetting&	setting	= m_settings.m_seismic;
+	const double	dPre	= m_pPre->GetNumber(setting.dPreSec);
+	const double	dPost	= m_pPost->GetNumber(setting.dPostSec);
+	const bool		bSame	= dPre == setting.dPreSec && dPost == setting.dPostSec;
+	setting.dPreSec		= dPre;
+	setting.dPostSec	= dPost;
+	m_pPre->SetNumber(dPre);
+	m_pPost->SetNumber(dPost);
+	if (!bSame)
+	{
+		m_bCalc = true;
+		UpdateView();
+	}
+}
+
+// 横軸の種類を変える。計算はし直さず、描き直す
+void CSeismicView::OnAxis(wxCommandEvent& WXUNUSED(event))
+{
+	m_settings.m_eWaveAxis	= m_pAxis->GetSelection() == static_cast<int>(EHsWaveAxis::Clock) ? EHsWaveAxis::Clock
+		: EHsWaveAxis::Elapsed;
+	m_content.caption.eAxis	= m_settings.m_eWaveAxis;
+	m_pFigure->SetContent(m_bFigure ? &m_content : nullptr, m_strError);
 }
 
 // データが変わったことを知らせる
@@ -372,6 +446,7 @@ void CSeismicView::FindStations()
 		m_aStation.RemoveAll();
 	}
 	m_bSearch	= false;
+	m_bPick		= !m_aStation.IsEmpty();
 	m_bList		= true;
 }
 
@@ -392,6 +467,13 @@ bool CSeismicView::HasStations()
 void CSeismicView::UpdateView()
 {
 	FindStations();
+	// P波の検出は全部の波形を読むので、画面を表示するときにする
+	if (m_bPick)
+	{
+		wxBusyCursor	cursor;
+		HsPickArrivals(m_doc.GetData(), m_aStation);
+		m_bPick = false;
+	}
 	if (m_bList)
 	{
 		FillList();
@@ -532,34 +614,49 @@ void CSeismicView::OnColumn(wxListEvent& event)
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 // [関数]	CSeismicView::MakeCaption
-// [機能]	波形の先頭の日時を作る
-// [引数]	caption		: 格納先
-//			dStartSec	: 波形の先頭(データの先頭からの秒)
+// [機能]	時間軸の左端と、P波からの秒の 0 の日時を作る
+// [引数]	caption	: 格納先
+//			station	: 観測点
+//			result	: 計算の結果
 // [戻値]	なし
 // [備考]	計測開始日時がないデータは、先頭からの秒を書く
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-void CSeismicView::MakeCaption(HsSeismicCaption& caption, double dStartSec) const
+void CSeismicView::MakeCaption(HsSeismicCaption& caption, const HsWaveStation& station,
+	const HsWaveResult& result) const
 {
 	const CHsDataMF&	data	= m_doc.GetData();
-	double	dTime	= dStartSec;		// 0時からの秒
 	int		nYear = 0, nMonth = 0, nDay = 0, nHour = 0, nMin = 0;
 	double	dSec	= 0.0;
-	int64_t	nNs		= 0;
-	if (HsHasDateTime(data) && data.GetStartTime(nYear, nMonth, nDay, nHour, nMin, dSec)
-		&& HsElapsedNs(data.GetRate(), data.GetRateType(), 1, nNs) && nNs > 0)
+	const bool	bDate	= HsHasDateTime(data) && data.GetStartTime(nYear, nMonth, nDay, nHour, nMin, dSec);
+	// データの先頭から dPos 秒の日時
+	const auto	DateText	= [&](double dPos, const CHsDateTimeStyle& style)
 	{
-		const int64_t	nPos	= std::llround(dStartSec * 1e9 / static_cast<double>(nNs));
-		caption.strStart	= HsFormatDateTime(data, nPos, m_settings.m_dateStyle);
-		dTime				+= nHour * 3600.0 + nMin * 60.0 + dSec;
-	}
-	else
+		if (bDate)
+		{
+			return HsFormatElapsedDateTime(data, std::llround(dPos * 1e6) * 1000, style);
+		}
+		CHsString	str;
+		str.Format(HsTr("開始から %s 秒"), HsFormatG(dPos, 10).GetData());
+		return str;
+	};
+	// P波の到着は、1秒に満たない桁も書く
+	CHsDateTimeStyle	zero	= m_settings.m_dateStyle;
+	if (zero.m_nSubSecond == 0)
 	{
-		caption.strStart.Format("開始から %s 秒", HsFormatG(dStartSec, 10).GetData());
+		zero.m_nSubSecond = 1;
 	}
-	dTime					= std::fmod(dTime, 86400.0);
+	caption.strStart	= DateText(result.dAxisStart, m_settings.m_dateStyle);
+	caption.strZero		= DateText(std::isnan(station.dPPos) ? result.dAxisStart : station.dPPos, zero);
+	double	dTime		= result.dAxisStart + (bDate ? nHour * 3600.0 + nMin * 60.0 + dSec : 0.0);	// 0時からの秒
+	dTime				= std::fmod(dTime, 86400.0);
+	if (dTime < 0.0)
+	{
+		dTime += 86400.0;
+	}
 	const double	dMinute	= std::floor((dTime + 1e-6) / 60.0);
 	caption.nStartMinute	= static_cast<int>(dMinute) % 1440;
 	caption.dStartOfMinute	= std::max(dTime - dMinute * 60.0, 0.0);
+	caption.eAxis			= m_settings.m_eWaveAxis;
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -594,7 +691,7 @@ void CSeismicView::Calculate()
 		if (eResult == EHsAnalResult::Ok)
 		{
 			m_content.station			= m_aStation[nStation];
-			MakeCaption(m_content.caption, m_content.result.dStartSec);
+			MakeCaption(m_content.caption, m_content.station, m_content.result);
 			m_content.caption.dSmoothHz	= setting.dSmoothHz;
 			m_bFigure					= true;
 		}

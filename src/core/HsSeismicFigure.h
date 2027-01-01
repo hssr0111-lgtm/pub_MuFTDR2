@@ -13,9 +13,11 @@
 //---------------------------------------------------------------------------------------------------------------------
 struct HsSeismicCaption
 {
-	CHsString	strStart;		// 波形の先頭の日時
-	double		dStartOfMinute	= 0.0;	// その日時の秒(0 以上 60 未満)。横軸の数値に使う
-	int			nStartMinute	= 0;	// その日時の0時からの分(0～1439)。分や時の刻みの横軸に使う
+	CHsString	strStart;		// 時間軸の左端(result.dAxisStart)の日時
+	CHsString	strZero;		// P波からの秒の軸で 0 になる日時(P波が分からなければ左端)。空なら strStart
+	double		dStartOfMinute	= 0.0;	// 左端の日時の秒(0 以上 60 未満)。時刻の横軸に使う
+	int			nStartMinute	= 0;	// 左端の日時の0時からの分(0～1439)
+	EHsWaveAxis	eAxis			= EHsWaveAxis::Elapsed;	// 時間軸の目盛の種類
 	double		dSmoothHz		= 0.4;	// フーリエスペクトルの平滑化の幅 [Hz]。0 はなし
 };
 

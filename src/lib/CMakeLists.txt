@@ -20,6 +20,8 @@ add_library(hs_lib STATIC
 	base/HsString.cpp
 	base/HsString.h
 	base/HsStringArray.h
+	base/HsTranslate.cpp
+	base/HsTranslate.h
 	HsFuncParser/HsFuncParser.cpp
 	HsFuncParser/HsFuncParser.h
 	HsFuncParser/HsFuncParserFunc.cpp

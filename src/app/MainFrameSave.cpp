@@ -123,12 +123,12 @@ namespace
 		{
 		case EHsTmdTextItem::StartTime:			return U("計測開始日時");
 		case EHsTmdTextItem::MeasDeviceName:	return U("計測装置名");
-		case EHsTmdTextItem::Comment:			return U("コメント") + wxString::Format("%d", issue.nIndex + 1);
-		case EHsTmdTextItem::DeviceName:		return ChannelName(data, issue.nIndex) + U(" の計測装置");
-		case EHsTmdTextItem::TagName:			return ChannelName(data, issue.nIndex) + U(" のデータタグ");
-		case EHsTmdTextItem::DataName:			return ChannelName(data, issue.nIndex) + U(" のデータ名称");
-		case EHsTmdTextItem::Unit:				return ChannelName(data, issue.nIndex) + U(" の単位");
-		default:								return ChannelName(data, issue.nIndex) + U(" の計測単位");
+		case EHsTmdTextItem::Comment:			return wxString::Format(U("コメント%d"), issue.nIndex + 1);
+		case EHsTmdTextItem::DeviceName:		return wxString::Format(U("%s の計測装置"), ChannelName(data, issue.nIndex));
+		case EHsTmdTextItem::TagName:			return wxString::Format(U("%s のデータタグ"), ChannelName(data, issue.nIndex));
+		case EHsTmdTextItem::DataName:			return wxString::Format(U("%s のデータ名称"), ChannelName(data, issue.nIndex));
+		case EHsTmdTextItem::Unit:				return wxString::Format(U("%s の単位"), ChannelName(data, issue.nIndex));
+		default:								return wxString::Format(U("%s の計測単位"), ChannelName(data, issue.nIndex));
 		}
 	}
 }
@@ -161,8 +161,8 @@ bool CMainFrame::ConfirmSaveChanges()
 	}
 	CBusyFlag		busy(m_bBusy);		// 確認の間に別の操作を始めない
 	const wxString	strPath	= ToWx(m_doc.GetPath());
-	const int		nAnswer	= HsUi().AskSave(this, (strPath.empty() ? U("無題") : strPath)
-		+ U(" への変更内容を保存しますか?"));
+	const int		nAnswer	= HsUi().AskSave(this, wxString::Format(U("%s への変更内容を保存しますか?"),
+		strPath.empty() ? U("無題") : strPath));
 	return nAnswer == wxNO || (nAnswer == wxYES && Save());
 }
 
@@ -215,7 +215,7 @@ wxString CMainFrame::AskTmdPath(const char* pszTitle, int& nFilter)
 		strPath += ".tmd";
 		// 選択の画面の上書き確認は、拡張子を足す前の名前に対するもの
 		if (wxFileName::FileExists(strPath)
-			&& !HsUi().ConfirmNo(this, strPath + "\n" + U("は既にあります。上書きしますか。")))
+			&& !HsUi().ConfirmNo(this, wxString::Format(U("%s\nは既にあります。上書きしますか。"), strPath)))
 		{
 			return wxString();
 		}
@@ -375,8 +375,8 @@ bool CMainFrame::WriteTmd(const wxString& strFull, const HsTmdSaveOption& option
 	EHsSaveResult	eResult;
 	{
 		wxBusyCursor	cursor;
-		CProgressBox	progress(this, U("バイナリファイル(") + U(CompressName(option.nCompress)) + U(")で保存"),
-			strFull + U(" へ保存中"), &CUiHost::OnSaveProgress);
+		CProgressBox	progress(this, wxString::Format(U("バイナリファイル(%s)で保存"), U(CompressName(option.nCompress))),
+			wxString::Format(U("%s へ保存中"), strFull), &CUiHost::OnSaveProgress);
 		eResult = m_doc.SaveTmd(strFull.utf8_str(), option, &progress);
 	}
 	if (eResult != EHsSaveResult::Ok)
@@ -541,7 +541,7 @@ void CMainFrame::SaveText()
 	{
 		strPath += ".csv";
 		if (wxFileName::FileExists(strPath)
-			&& !HsUi().ConfirmNo(this, strPath + "\n" + U("は既にあります。上書きしますか。")))
+			&& !HsUi().ConfirmNo(this, wxString::Format(U("%s\nは既にあります。上書きしますか。"), strPath)))
 		{
 			return;
 		}
@@ -551,8 +551,8 @@ void CMainFrame::SaveText()
 
 	// 文字のチェック-------------------------------------------------------------------------------
 	const int	nLost	= HsCheckSaveText(data);
-	if (nLost >= 0 && !HsUi().ConfirmNo(this, ChannelName(data, nLost) + "\n"
-		+ U("などに、Shift_JISで表せない文字があります('?' になります)。このまま保存しますか。")))
+	if (nLost >= 0 && !HsUi().ConfirmNo(this, wxString::Format(
+		U("%s\nなどに、Shift_JISで表せない文字があります('?' になります)。このまま保存しますか。"), ChannelName(data, nLost))))
 	{
 		return;
 	}
@@ -567,7 +567,7 @@ void CMainFrame::SaveText()
 	EHsSaveResult	eResult;
 	{
 		wxBusyCursor	cursor;
-		CProgressBox	progress(this, U("テキスト保存中"), strPath + U(" へ保存中"), &CUiHost::OnSaveProgress);
+		CProgressBox	progress(this, U("テキスト保存中"), wxString::Format(U("%s へ保存中"), strPath), &CUiHost::OnSaveProgress);
 		eResult = HsSaveText(data, strPath.utf8_str(), option, &progress);
 	}
 	if (eResult != EHsSaveResult::Ok)

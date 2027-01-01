@@ -6,6 +6,7 @@
 //	作成		:	2026/12/25	渡辺　裕朗
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -14,9 +15,13 @@
 
 #include <wx/app.h>
 #include <wx/bitmap.h>
+#include <wx/checkbox.h>
+#include <wx/button.h>
 #include <wx/dcmemory.h>
 #include <wx/image.h>
 #include <wx/log.h>
+#include <wx/radiobut.h>
+#include <wx/stattext.h>
 #ifdef _WIN32
 #include <wx/msw/wrapwin.h>
 #endif
@@ -193,6 +198,35 @@ inline void HsTestShow([[maybe_unused]] wxTopLevelWindow& win)
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	HsTestClip
+// [機能]	文字が部品に収まっていない所を出力する
+// [引数]	win		: 調べるウィンドウ。中の部品も調べる
+// [戻値]	なし
+// [備考]	言語を指定したとき(HsTestGuiMain)だけ使う。訳の長さを確かめるため
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+inline void HsTestClip(wxWindow& win)
+{
+	for (wxWindow* pChild : win.GetChildren())
+	{
+		if (!pChild->IsShownOnScreen())
+		{
+			continue;
+		}
+		const bool	bText	= wxDynamicCast(pChild, wxStaticText) || wxDynamicCast(pChild, wxButton)
+			|| wxDynamicCast(pChild, wxCheckBox) || wxDynamicCast(pChild, wxRadioButton);
+		const int	nWidth	= bText ? pChild->GetTextExtent(wxControl::RemoveMnemonics(pChild->GetLabel())).x : 0;
+		const wxRect	rect	= pChild->GetRect();
+		// 改行のある文は、全体の幅が分からないので、はみ出しだけを見る
+		if (bText && ((nWidth > rect.width && !pChild->GetLabel().Contains("\n")) || rect.GetRight() >= win.GetClientSize().x + 1))
+		{
+			std::printf("CLIP %s: %s (%d > %d)\n", static_cast<const char*>(wxGetTopLevelParent(&win)->GetLabel().utf8_str()),
+				static_cast<const char*>(pChild->GetLabel().utf8_str()), nWidth, rect.width);
+		}
+		HsTestClip(*pChild);
+	}
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 // [関数]	HsTestSnap
 // [機能]	表示中のウィンドウの内容をビットマップに写す
 // [引数]	win		: 対象のウィンドウ
@@ -202,6 +236,10 @@ inline void HsTestShow([[maybe_unused]] wxTopLevelWindow& win)
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 inline void HsTestSnap(wxWindow& win, wxMemoryDC& dc)
 {
+	if (HsTr("保存") != std::string("保存"))
+	{
+		HsTestClip(win);
+	}
 #ifdef _WIN32
 	::PrintWindow(static_cast<HWND>(win.GetHandle()), static_cast<HDC>(dc.GetHDC()), 0);
 #else
@@ -290,6 +328,12 @@ inline int HsTestGuiMain(int argc, char** argv, CUiHost& ui, void (*pRun)(), boo
 	if (argc >= 3 && std::strcmp(argv[1], "--png") == 0)
 	{
 		g_strHsTestPng = wxString(argv[2]);
+	}
+	// 環境変数 HS_TEST_LANG に言語ファイルがあれば、その言語で動かす。訳した画面の画像を見るためで、
+	// 日本語の文を調べる試験は失敗する。指定がなければ、PC の言語によらず日本語
+	if (const char* psz = std::getenv("HS_TEST_LANG"))
+	{
+		HS_CHECK(HsLoadLanguage(psz));
 	}
 	// wxWidgets の初期化---------------------------------------------------------------------------
 	int	nArgc	= 1;

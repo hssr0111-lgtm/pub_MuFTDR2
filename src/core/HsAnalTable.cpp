@@ -11,6 +11,7 @@
 
 #include "lib/HsMeas/HsValueText.h"
 #include "lib/base/HsNumText.h"
+#include "lib/base/HsTranslate.h"
 
 namespace
 {
@@ -94,7 +95,7 @@ namespace
 	{
 		if (nIndex == STAT_DATE)
 		{
-			return nPart == 1 ? "平均開始位置(日時)" : "";
+			return nPart == 1 ? HsTr("平均開始位置(日時)") : "";
 		}
 		if (nIndex < HS_STAT_CONDS)
 		{
@@ -102,7 +103,7 @@ namespace
 			{
 				"平均開始位置(データ)", "平均区間(データ)", "平均開始位置(時間)", "平均区間(時間)",
 			};
-			if (nPart == 1)		return NAME[nIndex];
+			if (nPart == 1)		return HsTr(NAME[nIndex]);
 			if (nPart == 2 && nIndex >= 2)		return result.GetRateUnit();
 			return CHsString();
 		}
@@ -136,7 +137,7 @@ namespace
 			const CHsScaleData&	channel	= result.GetChannel(nIndex - HS_STAT_CONDS);
 			if (channel.GetDataType() == HS_TMD_TYPE_TIME || channel.GetDataType() == HS_TMD_TYPE_TIME2)
 			{
-				return HsFormatValue(channel, dV, NO_DATA);
+				return HsFormatValue(channel, dV, HsTr(NO_DATA));
 			}
 			nDigit	= channel.GetDigit();
 			fMin	= channel.GetMinLimit();
@@ -147,7 +148,7 @@ namespace
 		// 有効範囲の確認---------------------------------------------------------------------------
 		if (!(fMin < fMax && dV > fMin && dV < fMax))
 		{
-			return NO_DATA;
+			return HsTr(NO_DATA);
 		}
 		// 条件列の時刻は、隣の点と区別できる桁数にする
 		if (bCond && nIndex >= 2)
@@ -225,9 +226,9 @@ CHsString CHsStatTable::GetText(int64_t nRow, int nCol) const
 	// 見出しの行===================================================================================
 	if (y == 0)
 	{
-		if (x == 0)		return HEAD_TAG;
-		if (x == 1)		return HEAD_NAME;
-		if (x == 2)		return HEAD_UNIT;
+		if (x == 0)		return HsTr(HEAD_TAG);
+		if (x == 1)		return HsTr(HEAD_NAME);
+		if (x == 2)		return HsTr(HEAD_UNIT);
 		return Number(x - 2);
 	}
 	// 項目の行=====================================================================================
@@ -341,11 +342,11 @@ CHsString CHsIntegTable::GetText(int64_t nRow, int nCol) const
 	const bool	bDate	= nDate > 0 && x == -1;		// 日時の列
 	if (nRow == 0)
 	{
-		if (bDate)		return "開始日時";
-		if (x < 0)		return "データ";
-		if (x == 0)		return HEAD_TAG;
-		if (x == 1)		return HEAD_NAME;
-		if (x == 2)		return HEAD_UNIT;
+		if (bDate)		return HsTr("開始日時");
+		if (x < 0)		return HsTr("データ");
+		if (x == 0)		return HsTr(HEAD_TAG);
+		if (x == 1)		return HsTr(HEAD_NAME);
+		if (x == 2)		return HsTr(HEAD_UNIT);
 		return m_result.GetStepName(x - 3);
 	}
 	// 値の行。位置ごとに全項目が並ぶ===============================================================
@@ -442,7 +443,7 @@ CHsString HsStatAllCopyText(const CHsStatResult& result, int nTypes, int nSkip, 
 		{
 			if (bFixed)
 			{
-				str += CHsString(HEAD_TAG) + "\t" + HEAD_NAME + "\t" + HEAD_UNIT + "\t";
+				str += CHsString(HsTr(HEAD_TAG)) + "\t" + HsTr(HEAD_NAME) + "\t" + HsTr(HEAD_UNIT) + "\t";
 			}
 			str += '1';
 			for (int64_t i = 1; i < result.GetSegmentCount(); ++i)

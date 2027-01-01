@@ -1,0 +1,3707 @@
+# MuFTDR2 Français
+# 機械で訳したもので、この言語を使う人はまだ見ていない。誤りは Issues で知らせてください
+# Machine translation, not yet reviewed by a native speaker. Please report errors in Issues
+msgid ""
+msgstr ""
+"Project-Id-Version: MuFTDR2\n"
+"Language: fr\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"X-Language-Name: Français\n"
+
+msgid " Shift_JISで表せない文字 ('?' になります)"
+msgstr " Caractères absents de Shift_JIS (deviennent '?')"
+
+msgid " [振り切れ]"
+msgstr " [écrêté]"
+
+msgid " 太字"
+msgstr " Gras"
+
+msgid " 斜体"
+msgstr " Italique"
+
+msgid " 長すぎる文字列 (後ろを捨てます)"
+msgstr " Textes trop longs (la fin est coupée)"
+
+msgid "%.6g 秒ごと"
+msgstr "toutes les %.6g s"
+
+msgid "%d ch x %lld ステップ"
+msgstr "%d voies x %lld pas"
+
+msgid "%d チャンネルを追加しました。"
+msgstr "%d voies ajoutées."
+
+msgid "%d 件を変換しました。"
+msgstr "%d fichiers convertis."
+
+msgid "%d 件中 %d 件を処理しました。"
+msgstr "Sur %d fichiers, %d ont été traités."
+
+msgid "%d 件中 %d 件を追加しました。"
+msgstr "Sur %d fichiers, %d ont été ajoutés."
+
+msgid "%d 列目の TAG は、ほかと重ならない 32 文字までの英数字と _ にしてください（TIME は使えません）。"
+msgstr "Colonne %d : le TAG doit être un nom unique de 32 caractères au plus (lettres, chiffres et _) ; TIME est interdit."
+
+msgid "%d 列目の下限は、上限より小さくしてください。"
+msgstr "Colonne %d : la limite basse doit être inférieure à la limite haute."
+
+msgid "%d 行目: %s"
+msgstr "Ligne %d : %s"
+
+msgid "%dステップのブランクデータを追加します。よろしいですか？"
+msgstr "%d pas vides vont être ajoutés. Continuer ?"
+
+msgid "%d日"
+msgstr "Jour %d"
+
+msgid "%d点"
+msgstr "%d points"
+
+msgid "%d番目のデータ処理中"
+msgstr "Traitement de la donnée %d"
+
+msgid "%d番目の欄には 0.1～10.0 を指定してください。"
+msgstr "Champ %d : indiquez une valeur de 0.1 à 10.0."
+
+msgid "%d行目: %s"
+msgstr "Ligne %d : %s"
+
+msgid "%g から %g までの数字を入力してください。"
+msgstr "Saisissez un nombre de %g à %g."
+
+msgid "%g 秒より長い"
+msgstr "Plus de %g s"
+
+msgid "%lld ～ %lld 行目を表示(全 %lld 行)"
+msgstr "Lignes %lld à %lld affichées (sur %lld)"
+
+msgid "%s  P波の到着からの秒"
+msgstr "%s  Secondes depuis l'arrivée P"
+
+msgid "%s (ﾄﾞﾗｲﾌﾞ%s:)使用可能"
+msgstr "%s disponibles (lecteur %s:)"
+
+msgid "%s のデータタグ"
+msgstr "Tag de données de %s"
+
+msgid "%s のデータ名称"
+msgstr "Nom des données de %s"
+
+msgid "%s の単位"
+msgstr "Unité de %s"
+
+msgid "%s の計測単位"
+msgstr "Unité de mesure de %s"
+
+msgid "%s の計測装置"
+msgstr "Appareil de %s"
+
+msgid "%s への変更内容を保存しますか?"
+msgstr "Enregistrer les modifications de %s ?"
+
+msgid "%s へデータ結合中"
+msgstr "Jonction des données à %s"
+
+msgid "%s へ保存中"
+msgstr "Enregistrement dans %s"
+
+msgid "%s 中 %s 使用可能"
+msgstr "%s au total, %s disponibles"
+
+msgid "%s 使用中"
+msgstr "%s utilisés"
+
+msgid "%s\nなどに、Shift_JISで表せない文字があります('?' になります)。このまま保存しますか。"
+msgstr "%s\net peut-être d'autres contiennent des caractères absents de Shift_JIS (ils deviennent '?'). Enregistrer quand même ?"
+
+msgid "%s\nに保存できませんでした。"
+msgstr "Impossible d'enregistrer dans\n%s"
+
+msgid "%s\nに書けません。"
+msgstr "Impossible d'écrire dans\n%s"
+
+msgid "%s\nの読み込みに失敗しました"
+msgstr "Échec de la lecture de\n%s"
+
+msgid "%s\nはテキストではありません。"
+msgstr "Ce n'est pas un fichier texte :\n%s"
+
+msgid "%s\nはテキストではないので、変えません。"
+msgstr "Ce n'est pas un fichier texte, il ne sera pas modifié :\n%s"
+
+msgid "%s\nは既にあります。上書きしますか。"
+msgstr "Ce fichier existe déjà. L'écraser ?\n%s"
+
+msgid "%s\nは空のファイルです。"
+msgstr "Ce fichier est vide :\n%s"
+
+msgid "%s\nを読めないか、大きすぎます。"
+msgstr "Ce fichier est illisible ou trop grand :\n%s"
+
+msgid "%s\nを開けません。"
+msgstr "Impossible d'ouvrir\n%s"
+
+msgid "%s　FFT %s　%s窓"
+msgstr "%s   FFT %s   fenêtre %s"
+
+msgid "%s　FFT %s　窓なし"
+msgstr "%s   FFT %s   sans fenêtre"
+
+msgid "%s　欠測のため一部だけを計算"
+msgstr "%s   Calcul partiel (données manquantes)"
+
+msgid "%sを処理中"
+msgstr "Traitement de %s"
+
+msgid "(不明)"
+msgstr "(inconnu)"
+
+msgid "-1 以上の整数"
+msgstr "Entier de -1 ou plus"
+
+msgid "-平滑化"
+msgstr "_lisse"
+
+msgid "0から"
+msgstr "Depuis 0"
+
+msgid "0で割りました"
+msgstr "Division par zéro"
+
+msgid "0秒 = %s"
+msgstr "0 s = %s"
+
+msgid "0～100 の整数"
+msgstr "Entier de 0 à 100"
+
+msgid "0～32767 の整数"
+msgstr "Entier de 0 à 32767"
+
+msgid "1 から 4294967295 の間の整数を入力してください。"
+msgstr "Saisissez un entier de 1 à 4294967295."
+
+msgid "1 から 999 までの整数を入力してください。"
+msgstr "Saisissez un entier de 1 à 999."
+
+msgid "1 成分"
+msgstr "1 composante"
+
+msgid "1 ﾍﾟｰｼﾞ(&T)"
+msgstr "&1 page"
+
+msgid "1ステップのデータが4097バイトを超えるため、この方式では圧縮できません。高速圧縮か非圧縮で保存してください。"
+msgstr "Un pas dépasse 4097 octets : cette méthode ne peut pas le compresser. Enregistrez en compression rapide ou sans compression."
+
+msgid "1ステップのバイト数が奇数のため、この方式で圧縮するとデータが失われます。高速圧縮か非圧縮で保存してください。"
+msgstr "Un pas a un nombre impair d'octets : cette méthode perdrait des données. Enregistrez en compression rapide ou sans compression."
+
+msgid "1列の地点数"
+msgstr "Stations par colonne"
+
+msgid "1～%d の層の番号"
+msgstr "Numéro de couche de 1 à %d"
+
+msgid "1～1000 の整数"
+msgstr "Entier de 1 à 1000"
+
+msgid "2 成分"
+msgstr "2 composantes"
+
+msgid "2 ﾍﾟｰｼﾞ(&T)"
+msgstr "&2 pages"
+
+msgid "2次元頻度"
+msgstr "Fréquence 2D"
+
+msgid "3 成分"
+msgstr "3 composantes"
+
+msgid "3:秒"
+msgstr "3 : secondes"
+
+msgid "4:分"
+msgstr "4 : minutes"
+
+msgid "5:時"
+msgstr "5 : heures"
+
+msgid "6:日"
+msgstr "6 : jours"
+
+msgid "7:週"
+msgstr "7 : semaines"
+
+msgid "A4 横"
+msgstr "A4 paysage"
+
+msgid "A4 縦"
+msgstr "A4 portrait"
+
+msgid "A比= %g\n"
+msgstr "Ratio A = %g\n"
+
+msgid "BLOSC2 圧縮で間引かずに保存すれば、小さいまま保存できます。"
+msgstr "En compression BLOSC2 sans décimation, le fichier reste petit."
+
+msgid "BLOSC2圧縮"
+msgstr "Compression BLOSC2"
+
+msgid "BLOSC2圧縮ファイル、旧版では開けません(*.tmd)|*.tmd|無圧縮ファイル(*.tmd)|*.tmd|圧縮ファイル NIFSQ(*.tmd)|*.tmd"
+msgstr "Compressé BLOSC2, illisible par les anciennes versions (*.tmd)|*.tmd|Non compressé (*.tmd)|*.tmd|Compressé NIFSQ (*.tmd)|*.tmd"
+
+msgid "B比= %g\n"
+msgstr "Ratio B = %g\n"
+
+msgid "CSV が count より多くあります(%d / %ld)。"
+msgstr "Il y a plus de CSV que count (%d / %ld)."
+
+msgid "CSV が足りません(%d / %ld)。"
+msgstr "Des CSV manquent (%d / %ld)."
+
+msgid "CSV の読込設定を作る(&V)..."
+msgstr "Config. de &lecture CSV..."
+
+msgid "CSVに保存..."
+msgstr "Enregistrer en CSV..."
+
+msgid "CSVファイル(*.csv)|*.csv|All Files(*.*)|*.*"
+msgstr "Fichiers CSV (*.csv)|*.csv|Tous les fichiers (*.*)|*.*"
+
+msgid "Excel の日時"
+msgstr "Date/heure Excel"
+
+msgid "FFT(ハイパス)"
+msgstr "FFT (passe-haut)"
+
+msgid "FFT(バンドパス)"
+msgstr "FFT (passe-bande)"
+
+msgid "FFT(ローパス)"
+msgstr "FFT (passe-bas)"
+
+msgid "FFTの点数"
+msgstr "Points FFT"
+
+msgid "M%.1f　深さ %.0f km　震央距離 %.1f km"
+msgstr "M%.1f   Prof. %.0f km   Distance épicentrale %.1f km"
+
+msgid "MF_TXT のプラグインがありません。plugins フォルダーを確認してください。"
+msgstr "Le plugin MF_TXT est introuvable. Vérifiez le dossier plugins."
+
+msgid "MF_TXT.cfg が大きくなりすぎるので、保存できません。"
+msgstr "MF_TXT.cfg deviendrait trop grand : enregistrement impossible."
+
+msgid "MuFTDR2を複数起動しない"
+msgstr "Ne pas lancer plusieurs MuFTDR2"
+
+msgid "M不明　深さ %.0f km　震央距離 %.1f km"
+msgstr "M inconnu   Prof. %.0f km   Distance épicentrale %.1f km"
+
+msgid "NIFSQ圧縮"
+msgstr "Compression NIFSQ"
+
+msgid "OK時に再計算"
+msgstr "Recalculer sur OK"
+
+msgid "OK時に実行"
+msgstr "Exécuter sur OK"
+
+msgid "P波: %s"
+msgstr "Onde P : %s"
+
+msgid "P波: %s（発生時刻を波形から %+.1f 秒補正）"
+msgstr "Onde P : %s (heure d'origine corrigée de %+.1f s d'après le signal)"
+
+msgid "P波: %s（発生時刻を波形から補正）"
+msgstr "Onde P : %s (heure d'origine corrigée d'après le signal)"
+
+msgid "P波からの秒"
+msgstr "Secondes depuis P"
+
+msgid "P波の到着から %s"
+msgstr "%s depuis l'arrivée P"
+
+msgid "P波の到着から %s  "
+msgstr "%s depuis l'arrivée P  "
+
+msgid "P波の到着からの秒"
+msgstr "Secondes depuis l'arrivée P"
+
+msgid "P波の到着にそろえる"
+msgstr "Aligner sur l'arrivée P"
+
+msgid "P波の前 [秒]"
+msgstr "Avant P [s]"
+
+msgid "P波の前後"
+msgstr "Autour de P"
+
+msgid "P波の後 [秒]"
+msgstr "Après P [s]"
+
+msgid "P波・S波の線"
+msgstr "Lignes des ondes P et S"
+
+msgid "SVGで保存..."
+msgstr "Enregistrer en SVG..."
+
+msgid "SVGとして保存"
+msgstr "Enregistrer en SVG"
+
+msgid "SVGとして保存..."
+msgstr "Enregistrer en SVG..."
+
+msgid "Shift_JISで表せない文字は '?' にして保存しました。"
+msgstr "Les caractères absents de Shift_JIS ont été enregistrés comme '?'."
+
+msgid "TMD以外の形式を読むプラグインがありません。実行ファイルと同じ場所の plugins フォルダーを確認してください。"
+msgstr "Aucun plugin ne lit les fichiers autres que TMD. Vérifiez le dossier plugins à côté du programme."
+
+msgid "UNIX 時刻（秒）"
+msgstr "Heure UNIX (s)"
+
+msgid "X 成分"
+msgstr "Composante X"
+
+msgid "X軸"
+msgstr "Axe X"
+
+msgid "X軸データ"
+msgstr "Données de l'axe X"
+
+msgid "Y 成分"
+msgstr "Composante Y"
+
+msgid "Y軸データ"
+msgstr "Données de l'axe Y"
+
+msgid "\n\nこのファイルの読込設定を作りますか？"
+msgstr "\n\nCréer une configuration de lecture pour ce fichier ?"
+
+msgid "\n保存先に「データと同じフォルダー」を選んでください。"
+msgstr "\nChoisissez « Même dossier que les données » comme destination."
+
+msgid "\n区切り %lld、欠測で除外 %lld"
+msgstr "\n%lld segments, %lld exclus (manquants)"
+
+msgid "_地点.csv"
+msgstr "_stations.csv"
+
+msgid "earthquake.txt に count がありません。"
+msgstr "earthquake.txt n'a pas de count."
+
+msgid "earthquake.txt の count(%ld)と station の数(%d)が違います。"
+msgstr "Dans earthquake.txt, count (%ld) et le nombre de stations (%d) diffèrent."
+
+msgid "earthquake.txt の station に同じ名前があります(%s)。"
+msgstr "earthquake.txt a deux fois le même nom de station (%s)."
+
+msgid "◀ 前"
+msgstr "◀ Préc."
+
+msgid "　周期 %.4g s"
+msgstr "   Période %.4g s"
+
+msgid "「標準」「桁をそろえる」「指数」のどれか"
+msgstr "« Standard », « Aligné » ou « Exposant »"
+
+msgid "「自動」か 0～15 の整数"
+msgstr "« Auto » ou un entier de 0 à 15"
+
+msgid "お知らせ:"
+msgstr "Avis :"
+
+msgid "かけられないフィルターがありました"
+msgstr "Certains filtres n'ont pas pu être appliqués"
+
+msgid "このまま保存しますか。"
+msgstr "Enregistrer quand même ?"
+
+msgid "このファイルは新しい形式なので、この版では開けません。"
+msgstr "Ce fichier est d'un format plus récent ; cette version ne peut pas l'ouvrir."
+
+msgid "この先にイベントはありません"
+msgstr "Aucun événement après celui-ci"
+
+msgid "この先に読み取り線はありません"
+msgstr "Aucune ligne de lecture après celle-ci"
+
+msgid "この前にイベントはありません"
+msgstr "Aucun événement avant celui-ci"
+
+msgid "この前に読み取り線はありません"
+msgstr "Aucune ligne de lecture avant celle-ci"
+
+msgid "この名前の設定は、ほかの設定と項目を共有しているので置き換えられません。別の名前にしてください。"
+msgstr "Ce nom partage des éléments avec d'autres configurations et ne peut pas être remplacé. Choisissez un autre nom."
+
+msgid "この条件ではフィルターをかけられません"
+msgstr "Le filtre ne peut pas être appliqué avec ces conditions"
+
+msgid "この条件ではフィルターをかけられません。"
+msgstr "Le filtre ne peut pas être appliqué avec ces conditions."
+
+msgid "この条件では計算できません。"
+msgstr "Calcul impossible avec ces conditions."
+
+msgid "この範囲には、計算できるデータがありません。"
+msgstr "Aucune donnée exploitable dans cette plage."
+
+msgid "すべてのデータが除かれるため、除去できません。"
+msgstr "Toutes les données seraient supprimées : rien n'a été supprimé."
+
+msgid "そのまま（%g×%g mm）"
+msgstr "Tel quel (%g×%g mm)"
+
+msgid "その他"
+msgstr "Autres"
+
+msgid "なし"
+msgstr "Aucun"
+
+msgid "ほか %d 件"
+msgstr "%d de plus"
+
+msgid "ほか %d 本"
+msgstr "%d lignes de plus"
+
+msgid "ほか %lld 件"
+msgstr "%lld de plus"
+
+msgid "ほかの形式として読まれます。"
+msgstr "Il est lu comme un autre format."
+
+msgid "イベント %lld 件"
+msgstr "%lld événements"
+
+msgid "イベントが %lld 件を超えたため、超えた分は捨てました。"
+msgstr "Plus de %lld événements : le surplus a été ignoré."
+
+msgid "イベント一覧"
+msgstr "Liste des événements"
+
+msgid "イベント一覧..."
+msgstr "Liste des événements..."
+
+msgid "イベント一覧作成中"
+msgstr "Création de la liste"
+
+msgid "オフ\nセット"
+msgstr "Déca-\nlage"
+
+msgid "オフセット"
+msgstr "Décalage"
+
+msgid "オフセット(データNo.)"
+msgstr "Décalage (n° donnée)"
+
+msgid "オートスケール"
+msgstr "Échelle auto"
+
+msgid "オートスケール(&S)"
+msgstr "Échelle &auto"
+
+msgid "オートスケール..."
+msgstr "Échelle auto..."
+
+msgid "カットオフ周波数 Hz"
+msgstr "Fréq. de coupure Hz"
+
+msgid "カットオフ周波数(上) Hz"
+msgstr "Coupure haute Hz"
+
+msgid "カットオフ周波数(下) Hz"
+msgstr "Coupure basse Hz"
+
+msgid "カンマ"
+msgstr "Virgule"
+
+msgid "キャンセル"
+msgstr "Annuler"
+
+msgid "クリップレンジ(データNo.、0で最後まで)"
+msgstr "Plage de rognage (n° donnée, 0 = fin)"
+
+msgid "グラフ"
+msgstr "Graphe"
+
+msgid "グラフ2面"
+msgstr "2 graphes"
+
+msgid "グラフのX、Y軸を変えない"
+msgstr "Conserver les axes X et Y du graphe"
+
+msgid "グラフの表示範囲"
+msgstr "Plage affichée du graphe"
+
+msgid "グラフを前のイベントへ移す"
+msgstr "Aller à l'événement précédent sur le graphe"
+
+msgid "グラフを次のイベントへ移す"
+msgstr "Aller à l'événement suivant sur le graphe"
+
+msgid "グラフ横分割"
+msgstr "Colonnes du graphe"
+
+msgid "グラフ横分割(地震)\tCtrl+K"
+msgstr "Colonnes du graphe (séisme)\tCtrl+K"
+
+msgid "グラフ表示"
+msgstr "Graphe"
+
+msgid "グラフ表示(&G)\tCtrl+G"
+msgstr "&Graphe\tCtrl+G"
+
+msgid "グラフ表示で全域を表示"
+msgstr "Afficher toute la plage dans le graphe"
+
+msgid "グラフ表示で前の表示範囲に戻す"
+msgstr "Revenir à la plage précédente dans le graphe"
+
+msgid "グラフ表示ウインドウを表示する"
+msgstr "Afficher la fenêtre du graphe"
+
+msgid "グラフ表示制限"
+msgstr "Limites du graphe"
+
+msgid "グラフ表示制限を設定する"
+msgstr "Définir les limites du graphe"
+
+msgid "グラフ表示制限設定..."
+msgstr "Config. des limites..."
+
+msgid "グラフ表示制限設定の保存"
+msgstr "Enregistrer les limites du graphe"
+
+msgid "グラフ表示制限設定の読み込み"
+msgstr "Charger les limites du graphe"
+
+msgid "グラフ表示制限設定ファイル(*.gdl)|*.gdl|All Files(*.*)|*.*"
+msgstr "Fichiers de limites (*.gdl)|*.gdl|Tous les fichiers (*.*)|*.*"
+
+msgid "グラフ表示条件"
+msgstr "Conditions de limites"
+
+msgid "グラフ表示条件の設定"
+msgstr "Configuration des conditions"
+
+msgid "グラフ表示設定"
+msgstr "Config. du graphe"
+
+msgid "グラフ表示設定(&S)...\tAlt+S"
+msgstr "Config. du &graphe...\tAlt+S"
+
+msgid "グラフ設定の保存"
+msgstr "Enreg. la config. du graphe"
+
+msgid "グラフ設定の読み込み"
+msgstr "Charger la config. du graphe"
+
+msgid "グラフ設定ファイル(*.cfg)|*.cfg|All Files(*.*)|*.*"
+msgstr "Fichiers de config. de graphe (*.cfg)|*.cfg|Tous les fichiers (*.*)|*.*"
+
+msgid "グラフ２面表示"
+msgstr "Deux graphes"
+
+msgid "グラフ２面表示(&D)"
+msgstr "&Deux graphes"
+
+msgid "グラフ２面表示(&W)"
+msgstr "Deu&x graphes"
+
+msgid "グラフ２面表示ウインドウを表示する"
+msgstr "Afficher la fenêtre à deux graphes"
+
+msgid "グリッド"
+msgstr "Grille"
+
+msgid "コピー(&C)\tCtrl+C"
+msgstr "&Copier\tCtrl+C"
+
+msgid "コピーしています"
+msgstr "Copie en cours"
+
+msgid "コピーしてから開く"
+msgstr "Copier avant d'ouvrir"
+
+msgid "コピーするデータに行列名を含むかどうか変更する"
+msgstr "Inclure les noms de lignes et colonnes dans la copie"
+
+msgid "コピーする線がありません。"
+msgstr "Aucune ligne à copier."
+
+msgid "コピーできませんでした。"
+msgstr "Copie impossible."
+
+msgid "コメント%d"
+msgstr "Comment. %d"
+
+msgid "コメント１"
+msgstr "Commentaire 1"
+
+msgid "コメント２"
+msgstr "Commentaire 2"
+
+msgid "コメント３"
+msgstr "Commentaire 3"
+
+msgid "コメント４"
+msgstr "Commentaire 4"
+
+msgid "サンプリングの値が正しくありません。"
+msgstr "La valeur d'échantillonnage est incorrecte."
+
+msgid "サンプリング周波数[Hz]"
+msgstr "Fréq. d'échantillonnage [Hz]"
+
+msgid "スケールの自動設定"
+msgstr "Réglage auto de l'échelle"
+
+msgid "ステップ"
+msgstr "Pas"
+
+msgid "スペクトル"
+msgstr "Spectre"
+
+msgid "スペクトル...\tAlt+P"
+msgstr "Spectre...\tAlt+P"
+
+msgid "スペクトルの線の幅"
+msgstr "Épaisseur du spectre"
+
+msgid "スペクトル計算中"
+msgstr "Calcul du spectre"
+
+msgid "スペース"
+msgstr "Espace"
+
+msgid "スロープ"
+msgstr "Pente"
+
+msgid "セミコロン"
+msgstr "Point-virgule"
+
+msgid "ソート"
+msgstr "Trier"
+
+msgid "タイトルフォント"
+msgstr "Police du titre"
+
+msgid "タイトルフォント..."
+msgstr "Police du titre..."
+
+msgid "タイプ"
+msgstr "Type"
+
+msgid "タグ"
+msgstr "Tag"
+
+msgid "タグは、Shift_JISで31byteまでにしてください"
+msgstr "Le tag doit faire au plus 31 octets en Shift_JIS"
+
+msgid "タグは、Shift_JISで31byteまでにしてください。"
+msgstr "Le tag doit faire au plus 31 octets en Shift_JIS."
+
+msgid "タグ名"
+msgstr "Nom du tag"
+
+msgid "タグ名(データ名)"
+msgstr "Tag (nom de donnée)"
+
+msgid "タグ名のみ"
+msgstr "Tag seul"
+
+msgid "タブ"
+msgstr "Tabulation"
+
+msgid "タブと改行のない文字列"
+msgstr "Texte sans tabulation ni retour à la ligne"
+
+msgid "チャンネルの拡張情報を表示、編集する"
+msgstr "Afficher et modifier les infos étendues des voies"
+
+msgid "チャンネルデータの追加"
+msgstr "Ajouter des données de voie"
+
+msgid "チャンネルデータ追加"
+msgstr "Ajout de données de voie"
+
+msgid "チャンネル情報"
+msgstr "Infos des voies"
+
+msgid "チャンネル数"
+msgstr "Voies"
+
+msgid "テキスト"
+msgstr "Texte"
+
+msgid "テキスト(*.csv;*.txt;*.tsv;*.dat)|*.csv;*.txt;*.tsv;*.dat|All Files(*.*)|*.*"
+msgstr "Texte (*.csv;*.txt;*.tsv;*.dat)|*.csv;*.txt;*.tsv;*.dat|Tous les fichiers (*.*)|*.*"
+
+msgid "テキストのファイルを読むための設定を作る"
+msgstr "Créer une configuration pour lire des fichiers texte"
+
+msgid "テキストファイルで保存"
+msgstr "Enregistrer en texte"
+
+msgid "テキストファイルで保存(&S)"
+msgstr "Enregistrer en te&xte"
+
+msgid "テキスト保存中"
+msgstr "Enregistrement du texte"
+
+msgid "ディスプレイ:"
+msgstr "Écran :"
+
+msgid "デリミタ"
+msgstr "Délimiteur"
+
+msgid "データ"
+msgstr "Données"
+
+msgid "データ(&D)"
+msgstr "Do&nnées"
+
+msgid "データ№"
+msgstr "N° donnée"
+
+msgid "データがありません"
+msgstr "Aucune donnée"
+
+msgid "データがありません。"
+msgstr "Aucune donnée."
+
+msgid "データが大きすぎます。"
+msgstr "Les données sont trop volumineuses."
+
+msgid "データと同じフォルダーの MF_TXT.cfg"
+msgstr "MF_TXT.cfg du dossier des données"
+
+msgid "データのフォルダーに MF_TXT.cfg があるので、プラグインのフォルダーの設定は使われません。"
+msgstr "Le dossier des données a son propre MF_TXT.cfg ; la config. du dossier plugins n'est pas utilisée."
+
+msgid "データのフォルダーに新しく作ると、そのフォルダーではプラグインのフォルダーの MF_TXT.cfg は使われません。"
+msgstr "Si vous en créez un dans le dossier des données, le MF_TXT.cfg du dossier plugins n'y sera plus utilisé."
+
+msgid "データの先頭"
+msgstr "Début des données"
+
+msgid "データの大きさ: %.1f MB (空きを含めると %.1f MB)"
+msgstr "Taille des données : %.1f Mo (%.1f Mo avec les vides)"
+
+msgid "データの大きさ: %.1f MB → %.1f MB"
+msgstr "Taille des données : %.1f Mo → %.1f Mo"
+
+msgid "データの始まる行"
+msgstr "1re ligne de données"
+
+msgid "データの始まる行の日時が読めません。開始時刻と周期が正しくならないことがあります。\nこのまま保存しますか？"
+msgstr "La date/heure de la première ligne de données est illisible. L'heure de début et la période risquent d'être fausses.\nEnregistrer quand même ?"
+
+msgid "データの始まる行の日時が読めません（年は 1970～2037）。日時の形と行を確かめてください。"
+msgstr "La date/heure de la première ligne de données est illisible (années 1970 à 2037). Vérifiez le format et la ligne."
+
+msgid "データの最後"
+msgstr "Fin des données"
+
+msgid "データの表の%d行目の「%s」には %s を指定してください。"
+msgstr "Tableau des données, ligne %d, « %s » : indiquez %s."
+
+msgid "データをまとめています"
+msgstr "Regroupement des données"
+
+msgid "データをまとめられません。"
+msgstr "Impossible de regrouper les données."
+
+msgid "データをマージ中"
+msgstr "Fusion des données"
+
+msgid "データを読み込んだときに、フィルター設定を自動で実行"
+msgstr "Exécuter les filtres au chargement des données"
+
+msgid "データクリップ(&C)..."
+msgstr "Ro&gner les données..."
+
+msgid "データクリップ条件設定"
+msgstr "Config. rognage"
+
+msgid "データクリップ条件設定（表示範囲をクリップ処理）"
+msgstr "Rognage (plage affichée)"
+
+msgid "データクリップ条件設定（読み取り線間統計処理）"
+msgstr "Statistiques (entre lignes de lecture)"
+
+msgid "データサイズ"
+msgstr "Taille"
+
+msgid "データタグ"
+msgstr "Tag de données"
+
+msgid "データタグ↓"
+msgstr "Tag de données↓"
+
+msgid "データチャンネルを追加..."
+msgstr "Ajouter des voies..."
+
+msgid "データチャンネルを追加する"
+msgstr "Ajouter des voies de données"
+
+msgid "データピックアップ設定(*.dpc)|*.dpc|All Files(*.*)|*.*"
+msgstr "Config. d'extraction de données (*.dpc)|*.dpc|Tous les fichiers (*.*)|*.*"
+
+msgid "データピックアップ設定保存"
+msgstr "Enregistrer la config. d'extraction"
+
+msgid "データピックアップ設定読み込み"
+msgstr "Charger la config. d'extraction"
+
+msgid "データファイルを開く"
+msgstr "Ouvrir un fichier de données"
+
+msgid "データ依存"
+msgstr "Selon données"
+
+msgid "データ名(タグ名)"
+msgstr "Nom (tag)"
+
+msgid "データ名のみ"
+msgstr "Nom seul"
+
+msgid "データ名称"
+msgstr "Nom de donnée"
+
+msgid "データ型"
+msgstr "Type de donnée"
+
+msgid "データ平均条件設定"
+msgstr "Config. moyenne"
+
+msgid "データ平均計算中"
+msgstr "Moyennage des données"
+
+msgid "データ抽出ファイル選択"
+msgstr "Choisir les fichiers à extraire"
+
+msgid "データ抽出中"
+msgstr "Extraction des données"
+
+msgid "データ挿入"
+msgstr "Insérer des données"
+
+msgid "データ数"
+msgstr "Nb de données"
+
+msgid "データ横表示"
+msgstr "Tableau horizontal"
+
+msgid "データ積分計算中"
+msgstr "Intégration des données"
+
+msgid "データ読み取り"
+msgstr "Lecture des données"
+
+msgid "データ読込時に再計算"
+msgstr "Recalculer au chargement"
+
+msgid "データ追加中"
+msgstr "Ajout des données"
+
+msgid "データ通り"
+msgstr "Selon données"
+
+msgid "データ選択"
+msgstr "Choisir les données"
+
+msgid "データ部分抽出ファイル選択"
+msgstr "Choisir les fichiers à extraire en partie"
+
+msgid "トレンドステップ(データNo.)"
+msgstr "Pas de tendance (n° donnée)"
+
+msgid "ハン"
+msgstr "Hann"
+
+msgid "バイナリ"
+msgstr "Binaire"
+
+msgid "バイナリファイル(%s)で保存"
+msgstr "Enregistrer en binaire (%s)"
+
+msgid "バイナリファイルで保存"
+msgstr "Enregistrer en binaire"
+
+msgid "バージョン情報"
+msgstr "À propos"
+
+msgid "バージョン：%s"
+msgstr "Version : %s"
+
+msgid "パワースペクトル密度"
+msgstr "Densité spectrale de puissance"
+
+msgid "パワースペクトル密度の平方根"
+msgstr "Racine de la densité spectrale de puissance"
+
+msgid "ビン幅"
+msgstr "Largeur classe"
+
+msgid "ビン数"
+msgstr "Classes"
+
+msgid "ファイルがロックされています。複写中です。"
+msgstr "Le fichier est verrouillé. Copie en cours."
+
+msgid "ファイルが途中で切れています。"
+msgstr "Le fichier est tronqué."
+
+msgid "ファイルが開けません"
+msgstr "Impossible d'ouvrir le fichier"
+
+msgid "ファイルのマージ..."
+msgstr "Fusionner des fichiers..."
+
+msgid "ファイルの先頭（黄: 見出しの行、緑: データの始まる行）"
+msgstr "Début du fichier (jaune : ligne d'en-tête, vert : 1re ligne de données)"
+
+msgid "ファイルの内容が壊れているか、対応していない形式です。"
+msgstr "Le fichier est endommagé ou d'un format non pris en charge."
+
+msgid "ファイルの書き込みに失敗しました。ディスクの空きを確認してください。"
+msgstr "Écriture du fichier impossible. Vérifiez l'espace disque libre."
+
+msgid "ファイルの条件が異なるので追加できません"
+msgstr "Ajout impossible : les conditions du fichier diffèrent"
+
+msgid "ファイルの読込中にエラーが発生しました。"
+msgstr "Erreur pendant la lecture du fichier."
+
+msgid "ファイルの追加"
+msgstr "Ajouter un fichier"
+
+msgid "ファイルの追加..."
+msgstr "Ajouter un fichier..."
+
+msgid "ファイルの間の空きが長いため、データが非常に大きくなります。"
+msgstr "Les écarts entre fichiers sont longs : les données seront très volumineuses."
+
+msgid "ファイルの間の空きが長く、データが大きくなりすぎます。"
+msgstr "Les écarts entre fichiers sont longs : les données seraient trop volumineuses."
+
+msgid "ファイルをマージする"
+msgstr "Fusionner les fichiers"
+
+msgid "ファイルを置き換えられません。ほかのアプリで使用中か、読み取り専用です。"
+msgstr "Impossible de remplacer le fichier. Il est utilisé par une autre application ou en lecture seule."
+
+msgid "ファイルを読み込めません。"
+msgstr "Impossible de lire le fichier."
+
+msgid "ファイルを追加する"
+msgstr "Ajouter un fichier"
+
+msgid "ファイルを開く前に、複写中です。"
+msgstr "Copie du fichier avant ouverture."
+
+msgid "ファイルを開けません。"
+msgstr "Impossible d'ouvrir le fichier."
+
+msgid "ファイルタイプ：%s"
+msgstr "Type de fichier : %s"
+
+msgid "ファイルマージ"
+msgstr "Fusion de fichiers"
+
+msgid "ファイル保存中"
+msgstr "Enregistrement du fichier"
+
+msgid "ファイル名"
+msgstr "Nom du fichier"
+
+msgid "ファイル情報"
+msgstr "Infos du fichier"
+
+msgid "ファイル読み込み中"
+msgstr "Chargement du fichier"
+
+msgid "ファイル読み込み中 (%d / %d) %s"
+msgstr "Chargement du fichier (%d / %d) %s"
+
+msgid "フィルタリング"
+msgstr "Filtrage"
+
+msgid "フィルタリング(&F)...\tAlt+F"
+msgstr "&Filtrage...\tAlt+F"
+
+msgid "フィルタリング処理中"
+msgstr "Filtrage en cours"
+
+msgid "フィルター所要時間=%gsec."
+msgstr "Durée du filtrage = %g s"
+
+msgid "フィルター設定"
+msgstr "Config. des filtres"
+
+msgid "フィルター設定の保存"
+msgstr "Enregistrer la config. des filtres"
+
+msgid "フィルター設定の条件を順に実行"
+msgstr "Exécuter dans l'ordre les conditions de la config. des filtres"
+
+msgid "フィルター設定の読み込み"
+msgstr "Charger la config. des filtres"
+
+msgid "フィルター設定を実行"
+msgstr "Exécuter les filtres"
+
+msgid "フィルター設定を編集"
+msgstr "Modifier les filtres"
+
+msgid "フィルター設定を編集..."
+msgstr "Modifier les filtres..."
+
+msgid "フィルター設定を読めません。"
+msgstr "La configuration des filtres est illisible."
+
+msgid "フィルター設定を開く"
+msgstr "Ouvrir une config. de filtres"
+
+msgid "フィルター設定を開く..."
+msgstr "Ouvrir des filtres..."
+
+msgid "フィルター設定ファイル(*.flc)|*.flc|All Files(*.*)|*.*"
+msgstr "Fichiers de filtres (*.flc)|*.flc|Tous les fichiers (*.*)|*.*"
+
+msgid "フィルター設定ファイルを開く"
+msgstr "Ouvrir un fichier de filtres"
+
+msgid "フィルタ設定"
+msgstr "Config. des filtres"
+
+msgid "フォルダーがありません。"
+msgstr "Le dossier n'existe pas."
+
+msgid "フラットトップ"
+msgstr "Flat top"
+
+msgid "フーリエスペクトル"
+msgstr "Spectre de Fourier"
+
+msgid "ブランクステップを追加する"
+msgstr "Ajouter des pas vides"
+
+msgid "ブランクデータの追加"
+msgstr "Ajouter des données vides"
+
+msgid "ブランクデータを追加..."
+msgstr "Ajouter des données vides..."
+
+msgid "プラグインのフォルダーの MF_TXT.cfg"
+msgstr "MF_TXT.cfg du dossier plugins"
+
+msgid "プラグイン情報"
+msgstr "Infos des plugins"
+
+msgid "プラグイン情報(P)"
+msgstr "Infos des &plugins"
+
+msgid "プラグイン情報を表示する"
+msgstr "Afficher les infos des plugins"
+
+msgid "プリンターを使えません。プリンターの追加と設定を確認してください。"
+msgstr "Aucune imprimante disponible. Vérifiez qu'une imprimante est installée et configurée."
+
+msgid "プレビューを表示できません。プリンターの設定を確認してください。"
+msgstr "Aperçu impossible. Vérifiez la configuration de l'imprimante."
+
+msgid "ヘルプ(&H)\tF1"
+msgstr "Aid&e\tF1"
+
+msgid "ヘルプのファイルがありません。"
+msgstr "Le fichier d'aide est introuvable."
+
+msgid "ヘルプを表示する"
+msgstr "Afficher l'aide"
+
+msgid "ページ %d / %d"
+msgstr "Page %d / %d"
+
+msgid "ページ数が多すぎます(%lld ページ)。"
+msgstr "Il y a trop de pages (%lld pages)."
+
+msgid "ページ数が多すぎるため印刷できません(%lld ページ)。"
+msgstr "Trop de pages pour imprimer (%lld pages)."
+
+msgid "メモリが足りないためコピーできません。"
+msgstr "Mémoire insuffisante pour copier."
+
+msgid "メモリが足りないため保存できません。"
+msgstr "Mémoire insuffisante pour enregistrer."
+
+msgid "メモリが足りないため印刷できません。"
+msgstr "Mémoire insuffisante pour imprimer."
+
+msgid "メモリが足りないため計算できません。"
+msgstr "Mémoire insuffisante pour calculer."
+
+msgid "メモリが足りないため読み込めません。"
+msgstr "Mémoire insuffisante pour charger."
+
+msgid "メモリが足りません"
+msgstr "Mémoire insuffisante"
+
+msgid "メモリが足りません。"
+msgstr "Mémoire insuffisante."
+
+msgid "リンクのフォルダーは扱いません。"
+msgstr "Les dossiers liés ne sont pas pris en charge."
+
+msgid "レイヤ"
+msgstr "Couche"
+
+msgid "レター横"
+msgstr "Lettre paysage"
+
+msgid "レター縦"
+msgstr "Lettre portrait"
+
+msgid "レンジ"
+msgstr "Plage"
+
+msgid "・保存しないチャンネル (%d 個)"
+msgstr "- Voies non enregistrées (%d)"
+
+msgid "・範囲外のデータ (保存するのはデータ№ %lld ～ %lld、全 %lld ステップ)"
+msgstr "- Données hors plage (les n° %lld à %lld sont enregistrés, sur %lld pas)"
+
+msgid "・途中で切れているファイルの、読めなかった部分"
+msgstr "- Partie illisible d'un fichier tronqué"
+
+msgid "・間引かれるデータ (%lld ステップごとに保存)"
+msgstr "- Données décimées (un pas sur %lld est enregistré)"
+
+msgid "一括してファイルを追加する"
+msgstr "Ajouter plusieurs fichiers à la fois"
+
+msgid "一括データ抽出"
+msgstr "Extraction par lot"
+
+msgid "一括データ抽出..."
+msgstr "Extraction par lot..."
+
+msgid "一括データ抽出中"
+msgstr "Extraction en cours"
+
+msgid "一括データ部分抽出"
+msgstr "Extraction partielle par lot"
+
+msgid "一括データ部分抽出..."
+msgstr "Extraction partielle par lot..."
+
+msgid "一括ファイルの追加"
+msgstr "Ajout de fichiers par lot"
+
+msgid "一括ファイルの追加..."
+msgstr "Ajouter des fichiers par lot..."
+
+msgid "一括変換"
+msgstr "Conversion par lot"
+
+msgid "一括変換(&C)..."
+msgstr "&Conversion par lot..."
+
+msgid "一時フォルダーに書けないので、試せません。"
+msgstr "Écriture impossible dans le dossier temporaire : essai impossible."
+
+msgid "一覧にない CSV が %d 件あるので残しました。"
+msgstr "%d CSV absents de la liste ont été conservés."
+
+msgid "一覧の CSV がありません(%s ほか %d 件)。"
+msgstr "Des CSV de la liste sont absents (%s et %d autres)."
+
+msgid "一覧の CSV がありません(%s)。"
+msgstr "Un CSV de la liste est absent (%s)."
+
+msgid "一覧をコピー"
+msgstr "Copier la liste"
+
+msgid "一部の文字が失われたファイル (%d 件):"
+msgstr "Fichiers ayant perdu des caractères (%d) :"
+
+msgid "上"
+msgstr "Haut"
+
+msgid "上から順に試します。"
+msgstr "Essayés de haut en bas."
+
+msgid "上へ"
+msgstr "Monter"
+
+msgid "上下 (Z)"
+msgstr "Vertical (Z)"
+
+msgid "上限"
+msgstr "Max."
+
+msgid "上限値"
+msgstr "Limite haute"
+
+msgid "上限値は数値を指定してください。"
+msgstr "Saisissez un nombre pour la limite haute."
+
+msgid "下"
+msgstr "Bas"
+
+msgid "下へ"
+msgstr "Descendre"
+
+msgid "下限"
+msgstr "Min."
+
+msgid "下限値"
+msgstr "Limite basse"
+
+msgid "下限値と上限値は違う値を指定してください。"
+msgstr "Les limites basse et haute doivent être différentes."
+
+msgid "下限値は数値を指定してください。"
+msgstr "Saisissez un nombre pour la limite basse."
+
+msgid "不明なエラー"
+msgstr "Erreur inconnue"
+
+msgid "不正なチャンネルが選択されています"
+msgstr "Une voie non valide est sélectionnée"
+
+msgid "並べ方"
+msgstr "Disposition"
+
+msgid "中央"
+msgstr "Centre"
+
+msgid "中央値平均"
+msgstr "Médiane mobile"
+
+msgid "中止"
+msgstr "Annuler"
+
+msgid "乗数"
+msgstr "Multiplicateur"
+
+msgid "事前計算"
+msgstr "Pré-calcul"
+
+msgid "今の MF_TXT.cfg は Shift_JIS で、書けない文字があるため保存できません。\n名前や見出しを直すか、MF_TXT.cfg を UTF-8 にしてください。"
+msgstr "Le MF_TXT.cfg actuel est en Shift_JIS et certains caractères ne peuvent pas être écrits : enregistrement impossible.\nModifiez les noms ou en-têtes, ou convertissez MF_TXT.cfg en UTF-8."
+
+msgid "仮想メモリ:"
+msgstr "Mémoire virtuelle :"
+
+msgid "位置"
+msgstr "Position"
+
+msgid "位置 %"
+msgstr "Pos. %"
+
+msgid "位置(No.)"
+msgstr "Position (n°)"
+
+msgid "位置(日時)"
+msgstr "Position (date/heure)"
+
+msgid "位置(時間)"
+msgstr "Position (temps)"
+
+msgid "作業中のﾌｧｲﾙに名前を付けて保存"
+msgstr "Enregistrer le fichier courant sous un autre nom"
+
+msgid "作業中のﾌｧｲﾙを保存"
+msgstr "Enregistrer le fichier courant"
+
+msgid "作業中のﾌｧｲﾙを印刷"
+msgstr "Imprimer le fichier courant"
+
+msgid "保存"
+msgstr "Enregistrer"
+
+msgid "保存(&S)\tCtrl+S"
+msgstr "&Enregistrer\tCtrl+S"
+
+msgid "保存して開く"
+msgstr "Enreg. et ouvrir"
+
+msgid "保存するチャンネルがありません。"
+msgstr "Aucune voie à enregistrer."
+
+msgid "保存する条件がありません"
+msgstr "Aucune condition à enregistrer"
+
+msgid "保存できません。"
+msgstr "Enregistrement impossible."
+
+msgid "保存できませんでした。"
+msgstr "Échec de l'enregistrement."
+
+msgid "保存の条件が正しくありません。"
+msgstr "Les conditions d'enregistrement sont incorrectes."
+
+msgid "保存を中止しました。"
+msgstr "Enregistrement annulé."
+
+msgid "保存先"
+msgstr "Destination"
+
+msgid "保存先:"
+msgstr "Destination :"
+
+msgid "保存先のファイルを作れません。"
+msgstr "Impossible de créer le fichier de destination."
+
+msgid "保存先を指定してください。"
+msgstr "Indiquez la destination."
+
+msgid "保存形式"
+msgstr "Format de fichier"
+
+msgid "保存情報"
+msgstr "Infos d'enregistrement"
+
+msgid "保存情報(チャンネル)"
+msgstr "Infos d'enregistrement (voies)"
+
+msgid "保存時間"
+msgstr "Heure enreg."
+
+msgid "保存範囲"
+msgstr "Plage à enreg."
+
+msgid "保存範囲にデータがありません。"
+msgstr "Aucune donnée dans la plage à enregistrer."
+
+msgid "保存間隔"
+msgstr "Intervalle"
+
+msgid "値"
+msgstr "Valeur"
+
+msgid "値の列がありません。区切りと見出しの行を確かめてください。\n"
+msgstr "Aucune colonne de valeurs. Vérifiez le délimiteur et la ligne d'en-tête.\n"
+
+msgid "備考"
+msgstr "Remarques"
+
+msgid "元のファイルを置き換えると、次のデータが失われます。"
+msgstr "Remplacer le fichier d'origine fera perdre les données suivantes."
+
+msgid "元データ"
+msgstr "Données d'origine"
+
+msgid "元データ\n0%点"
+msgstr "Origine\nà 0%"
+
+msgid "元データ\n100％点"
+msgstr "Origine\nà 100%"
+
+msgid "先頭"
+msgstr "Début"
+
+msgid "先頭の行"
+msgstr "1re ligne"
+
+msgid "入力と出力が同じファイルです。"
+msgstr "Les fichiers d'entrée et de sortie sont identiques."
+
+msgid "全ての統計データをｺﾋﾟｰしてｸﾘｯﾌﾟﾎﾞｰﾄﾞに保存"
+msgstr "Copier toutes les statistiques dans le presse-papiers"
+
+msgid "全ての表をｺﾋﾟｰしてｸﾘｯﾌﾟﾎﾞｰﾄﾞに保存"
+msgstr "Copier tout le tableau dans le presse-papiers"
+
+msgid "全ての読み取り線を削除しますか？"
+msgstr "Supprimer toutes les lignes de lecture ?"
+
+msgid "全コピー(&A)"
+msgstr "&Tout copier"
+
+msgid "全体"
+msgstr "Tout"
+
+msgid "全削除(&F)"
+msgstr "&Tout supprimer"
+
+msgid "全地点で同じ目盛り"
+msgstr "Même échelle pour toutes les stations"
+
+msgid "全域"
+msgstr "Toute la plage"
+
+msgid "全域トレンド"
+msgstr "Tendance globale"
+
+msgid "全域トレンド(選択)"
+msgstr "Tendance globale (sélection)"
+
+msgid "全域印刷"
+msgstr "Imprimer toute la plage"
+
+msgid "全域表示"
+msgstr "Afficher toute la plage"
+
+msgid "全域適用"
+msgstr "Appliquer à toute la plage"
+
+msgid "全部"
+msgstr "Tout"
+
+msgid "全ｺﾋﾟ-"
+msgstr "Tout copier"
+
+msgid "再度開く(&R)...\tAlt+R"
+msgstr "&Rouvrir...\tAlt+R"
+
+msgid "再読込"
+msgstr "Recharger"
+
+msgid "凡例"
+msgstr "Légende"
+
+msgid "凡例フォント"
+msgstr "Police de légende"
+
+msgid "処理できませんでした。"
+msgstr "Traitement impossible."
+
+msgid "処理を中止しました。"
+msgstr "Traitement annulé."
+
+msgid "処理を中止しました。データは変えていません。"
+msgstr "Traitement annulé. Les données n'ont pas été modifiées."
+
+msgid "処理を始めますか。"
+msgstr "Lancer le traitement ?"
+
+msgid "出力データ"
+msgstr "Données de sortie"
+
+msgid "出力データ設定"
+msgstr "Config. sortie"
+
+msgid "分"
+msgstr "min"
+
+msgid "分割数"
+msgstr "Divisions"
+
+msgid "列数"
+msgstr "Colonnes"
+
+msgid "初めの順に戻す"
+msgstr "Ordre initial"
+
+msgid "刻み"
+msgstr "Pas"
+
+msgid "刻みは数値を指定してください。"
+msgstr "Saisissez un nombre pour le pas."
+
+msgid "刻み間隔"
+msgstr "Pas"
+
+msgid "削除"
+msgstr "Supprimer"
+
+msgid "削除(&D)\tAlt+D"
+msgstr "&Supprimer\tAlt+D"
+
+msgid "削除するデータを選択して下さい"
+msgstr "Sélectionnez les données à supprimer"
+
+msgid "削除する条件を選択して下さい"
+msgstr "Sélectionnez les conditions à supprimer"
+
+msgid "前のイベント\tF7"
+msgstr "Événement précédent\tF7"
+
+msgid "前の条件の結果(%s)"
+msgstr "Résultat de la condition précédente (%s)"
+
+msgid "前の行"
+msgstr "Ligne précédente"
+
+msgid "前の表示に戻す"
+msgstr "Vue précédente"
+
+msgid "前の読みとり線へ"
+msgstr "Ligne de lecture préc."
+
+msgid "前の読みとり線へ移動\tCtrl+Left"
+msgstr "Aller à la ligne de lecture précédente\tCtrl+Left"
+
+msgid "前の読みとり線を表示する"
+msgstr "Afficher la ligne de lecture précédente"
+
+msgid "前後"
+msgstr "Avant/après"
+
+msgid "前置文字"
+msgstr "Préfixe"
+
+msgid "前ﾍﾟｰｼﾞ(&V)"
+msgstr "&Précédente"
+
+msgid "加えなかったファイル:"
+msgstr "Fichiers non ajoutés :"
+
+msgid "加えられません。"
+msgstr "Ajout impossible."
+
+msgid "加えられるファイルがありません。"
+msgstr "Aucun fichier ne peut être ajouté."
+
+msgid "加速度 上下"
+msgstr "Accélération UD"
+
+msgid "加速度 南北"
+msgstr "Accélération NS"
+
+msgid "加速度 東西"
+msgstr "Accélération EW"
+
+msgid "加速度%s"
+msgstr "Accélération %s"
+
+msgid "加速度(上下)"
+msgstr "Accélération (UD)"
+
+msgid "加速度計"
+msgstr "Accéléromètre"
+
+msgid "区切り"
+msgstr "Délimiteur"
+
+msgid "区切り[個]"
+msgstr "Segments"
+
+msgid "区切り、見出しの行、データの始まる行、日時の形を確かめてください。"
+msgstr "Vérifiez le délimiteur, la ligne d'en-tête, la 1re ligne de données et le format de date/heure."
+
+msgid "区切りテキスト(*.csv)"
+msgstr "Texte délimité (*.csv)"
+
+msgid "区間の決め方"
+msgstr "Définition des intervalles"
+
+msgid "南北 (N)"
+msgstr "Nord-sud (N)"
+
+msgid "単一起動"
+msgstr "Instance unique"
+
+msgid "単位"
+msgstr "Unité"
+
+msgid "印刷"
+msgstr "Imprimer"
+
+msgid "印刷(&P)..."
+msgstr "&Imprimer..."
+
+msgid "印刷(&P)...\tCtrl+P"
+msgstr "&Imprimer...\tCtrl+P"
+
+msgid "印刷できませんでした。プリンターの状態を確認してください。"
+msgstr "Échec de l'impression. Vérifiez l'imprimante."
+
+msgid "印刷プレビュー - %s"
+msgstr "Aperçu avant impression - %s"
+
+msgid "印刷時"
+msgstr "À l'impression"
+
+msgid "印刷ﾌﾟﾚﾋﾞｭｰ"
+msgstr "Aperçu avant impression"
+
+msgid "印刷ﾌﾟﾚﾋﾞｭｰ(&V)"
+msgstr "A&perçu avant impression"
+
+msgid "収録周波数(Hz)"
+msgstr "Fréq. éch. (Hz)"
+
+msgid "取込みのプラグインではありません"
+msgstr "Plugin non importateur"
+
+msgid "合成加速度"
+msgstr "Accélération vectorielle"
+
+msgid "合成加速度の最大 %s gal"
+msgstr "Accélération vectorielle maximale %s gal"
+
+msgid "同じ TAG で重なった点が %lld 点あります。先のデータの値を残しました。"
+msgstr "%lld points de même TAG se chevauchaient. Les valeurs des premières données ont été gardées."
+
+msgid "同じ TAG で重なった点が %lld 点あるので、CSV を残しました。"
+msgstr "%lld points de même TAG se chevauchent : les CSV ont été conservés."
+
+msgid "同じ TAG(%s)のデータの型が違います。"
+msgstr "Les types de données du même TAG (%s) diffèrent."
+
+msgid "同じ TAG(%s)の単位が違います。"
+msgstr "Les unités du même TAG (%s) diffèrent."
+
+msgid "同じ TAG(%s)の周波数が違います。"
+msgstr "Les fréquences du même TAG (%s) diffèrent."
+
+msgid "同じ TAG(%s)の換算が違います。"
+msgstr "Les conversions du même TAG (%s) diffèrent."
+
+msgid "同じ TAG(%s)の遅れ時間が違います。"
+msgstr "Les retards du même TAG (%s) diffèrent."
+
+msgid "同じTAGがある %d チャンネルは追加していません。"
+msgstr "%d voies non ajoutées car leur TAG existe déjà."
+
+msgid "同じ名前があります(大文字と小文字は区別しません)。"
+msgstr "Ce nom existe déjà (majuscules et minuscules confondues)."
+
+msgid "同じ名前の設定があります。置き換えますか？\n[%s]"
+msgstr "Une configuration de même nom existe. La remplacer ?\n[%s]"
+
+msgid "同じ見出しの列は同じ設定"
+msgstr "Même config. pour les colonnes de même en-tête"
+
+msgid "名前"
+msgstr "Nom"
+
+msgid "名前は、半角の英数字と _ の 1～31 文字にしてください。"
+msgstr "Le nom doit comporter 1 à 31 lettres, chiffres ou _."
+
+msgid "名前をつけて保存"
+msgstr "Enregistrer sous"
+
+msgid "名前を付けて保存(&A)..."
+msgstr "Enregistrer &sous..."
+
+msgid "名称"
+msgstr "Nom"
+
+msgid "名称：%s"
+msgstr "Nom : %s"
+
+msgid "向きを南北・東西に直す"
+msgstr "Réorienter en NS et EW"
+
+msgid "周期"
+msgstr "Échantill."
+
+msgid "周期[s]"
+msgstr "Période [s]"
+
+msgid "周期の点数は、0 より大きい値にしてください。"
+msgstr "Le nombre de points de la période doit être supérieur à 0."
+
+msgid "周期を推定できません。指定してください。"
+msgstr "Impossible d'estimer la période. Indiquez-la."
+
+msgid "周期（秒）"
+msgstr "Période (s)"
+
+msgid "周波数"
+msgstr "Fréquence"
+
+msgid "周波数 %.6g Hz"
+msgstr "Fréquence %.6g Hz"
+
+msgid "周波数 [Hz]"
+msgstr "Fréquence [Hz]"
+
+msgid "周波数[Hz]"
+msgstr "Fréquence [Hz]"
+
+msgid "周波数ごとの表を引き伸ばさないため、保存していません。"
+msgstr "Non enregistré, pour éviter d'étirer des tableaux de fréquences différentes."
+
+msgid "周波数ごとの表を引き伸ばさないため、抽出していません。"
+msgstr "Non extrait, pour éviter d'étirer des tableaux de fréquences différentes."
+
+msgid "周波数の変換中"
+msgstr "Conversion de la fréquence"
+
+msgid "周波数の違うデータや欠測を省いたデータを、一番高い周波数の表に引き伸ばします。"
+msgstr "Les données de fréquences différentes ou sans données manquantes seront étirées sur le tableau de plus haute fréquence."
+
+msgid "図としてコピー"
+msgstr "Copier en image"
+
+msgid "図としてコピー\tCtrl+J"
+msgstr "Copier en image\tCtrl+J"
+
+msgid "図のコピーと SVG の保存だけに効きます。"
+msgstr "Ne concerne que la copie en image et l'enregistrement SVG."
+
+msgid "図の左端からの秒"
+msgstr "Secondes depuis le bord gauche"
+
+msgid "図の設定"
+msgstr "Config. image"
+
+msgid "図の設定..."
+msgstr "Config. de l'image..."
+
+msgid "図を SVG で保存"
+msgstr "Enregistrer l'image en SVG"
+
+msgid "図をコピー"
+msgstr "Copier l'image"
+
+msgid "図をコピーできませんでした。"
+msgstr "Impossible de copier l'image."
+
+msgid "固定データの入力データセット中にエラー\n"
+msgstr "Erreur lors du réglage des données d'entrée des données fixes\n"
+
+msgid "圧縮(NIFSQ)"
+msgstr "Compressé (NIFSQ)"
+
+msgid "地点"
+msgstr "Station"
+
+msgid "地点ごとに自動"
+msgstr "Auto par station"
+
+msgid "地点の一覧の保存"
+msgstr "Enregistrer la liste des stations"
+
+msgid "地点の最大値を計算中"
+msgstr "Recherche des maxima des stations"
+
+msgid "地点を順に並べ、続きを次の列へ"
+msgstr "Remplir de haut en bas, puis colonne suivante"
+
+msgid "地点名"
+msgstr "Nom de station"
+
+msgid "地震"
+msgstr "Séisme"
+
+msgid "地震の地点"
+msgstr "Stations sismiques"
+
+msgid "地震の横分割"
+msgstr "Colonnes du séisme"
+
+msgid "地震の観測点を横に分けて表示する"
+msgstr "Afficher les stations sismiques en colonnes"
+
+msgid "地震波形"
+msgstr "Forme d'onde sismique"
+
+msgid "地震波形の図を表示する"
+msgstr "Afficher la figure des ondes sismiques"
+
+msgid "地震波形表示"
+msgstr "Ondes sismiques"
+
+msgid "型"
+msgstr "Type"
+
+msgid "型を選んでください。"
+msgstr "Choisissez un type."
+
+msgid "基準チャンネル"
+msgstr "Voie de référence"
+
+msgid "基準点オフセット"
+msgstr "Décalage du point de réf."
+
+msgid "場所"
+msgstr "Position"
+
+msgid "場所は 0～100 の整数を指定してください。"
+msgstr "La position doit être un entier de 0 à 100."
+
+msgid "変位 上下"
+msgstr "Déplacement UD"
+
+msgid "変位 南北"
+msgstr "Déplacement NS"
+
+msgid "変位 東西"
+msgstr "Déplacement EW"
+
+msgid "変位%s"
+msgstr "Déplacement %s"
+
+msgid "変位(上下)"
+msgstr "Déplacement (UD)"
+
+msgid "変換\nデータ\n0%点"
+msgstr "Données\nconverties\nà 0%"
+
+msgid "変換\nデータ\n100%点"
+msgstr "Données\nconverties\nà 100%"
+
+msgid "変換できなかったもの: %d 件"
+msgstr "Non convertis : %d"
+
+msgid "変換を実行しテキストファイルで保存する"
+msgstr "Convertir et enregistrer en texte"
+
+msgid "変換ファイルを選択"
+msgstr "Choisir les fichiers à convertir"
+
+msgid "変換ファイル選択"
+msgstr "Choisir les fichiers à convertir"
+
+msgid "変換実行"
+msgstr "Convertir"
+
+msgid "変数が多すぎます"
+msgstr "Trop de variables"
+
+msgid "変更..."
+msgstr "Modifier..."
+
+msgid "大刻み幅[mm]"
+msgstr "Largeur grad. maj. [mm]"
+
+msgid "大刻み長さ[mm]"
+msgstr "Longueur grad. maj. [mm]"
+
+msgid "失敗したファイル:"
+msgstr "Fichiers en échec :"
+
+msgid "実数"
+msgstr "Réel"
+
+msgid "実数を入力してください。"
+msgstr "Saisissez un nombre réel."
+
+msgid "実行"
+msgstr "Exécuter"
+
+msgid "対応していない形式か、ファイルの内容が壊れています。"
+msgstr "Format non pris en charge ou fichier endommagé."
+
+msgid "対応ファイル|%s|%s|全てのファイル|*.*"
+msgstr "Fichiers pris en charge|%s|%s|Tous les fichiers|*.*"
+
+msgid "対象(&T)"
+msgstr "&Cible"
+
+msgid "対象のチャンネルがありません"
+msgstr "La voie cible n'existe pas"
+
+msgid "対象のチャンネルで、観測点の緯度、経度を持つものがありません。"
+msgstr "Aucune voie cible n'a la latitude et la longitude de sa station."
+
+msgid "対象のチャンネルで、震央距離を持つものがありません。"
+msgstr "Aucune voie cible n'a de distance épicentrale."
+
+msgid "対象の項目とデータタグを指定してください"
+msgstr "Indiquez l'élément cible et le tag de données"
+
+msgid "小刻み幅[mm]"
+msgstr "Largeur grad. min. [mm]"
+
+msgid "小刻み数"
+msgstr "Graduations min."
+
+msgid "小刻み長さ[mm]"
+msgstr "Longueur grad. min. [mm]"
+
+msgid "小数桁"
+msgstr "Décimales"
+
+msgid "小数点"
+msgstr "Décimales"
+
+msgid "小数点のカンマは読めない"
+msgstr "Les virgules décimales ne sont pas lues"
+
+msgid "層の表の%d行目の「%s」には %s を指定してください。"
+msgstr "Tableau des couches, ligne %d, « %s » : indiquez %s."
+
+msgid "層の表のX軸の行の「%s」には %s を指定してください。"
+msgstr "Tableau des couches, ligne de l'axe X, « %s » : indiquez %s."
+
+msgid "平均"
+msgstr "Moyenne"
+
+msgid "平均個数"
+msgstr "Nb à moyenner"
+
+msgid "平均値の入力中にエラーが発生しました\n"
+msgstr "Erreur lors du réglage des moyennes\n"
+
+msgid "平均区間(データ)"
+msgstr "Longueur moy. (données)"
+
+msgid "平均区間(時間)"
+msgstr "Longueur moy. (temps)"
+
+msgid "平均計算中"
+msgstr "Moyennage"
+
+msgid "平均開始位置(データ)"
+msgstr "Début moy. (données)"
+
+msgid "平均開始位置(日時)"
+msgstr "Début moy. (date/heure)"
+
+msgid "平均開始位置(時間)"
+msgstr "Début moy. (temps)"
+
+msgid "平滑化"
+msgstr "Lissage"
+
+msgid "平滑化なし"
+msgstr "Sans lissage"
+
+msgid "平滑化の幅 %s Hz"
+msgstr "Largeur de lissage %s Hz"
+
+msgid "引用符の中の区切りの文字でも列を分けて読みます。上の表の列を確かめてください。"
+msgstr "Les délimiteurs entre guillemets séparent aussi les colonnes. Vérifiez les colonnes du tableau ci-dessus."
+
+msgid "強制編集機能"
+msgstr "Édition forcée"
+
+msgid "後端"
+msgstr "Fin"
+
+msgid "後置文字"
+msgstr "Suffixe"
+
+msgid "微分"
+msgstr "Dérivée"
+
+msgid "情報"
+msgstr "Infos"
+
+msgid "情報表示"
+msgstr "Informations"
+
+msgid "情報表示(&I)\tCtrl+I"
+msgstr "&Informations\tCtrl+I"
+
+msgid "情報表示ウインドウを表示する"
+msgstr "Afficher la fenêtre d'informations"
+
+msgid "戻る"
+msgstr "Retour"
+
+msgid "抽出するチャンネルがありません。"
+msgstr "Aucune voie à extraire."
+
+msgid "抽出するデータがありません。"
+msgstr "Aucune donnée à extraire."
+
+msgid "抽出の設定が正しくありません(接点の本数など)。"
+msgstr "La configuration d'extraction est incorrecte (nombre de contacts, etc.)."
+
+msgid "抽出ファイル保存先を選択"
+msgstr "Dossier des fichiers extraits"
+
+msgid "拡大(&I)"
+msgstr "Zoom a&vant"
+
+msgid "拡張グラフ表示設定"
+msgstr "Config. du graphe étendu"
+
+msgid "拡張グラフ設定の保存"
+msgstr "Enregistrer la config. du graphe étendu"
+
+msgid "拡張グラフ設定の読み込み"
+msgstr "Charger la config. du graphe étendu"
+
+msgid "拡張グラフ設定ファイル(*.grp)|*.grp|All Files(*.*)|*.*"
+msgstr "Fichiers de graphe étendu (*.grp)|*.grp|Tous les fichiers (*.*)|*.*"
+
+msgid "拡張子：%s"
+msgstr "Extension : %s"
+
+msgid "拡張情報 - %s"
+msgstr "Infos étendues - %s"
+
+msgid "拡張情報..."
+msgstr "Infos étendues..."
+
+msgid "拡張情報が大きすぎます。項目を減らしてください。"
+msgstr "Les infos étendues sont trop volumineuses. Réduisez les éléments."
+
+msgid "拡張情報は、BLOSC2 の TMD にだけ保存されます。"
+msgstr "Les infos étendues ne sont enregistrées que dans les TMD BLOSC2."
+
+msgid "拡張編集モード"
+msgstr "Mode d'édition avancée"
+
+msgid "指定"
+msgstr "Spécifié"
+
+msgid "指定された点からデータをクリップする"
+msgstr "Rogner les données à partir du point indiqué"
+
+msgid "指定のﾌｧｲﾙを開く"
+msgstr "Ouvrir le fichier indiqué"
+
+msgid "指定個数のブランクデータを追加する"
+msgstr "Ajouter le nombre indiqué de pas vides"
+
+msgid "指定値"
+msgstr "Valeur"
+
+msgid "指定値の前後に読み取り線を自動追加"
+msgstr "Ajouter des lignes de lecture avant et après une valeur"
+
+msgid "指定方法"
+msgstr "Défini par"
+
+msgid "指定範囲の平均値などを調べる"
+msgstr "Calculer moyennes et autres valeurs sur une plage"
+
+msgid "指数"
+msgstr "Exposant"
+
+msgid "振り切れ"
+msgstr "Écrêté"
+
+msgid "振り切れ %lld 点"
+msgstr "%lld points écrêtés"
+
+msgid "振幅"
+msgstr "Amplitude"
+
+msgid "挿入"
+msgstr "Insérer"
+
+msgid "挿入場所"
+msgstr "Insérer à"
+
+msgid "挿入数"
+msgstr "Nb à insérer"
+
+msgid "接点のデータにはかけられません"
+msgstr "Les filtres ne s'appliquent pas aux données de contact"
+
+msgid "接点の組が合いません。"
+msgstr "Les jeux de contacts ne correspondent pas."
+
+msgid "接点データの組の途中には挿入できません。"
+msgstr "Impossible d'insérer au milieu d'un jeu de données de contact."
+
+msgid "推定した周期: %s"
+msgstr "Période estimée : %s"
+
+msgid "描画 %.1f ms"
+msgstr "Tracé %.1f ms"
+
+msgid "数値"
+msgstr "Nombre"
+
+msgid "数値でない欄は 0"
+msgstr "0 pour les cellules non numériques"
+
+msgid "数値ではない（0 になる）"
+msgstr "Non numérique (devient 0)"
+
+msgid "数値としてコピー(&C)\tCtrl+C"
+msgstr "&Copier en nombres\tCtrl+C"
+
+msgid "数値をコピー"
+msgstr "Copier les valeurs"
+
+msgid "数値フォント"
+msgstr "Police des nombres"
+
+msgid "数値フォント..."
+msgstr "Police des nombres..."
+
+msgid "数値形式"
+msgstr "Format des nombres"
+
+msgid "数値表示データを設定"
+msgstr "Définir les données affichées en nombres"
+
+msgid "数値表示データ設定"
+msgstr "Config. affichage numérique"
+
+msgid "数値表示データ設定..."
+msgstr "Config. affichage numérique..."
+
+msgid "数値表示設定の保存"
+msgstr "Enregistrer la config. d'affichage numérique"
+
+msgid "数値表示設定の読み込み"
+msgstr "Charger la config. d'affichage numérique"
+
+msgid "数値表示設定ファイル(*.dvc)|*.dvc|All Files(*.*)|*.*"
+msgstr "Fichiers d'affichage numérique (*.dvc)|*.dvc|Tous les fichiers (*.*)|*.*"
+
+msgid "数字を入力してください。"
+msgstr "Saisissez un nombre."
+
+msgid "整数"
+msgstr "Entier"
+
+msgid "整数を入力してください。"
+msgstr "Saisissez un entier."
+
+msgid "文字の大きさは 1～100 を指定してください。"
+msgstr "La taille des caractères doit être de 1 à 100."
+
+msgid "文字サイズ　画面"
+msgstr "Taille des caractères : écran"
+
+msgid "文字列"
+msgstr "Texte"
+
+msgid "文字列は、UTF-8 で 4,095 byte までにしてください。"
+msgstr "Le texte doit faire au plus 4 095 octets en UTF-8."
+
+msgid "既存のﾌｧｲﾙを開く"
+msgstr "Ouvrir un fichier existant"
+
+msgid "既定に戻す"
+msgstr "Par défaut"
+
+msgid "既定の設定を保存できません。"
+msgstr "Impossible d'enregistrer la configuration par défaut."
+
+msgid "日"
+msgstr "j"
+
+msgid "日付と時刻が1、2列目"
+msgstr "Date et heure en colonnes 1 et 2"
+
+msgid "日付の区切り"
+msgstr "Séparateur de date"
+
+msgid "日時"
+msgstr "Date/heure"
+
+msgid "日時(Excel)"
+msgstr "Date/heure (Excel)"
+
+msgid "日時が1列目"
+msgstr "Date/heure en colonne 1"
+
+msgid "日時がないので、自動では 1 Hz とします。"
+msgstr "Pas de date/heure : le mode auto prend 1 Hz."
+
+msgid "日時なし"
+msgstr "Sans date/heure"
+
+msgid "日時の一部"
+msgstr "Partie de date/heure"
+
+msgid "日時の形"
+msgstr "Format date/heure"
+
+msgid "日時（設定を書けない見出し）"
+msgstr "Date/heure (en-tête non configurable)"
+
+msgid "時"
+msgstr "h"
+
+msgid "時:分"
+msgstr "h:min"
+
+msgid "時:分:秒"
+msgstr "h:min:s"
+
+msgid "時刻"
+msgstr "Heure"
+
+msgid "時刻を合わせて一括追加"
+msgstr "Ajout par lot selon l'heure"
+
+msgid "時刻を合わせて一括追加..."
+msgstr "Ajout par lot selon l'heure..."
+
+msgid "時系列計算"
+msgstr "Calcul sur séries temporelles"
+
+msgid "時間"
+msgstr "Temps"
+
+msgid "時間 sec"
+msgstr "Temps s"
+
+msgid "時間 sec."
+msgstr "Temps s"
+
+msgid "時間の単位が違います。"
+msgstr "Les unités de temps diffèrent."
+
+msgid "時間の長さ: %.1f 日"
+msgstr "Durée : %.1f jours"
+
+msgid "時間軸"
+msgstr "Axe du temps"
+
+msgid "時間軸の範囲に、有効なデータがありません。"
+msgstr "Aucune donnée valide dans la plage de l'axe du temps."
+
+msgid "時間軸の終了位置は開始位置より大きくしてください。"
+msgstr "La fin de l'axe du temps doit être supérieure au début."
+
+msgid "時間軸の開始位置、終了位置、刻み間隔には数値を指定してください。"
+msgstr "Saisissez des nombres pour le début, la fin et le pas de l'axe du temps."
+
+msgid "時間軸開始位置"
+msgstr "Début de l'axe temps"
+
+msgid "時間軸開始位置には 0～%s を指定してください。"
+msgstr "Le début de l'axe du temps doit être de 0 à %s."
+
+msgid "書いた TMD を確認できません。"
+msgstr "Impossible de vérifier le TMD écrit."
+
+msgid "書いたファイルを確認中"
+msgstr "Vérification du fichier écrit"
+
+msgid "書きかけのファイルを作れません。"
+msgstr "Impossible de créer le fichier temporaire d'écriture."
+
+msgid "最初と最後の読み取り線の間"
+msgstr "Entre la 1re et la dernière ligne de lecture"
+
+msgid "最大"
+msgstr "Maximum"
+
+msgid "最大 %.6g Hz（周期 %.4g s）"
+msgstr "Pic à %.6g Hz (période %.4g s)"
+
+msgid "最大 %s %s"
+msgstr "Max %s %s"
+
+msgid "最大 なし"
+msgstr "Aucun pic"
+
+msgid "最大の周波数[Hz]"
+msgstr "Fréquence du pic [Hz]"
+
+msgid "最大の本数(&N)"
+msgstr "&Nb maximal de lignes"
+
+msgid "最大加速度 gal"
+msgstr "PGA gal"
+
+msgid "最大加速度の大きい順"
+msgstr "Plus forte accélération maximale d'abord"
+
+msgid "最大変位 cm"
+msgstr "PGD cm"
+
+msgid "最大振幅"
+msgstr "Amplitude max."
+
+msgid "最大振幅の日時"
+msgstr "Date/heure du pic"
+
+msgid "最大振幅の時間[秒]"
+msgstr "Temps du pic [s]"
+
+msgid "最大速度 cm/s"
+msgstr "PGV cm/s"
+
+msgid "最小"
+msgstr "Minimum"
+
+msgid "最小の長さ[点]"
+msgstr "Longueur min. [points]"
+
+msgid "最新のﾌｧｲﾙ"
+msgstr "Fichiers récents"
+
+msgid "未定義の変数"
+msgstr "Variable non définie"
+
+msgid "未定義の関数"
+msgstr "Fonction non définie"
+
+msgid "末尾の行"
+msgstr "Dernière ligne"
+
+msgid "条件"
+msgstr "Conditions"
+
+msgid "条件が%d件を超えています。"
+msgstr "Il y a plus de %d conditions."
+
+msgid "条件の文字"
+msgstr "Texte de la condition"
+
+msgid "条件の追加と編集は、データを開いてから行ってください"
+msgstr "Ouvrez des données avant d'ajouter ou de modifier des conditions"
+
+msgid "条件は%d件までです"
+msgstr "%d conditions au maximum"
+
+msgid "条件データ"
+msgstr "Données de condition"
+
+msgid "条件（上から順に実行）"
+msgstr "Conditions (exécutées de haut en bas)"
+
+msgid "東西 (E)"
+msgstr "Est-ouest (E)"
+
+msgid "枠の幅"
+msgstr "Largeur du cadre"
+
+msgid "桁"
+msgstr "Chiffres"
+
+msgid "桁をそろえる"
+msgstr "Aligné"
+
+msgid "検索"
+msgstr "Rechercher"
+
+msgid "検索中"
+msgstr "Recherche en cours"
+
+msgid "検索数"
+msgstr "Nb recherches"
+
+msgid "検索範囲がデータ範囲を超えています"
+msgstr "La plage de recherche dépasse les données"
+
+msgid "構文エラー"
+msgstr "Erreur de syntaxe"
+
+msgid "標準"
+msgstr "Standard"
+
+msgid "標準偏差"
+msgstr "Écart type"
+
+msgid "横に分けて表示できる地点がありません。"
+msgstr "Aucune station à afficher en colonnes."
+
+msgid "横軸"
+msgstr "Axe horizontal"
+
+msgid "横軸を対数"
+msgstr "Axe horizontal logarithmique"
+
+msgid "横軸固定"
+msgstr "Fixer l'axe horizontal"
+
+msgid "欠測"
+msgstr "Manquant"
+
+msgid "欠測で区切る"
+msgstr "Couper aux données manquantes"
+
+msgid "欠測で除外[個]"
+msgstr "Exclus (manquants)"
+
+msgid "欠測のため一部だけを計算"
+msgstr "Calcul partiel (données manquantes)"
+
+msgid "欠測の前後"
+msgstr "Autour des données manquantes"
+
+msgid "欠測の前（データの終わり）"
+msgstr "Avant données manquantes (fin des données)"
+
+msgid "欠測の後ろ（データの開始）"
+msgstr "Après données manquantes (début des données)"
+
+msgid "欠測の長さ"
+msgstr "Durée des données manquantes"
+
+msgid "欠測の長さ[点]"
+msgstr "Durée manquante [points]"
+
+msgid "欠測を表すため、整数から実数にしたチャンネル:"
+msgstr "Voies passées d'entier à réel pour représenter les données manquantes :"
+
+msgid "欠測を表せないため、空きを 0 にしたチャンネル:"
+msgstr "Voies dont les vides valent 0, faute de pouvoir représenter les données manquantes :"
+
+msgid "欠測データの削除"
+msgstr "Supprimer les données manquantes"
+
+msgid "欠測データ削除所要時間=%gsec."
+msgstr "Durée de suppression des données manquantes = %g s"
+
+msgid "欠測データ削除条件"
+msgstr "Conditions de suppression des données manquantes"
+
+msgid "欠測データ除去"
+msgstr "Retirer les données manquantes"
+
+msgid "欠測補間あり"
+msgstr "Interpoler les manques"
+
+msgid "次 ▶"
+msgstr "Suiv. ▶"
+
+msgid "次のイベント\tF8"
+msgstr "Événement suivant\tF8"
+
+msgid "次の出力ファイルは既にあります。置き換えます (%d 件)"
+msgstr "Ces fichiers de sortie existent déjà et seront remplacés (%d)"
+
+msgid "次の出力ファイル名は、複数の入力で同じです。後のファイルで置き換わります (%d 件)"
+msgstr "Ces noms de sortie sont identiques pour plusieurs entrées. Les derniers remplacent les premiers (%d)"
+
+msgid "次の行"
+msgstr "Ligne suivante"
+
+msgid "次の読みとり線へ"
+msgstr "Ligne de lecture suiv."
+
+msgid "次の読みとり線へ移動\tCtrl+Right"
+msgstr "Aller à la ligne de lecture suivante\tCtrl+Right"
+
+msgid "次の読みとり線を表示する"
+msgstr "Afficher la ligne de lecture suivante"
+
+msgid "次の項目は、一部の文字が失われます。"
+msgstr "Des caractères de ces éléments seront perdus."
+
+msgid "次ﾍﾟｰｼﾞ(&N)"
+msgstr "&Suivante"
+
+msgid "正常"
+msgstr "OK"
+
+msgid "気象庁 強震観測データ(*.csv)"
+msgstr "Mouvements forts JMA (*.csv)"
+
+msgid "気象庁の図に合わせる"
+msgstr "Comme la figure JMA"
+
+msgid "水平1"
+msgstr "Horizontale 1"
+
+msgid "水平2"
+msgstr "Horizontale 2"
+
+msgid "水平合成"
+msgstr "Vectorielle horiz."
+
+msgid "波の高さ [%]"
+msgstr "Hauteur d'onde [%]"
+
+msgid "波形から検出"
+msgstr "relevé sur le signal"
+
+msgid "注意: 日時が読めていません。日時の形と行を確かめてください。\n"
+msgstr "Attention : date/heure non lue. Vérifiez le format de date/heure et la ligne.\n"
+
+msgid "消せないファイルがあります。"
+msgstr "Certains fichiers ne peuvent pas être supprimés."
+
+msgid "演算データ設定"
+msgstr "Configuration des données de calcul"
+
+msgid "演算中"
+msgstr "Calcul en cours"
+
+msgid "演算処理"
+msgstr "Calcul"
+
+msgid "演算処理\tAlt+C"
+msgstr "Calcul\tAlt+C"
+
+msgid "演算処理に失敗しました\n演算式、データを確認して下さい"
+msgstr "Le calcul a échoué\nVérifiez la formule et les données"
+
+msgid "演算処理を中止しました"
+msgstr "Le calcul a été annulé"
+
+msgid "演算処理設定"
+msgstr "Configuration du calcul"
+
+msgid "演算処理設定の保存"
+msgstr "Enregistrer la config. du calcul"
+
+msgid "演算処理設定の読み込み"
+msgstr "Charger la config. du calcul"
+
+msgid "演算処理設定を編集..."
+msgstr "Modifier la config. du calcul..."
+
+msgid "演算処理設定を開く"
+msgstr "Ouvrir une config. de calcul"
+
+msgid "演算処理設定を開く..."
+msgstr "Ouvrir une config. de calcul..."
+
+msgid "演算処理設定ファイル(*.fcf)|*.fcf|All Files(*.*)|*.*"
+msgstr "Fichiers de config. de calcul (*.fcf)|*.fcf|Tous les fichiers (*.*)|*.*"
+
+msgid "演算所要時間=%gsec."
+msgstr "Durée du calcul = %g s"
+
+msgid "演算条件ファイルを開く"
+msgstr "Ouvrir un fichier de calcul"
+
+msgid "点/分"
+msgstr "points/min"
+
+msgid "点/日"
+msgstr "points/j"
+
+msgid "点/時"
+msgstr "points/h"
+
+msgid "点/秒"
+msgstr "points/s"
+
+msgid "点の位置を合わせるため、最大 %g 秒ずらしました。"
+msgstr "Décalage d'au plus %g s pour aligner les points."
+
+msgid "無かったタグ (そのチャンネルは記録値が0のままです):"
+msgstr "Tags introuvables (les valeurs de ces voies restent à 0) :"
+
+msgid "無圧縮"
+msgstr "Non compressé"
+
+msgid "無題"
+msgstr "Sans titre"
+
+msgid "無題 - MuFTDR2"
+msgstr "Sans titre - MuFTDR2"
+
+msgid "物理メモリ:"
+msgstr "Mémoire physique :"
+
+msgid "特殊積算"
+msgstr "Cumul spécial"
+
+msgid "現在のファイルに\n%lldステップのブランクステップを追加します\nよろしいですか？"
+msgstr "%lld pas vides vont être ajoutés\nau fichier courant.\nContinuer ?"
+
+msgid "現在のファイルに\n[%s]\nを追加します\nよろしいですか？"
+msgstr "Ceci va être ajouté au fichier courant :\n[%s]\nContinuer ?"
+
+msgid "現在のファイルを再度開く."
+msgstr "Rouvrir le fichier courant."
+
+msgid "現在の表示範囲を削除します\nよろしいですか？"
+msgstr "La plage affichée va être supprimée.\nContinuer ?"
+
+msgid "現在データ"
+msgstr "Données actuelles"
+
+msgid "現在位置から検索"
+msgstr "Chercher depuis la position actuelle"
+
+msgid "現在位置以降の削除"
+msgstr "Supprimer après la position actuelle"
+
+msgid "現在表示されている幅で全データを印刷する"
+msgstr "Imprimer toutes les données avec la largeur affichée"
+
+msgid "現在表示範囲をクリップ\tAlt+T"
+msgstr "Rogner à la plage affichée\tAlt+T"
+
+msgid "現在表示範囲をクリップする"
+msgstr "Rogner à la plage affichée"
+
+msgid "現在表示範囲を保存..."
+msgstr "Enregistrer la plage affichée..."
+
+msgid "現在表示範囲を保存設定"
+msgstr "Définir la plage affichée à enreg."
+
+msgid "現在表示範囲を削除"
+msgstr "Supprimer la plage affichée"
+
+msgid "用紙"
+msgstr "Papier"
+
+msgid "画面中央"
+msgstr "Centre de l'écran"
+
+msgid "画面先頭"
+msgstr "Début de l'écran"
+
+msgid "画面後方"
+msgstr "Fin de l'écran"
+
+msgid "登録できません(版か内容が合わないか、数が上限を超えます)"
+msgstr "Enregistrement impossible (version ou contenu incompatible, ou trop de plugins)"
+
+msgid "目盛り線の幅"
+msgstr "Épaisseur des graduations"
+
+msgid "相対速度応答スペクトル"
+msgstr "Spectre de réponse en vitesse relative"
+
+msgid "秒"
+msgstr "s"
+
+msgid "移動平均"
+msgstr "Moyenne mobile"
+
+msgid "種類"
+msgstr "Type"
+
+msgid "積分"
+msgstr "Intégrale"
+
+msgid "積分で除く周期"
+msgstr "Période éliminée à l'intégration"
+
+msgid "積分計算中"
+msgstr "Intégration en cours"
+
+msgid "積分計算中にエラーが発生しました\n"
+msgstr "Erreur pendant l'intégration\n"
+
+msgid "積算"
+msgstr "Cumul"
+
+msgid "積算条件を閉じる"
+msgstr "Fermer les conditions de cumul"
+
+msgid "積算条件を閉じる(&C)"
+msgstr "&Fermer les conditions de cumul"
+
+msgid "積算条件を開く"
+msgstr "Ouvrir les conditions de cumul"
+
+msgid "積算条件を開く(&O)"
+msgstr "&Ouvrir les conditions de cumul"
+
+msgid "積算条件を開く(&O)..."
+msgstr "&Ouvrir les conditions de cumul..."
+
+msgid "積算条件ファイル(*.IDC)|*.IDC|All Files(*.*)|*.*"
+msgstr "Fichiers de conditions de cumul (*.IDC)|*.IDC|Tous les fichiers (*.*)|*.*"
+
+msgid "積算条件ファイルを開く"
+msgstr "Ouvrir un fichier de conditions de cumul"
+
+msgid "積算計算(&R)\tAlt+W"
+msgstr "&Lancer le cumul\tAlt+W"
+
+msgid "積算計算を実行する"
+msgstr "Lancer le cumul"
+
+msgid "空の欄を欠測にする"
+msgstr "Cellules vides = manquantes"
+
+msgid "空ディスク容量:"
+msgstr "Espace disque libre :"
+
+msgid "空白"
+msgstr "Espace"
+
+msgid "窓"
+msgstr "Fenêtre"
+
+msgid "等間隔で追加(&M)..."
+msgstr "Ajouter à inter&valles égaux..."
+
+msgid "範囲"
+msgstr "Plage"
+
+msgid "範囲が長すぎます。グラフの表示範囲を狭めて、\n範囲を「グラフの表示範囲」にしてください。"
+msgstr "La plage est trop longue. Réduisez la plage du graphe et\nréglez la plage sur « Plage affichée du graphe »."
+
+msgid "範囲外の入力です"
+msgstr "Saisie hors plage"
+
+msgid "範囲検索"
+msgstr "Recherche de plage"
+
+msgid "終了"
+msgstr "Fin"
+
+msgid "終了位置"
+msgstr "Position de fin"
+
+msgid "終了点"
+msgstr "Point final"
+
+msgid "終点"
+msgstr "Point final"
+
+msgid "経過"
+msgstr "Écoulé"
+
+msgid "経過時間 : "
+msgstr "Temps écoulé : "
+
+msgid "経過時間 : %.1f sec"
+msgstr "Temps écoulé : %.1f s"
+
+msgid "結果"
+msgstr "Résultat"
+
+msgid "結果表示"
+msgstr "Résultats"
+
+msgid "結果表示(&R)\tCtrl+R"
+msgstr "&Résultats\tCtrl+R"
+
+msgid "結果表示ウインドウを表示する"
+msgstr "Afficher la fenêtre des résultats"
+
+msgid "統計データで表示データを選択する"
+msgstr "Choisir les statistiques à afficher"
+
+msgid "統計データ全コピー(&W)\tCtrl+W"
+msgstr "Copier toutes les &statistiques\tCtrl+W"
+
+msgid "統計データ全ｺﾋﾟ-"
+msgstr "Copier les statistiques"
+
+msgid "統計データ選択表示"
+msgstr "Choisir les statistiques affichées"
+
+msgid "統計レンジ(データNo.)"
+msgstr "Plage des stats (n° donnée)"
+
+msgid "統計処理"
+msgstr "Statistiques"
+
+msgid "統計処理(&A)...\tAlt+Z"
+msgstr "St&atistiques...\tAlt+Z"
+
+msgid "統計処理条件設定（表示範囲を等間隔）"
+msgstr "Statistiques (intervalles égaux dans la plage affichée)"
+
+msgid "統計演算結果一括コピー"
+msgstr "Copier tous les résultats statistiques"
+
+msgid "統計間隔(データNo.)"
+msgstr "Intervalle stats (n° donnée)"
+
+msgid "継続条件"
+msgstr "Condition de poursuite"
+
+msgid "続けますか？"
+msgstr "Continuer ?"
+
+msgid "総計"
+msgstr "Total"
+
+msgid "線"
+msgstr "Ligne"
+
+msgid "線の幅は 0.25～10 の数値を入力してください。"
+msgstr "L'épaisseur du trait doit être de 0.25 à 10."
+
+msgid "線は40本までです"
+msgstr "40 lignes au maximum"
+
+msgid "線幅"
+msgstr "Épaisseur"
+
+msgid "線幅は 1～100 の整数を指定してください。"
+msgstr "L'épaisseur du trait doit être un entier de 1 à 100."
+
+msgid "線色"
+msgstr "Couleur"
+
+msgid "線色..."
+msgstr "Couleur du trait..."
+
+msgid "編集"
+msgstr "Modifier"
+
+msgid "編集(&E)"
+msgstr "É&dition"
+
+msgid "編集するデータを選択して下さい"
+msgstr "Sélectionnez les données à modifier"
+
+msgid "編集する条件を選択して下さい"
+msgstr "Sélectionnez la condition à modifier"
+
+msgid "緯度、経度が初めの値のままか空なら、記録の震央距離を使う。"
+msgstr "Si la latitude et la longitude sont inchangées ou vides, la distance épicentrale de l'enregistrement est utilisée."
+
+msgid "緯度は -90～90、経度は -360～360 の数値を指定してください。"
+msgstr "Latitude de -90 à 90 et longitude de -360 à 360."
+
+msgid "縦軸"
+msgstr "Axe vertical"
+
+msgid "縦軸の項目名をそろえる"
+msgstr "Aligner les titres des axes verticaux"
+
+msgid "縦軸を対数"
+msgstr "Axe vertical logarithmique"
+
+msgid "縮小(&O)"
+msgstr "Zoom a&rrière"
+
+msgid "背景"
+msgstr "Fond"
+
+msgid "自動"
+msgstr "Auto"
+
+msgid "自動 (Auto)"
+msgstr "Automatique"
+
+msgid "自動データ読み取り線追加"
+msgstr "Ajout auto de lignes de lecture"
+
+msgid "自動読み取り線追加設定の保存"
+msgstr "Enregistrer la config. d'ajout auto de lignes"
+
+msgid "自動読み取り線追加設定の読み込み"
+msgstr "Charger la config. d'ajout auto de lignes"
+
+msgid "自動読み取り線追加設定ファイル(*.arc)|*.arc|All Files(*.*)|*.*"
+msgstr "Fichiers d'ajout auto de lignes (*.arc)|*.arc|Tous les fichiers (*.*)|*.*"
+
+msgid "自動読み取り線追加設定ファイル(*.arn)|*.arn|All Files(*.*)|*.*"
+msgstr "Fichiers d'ajout auto de lignes (*.arn)|*.arn|Tous les fichiers (*.*)|*.*"
+
+msgid "自動調整項目"
+msgstr "Éléments ajustés auto."
+
+msgid "自動追加"
+msgstr "Ajout auto"
+
+msgid "自動追加(&A)...\tAlt+A"
+msgstr "Ajout a&uto...\tAlt+A"
+
+msgid "自動追加(指定値)"
+msgstr "Ajout auto (valeur)"
+
+msgid "自動追加(指定値)...\tAlt+V"
+msgstr "Ajout auto (valeur)...\tAlt+V"
+
+msgid "自動追加(連続)"
+msgstr "Ajout auto (continu)"
+
+msgid "自動追加(連続)...\tAlt+M"
+msgstr "Ajout auto (continu)...\tAlt+M"
+
+msgid "自動（P波の前から）"
+msgstr "Auto (avant P)"
+
+msgid "自由オフセット"
+msgstr "Décalage libre"
+
+msgid "行の削除"
+msgstr "Suppr. ligne"
+
+msgid "行の追加"
+msgstr "Ajouter ligne"
+
+msgid "行列名を含む(&I)"
+msgstr "&Inclure noms de lignes/colonnes"
+
+msgid "表示"
+msgstr "Affichage"
+
+msgid "表示(&V)"
+msgstr "&Affichage"
+
+msgid "表示されているグラフを図としてクリップボードにコピー"
+msgstr "Copier le graphe affiché dans le presse-papiers en image"
+
+msgid "表示している線がありません。"
+msgstr "Aucune ligne affichée."
+
+msgid "表示している線のスペクトルを表示する"
+msgstr "Afficher le spectre des lignes affichées"
+
+msgid "表示チャンネル"
+msgstr "Voies affichées"
+
+msgid "表示制限条件設定"
+msgstr "Config. des limites du graphe"
+
+msgid "表示範囲"
+msgstr "Plage affichée"
+
+msgid "表示範囲でクリップ(&C)"
+msgstr "Ro&gner à la plage affichée"
+
+msgid "表示範囲において等間隔で統計処理..."
+msgstr "Statistiques à intervalles égaux dans la plage affichée..."
+
+msgid "表示範囲において等間隔で統計処理を行う"
+msgstr "Calculer des statistiques à intervalles égaux dans la plage affichée"
+
+msgid "表示範囲のみ演算"
+msgstr "Calculer la plage affichée seule"
+
+msgid "表示範囲の削除"
+msgstr "Supprimer la plage affichée"
+
+msgid "表示範囲を保存"
+msgstr "Enregistrer la plage affichée"
+
+msgid "表示範囲を保存..."
+msgstr "Enregistrer la plage affichée..."
+
+msgid "補正データ数"
+msgstr "Nb de données corrigées"
+
+msgid "複写時"
+msgstr "À la copie"
+
+msgid "複数データ読取り間隔設定"
+msgstr "Configuration de l'intervalle de lecture multiple"
+
+msgid "複数ファイルの追加"
+msgstr "Ajouter plusieurs fichiers"
+
+msgid "複数ファイルを任意の形式で保存する"
+msgstr "Enregistrer plusieurs fichiers au format voulu"
+
+msgid "複数区間解析"
+msgstr "Analyse multi-intervalles"
+
+msgid "複数区間解析を実施する"
+msgstr "Lancer l'analyse multi-intervalles"
+
+msgid "複数区間解析条件を編集..."
+msgstr "Modifier les conditions multi-intervalles..."
+
+msgid "複数区間解析条件を編集する"
+msgstr "Modifier les conditions de l'analyse multi-intervalles"
+
+msgid "複数区間解析条件を開く"
+msgstr "Ouvrir des conditions multi-intervalles"
+
+msgid "複数区間解析条件を開く..."
+msgstr "Ouvrir des conditions multi-intervalles..."
+
+msgid "複数区間解析条件ファイル(*.MCC)|*.MCC|All Files(*.*)|*.*"
+msgstr "Fichiers de conditions multi-intervalles (*.MCC)|*.MCC|Tous les fichiers (*.*)|*.*"
+
+msgid "複数区間解析条件ファイルを保存"
+msgstr "Enregistrer les conditions multi-intervalles"
+
+msgid "複数区間解析条件ファイルを開く"
+msgstr "Ouvrir les conditions multi-intervalles"
+
+msgid "複数区間解析条件設定"
+msgstr "Config. de l'analyse multi-intervalles"
+
+msgid "見出し"
+msgstr "En-tête"
+
+msgid "見出しが空のため読まない"
+msgstr "Non lu : l'en-tête est vide"
+
+msgid "見出しに ; // = があるため設定は反映されない"
+msgstr "L'en-tête contient ; // =, la configuration est sans effet"
+
+msgid "見出しの行（0: なし）"
+msgstr "Ligne d'en-tête (0 : aucune)"
+
+msgid "観測点"
+msgstr "Station"
+
+msgid "解析"
+msgstr "Analyse"
+
+msgid "解析個数"
+msgstr "Nb d'analyses"
+
+msgid "解析範囲"
+msgstr "Plage d'analyse"
+
+msgid "解除"
+msgstr "Aucun"
+
+msgid "言語 (Language)"
+msgstr "Langue (Language)"
+
+msgid "言語は、次に起動したときから変わります。\n(The language changes the next time you start MuFTDR2.)"
+msgstr "La langue changera au prochain démarrage de MuFTDR2."
+
+msgid "計測\n周波数\n/ "
+msgstr "Fréq.\néch.\n/ "
+
+msgid "計測単位"
+msgstr "Unité de mesure"
+
+msgid "計測周波数"
+msgstr "Fréq. d'échantillonnage"
+
+msgid "計測周波数の設定"
+msgstr "Réglage de la fréquence"
+
+msgid "計測装置"
+msgstr "Appareil"
+
+msgid "計測装置名"
+msgstr "Nom de l'appareil"
+
+msgid "計測開始日時"
+msgstr "Date/heure de début"
+
+msgid "計算できない（欠測で除外 %lld）\n "
+msgstr "Calcul impossible (%lld exclus, manquants)\n "
+
+msgid "計算できない（点数が足りない）\n "
+msgstr "Calcul impossible (trop peu de points)\n "
+
+msgid "計算を中止しました。"
+msgstr "Le calcul a été annulé."
+
+msgid "計算ステップ"
+msgstr "Pas de calcul"
+
+msgid "計算値"
+msgstr "calculé"
+
+msgid "計算範囲"
+msgstr "Plage de calcul"
+
+msgid "記録 上下"
+msgstr "Enregistr. UD"
+
+msgid "記録 南北"
+msgstr "Enregistr. NS"
+
+msgid "記録 東西"
+msgstr "Enregistr. EW"
+
+msgid "記録の中の区間を一覧にする"
+msgstr "Lister les intervalles de l'enregistrement"
+
+msgid "記録時刻どおり"
+msgstr "Tel qu'enregistré"
+
+msgid "設定できませんでした。"
+msgstr "Réglage impossible."
+
+msgid "設定の名前"
+msgstr "Nom de config."
+
+msgid "設定の名前を入れてください。[ ] ; = // は使えません。"
+msgstr "Saisissez un nom de configuration. [ ] ; = // sont interdits."
+
+msgid "設定はデータ個数"
+msgstr "Réglage par nombre de données"
+
+msgid "設定を読み込めません。"
+msgstr "Impossible de lire la configuration."
+
+msgid "設定保存"
+msgstr "Enreg. config."
+
+msgid "設定削除"
+msgstr "Suppr. config."
+
+msgid "設定単位"
+msgstr "Unité réglage"
+
+msgid "設定範囲がデータ範囲を越えています"
+msgstr "La plage réglée dépasse les données"
+
+msgid "設定読込"
+msgstr "Charger config."
+
+msgid "設定追加"
+msgstr "Ajouter config."
+
+msgid "試しに読む"
+msgstr "Essayer"
+
+msgid "詳細グラフ"
+msgstr "Graphe détaillé"
+
+msgid "詳細グラフを SVG のファイルに保存する"
+msgstr "Enregistrer le graphe détaillé en fichier SVG"
+
+msgid "詳細グラフ表示"
+msgstr "Graphe détaillé"
+
+msgid "詳細グラフ表示(&G)\tCtrl+D"
+msgstr "Graphe détai&llé\tCtrl+D"
+
+msgid "詳細グラフ表示ウインドウを表示する"
+msgstr "Afficher la fenêtre du graphe détaillé"
+
+msgid "誤差"
+msgstr "Erreur"
+
+msgid "読みとり線を追加"
+msgstr "Ajouter une ligne de lecture"
+
+msgid "読み取り線"
+msgstr "Lignes de lecture"
+
+msgid "読み取り線から次の線まで"
+msgstr "D'une ligne de lecture à la suivante"
+
+msgid "読み取り線の位置がデータの範囲外です。"
+msgstr "La ligne de lecture est hors des données."
+
+msgid "読み取り線の組（1～2本目、3～4本目、…）"
+msgstr "Paires de lignes de lecture (1-2, 3-4, ...)"
+
+msgid "読み取り線をすべて削除する"
+msgstr "Supprimer toutes les lignes de lecture"
+
+msgid "読み取り線を保存する"
+msgstr "Enreg. lignes de lecture"
+
+msgid "読み取り線を削除する"
+msgstr "Supprimer une ligne de lecture"
+
+msgid "読み取り線を基点とした詳細グラフ表示ウインドウを表示する"
+msgstr "Afficher le graphe détaillé à partir d'une ligne de lecture"
+
+msgid "読み取り線を指定値の前後に自動追加"
+msgstr "Ajouter auto des lignes de lecture avant et après une valeur"
+
+msgid "読み取り線を指定値自動追加"
+msgstr "Ajouter des lignes de lecture à une valeur"
+
+msgid "読み取り線を等間隔で追加する"
+msgstr "Ajouter des lignes de lecture à intervalles égaux"
+
+msgid "読み取り線を自動追加"
+msgstr "Ajouter auto des lignes de lecture"
+
+msgid "読み取り線を追加"
+msgstr "Ajouter une ligne"
+
+msgid "読み取り線を連続自動追加"
+msgstr "Ajouter des lignes de lecture en continu"
+
+msgid "読み取り線を開く"
+msgstr "Ouvrir des lignes de lecture"
+
+msgid "読み取り線を開く..."
+msgstr "Ouvrir des lignes de lecture..."
+
+msgid "読み取り線を閾値条件にしたがって自動追加"
+msgstr "Ajouter auto des lignes de lecture par seuil"
+
+msgid "読み取り線保存"
+msgstr "Enreg. lignes de lecture"
+
+msgid "読み取り線保存..."
+msgstr "Enreg. lignes de lecture..."
+
+msgid "読み取り線全削除"
+msgstr "Supprimer toutes les lignes de lecture"
+
+msgid "読み取り線基点詳細グラフ表示"
+msgstr "Graphe détaillé à la ligne de lecture"
+
+msgid "読み取り線移動の設定"
+msgstr "Réglage du saut aux lignes de lecture"
+
+msgid "読み取り線移動を画面中央"
+msgstr "Saut à la ligne : centre de l'écran"
+
+msgid "読み取り線移動を画面先頭"
+msgstr "Saut à la ligne : début de l'écran"
+
+msgid "読み取り線移動を画面後端"
+msgstr "Saut à la ligne : fin de l'écran"
+
+msgid "読み取り線移動設定"
+msgstr "Position du saut aux lignes"
+
+msgid "読み取り線移動設定..."
+msgstr "Position du saut aux lignes..."
+
+msgid "読み取り線移動設定を画面中央に"
+msgstr "Placer les lignes de lecture au centre de l'écran"
+
+msgid "読み取り線移動設定を画面先頭に"
+msgstr "Placer les lignes de lecture au début de l'écran"
+
+msgid "読み取り線移動設定を画面後端に"
+msgstr "Placer les lignes de lecture à la fin de l'écran"
+
+msgid "読み取り線設定ファイル(*.rlp)|*.rlp|All Files(*.*)|*.*"
+msgstr "Fichiers de lignes de lecture (*.rlp)|*.rlp|Tous les fichiers (*.*)|*.*"
+
+msgid "読み取り線間の平均値などを調べる"
+msgstr "Calculer moyennes et autres valeurs entre lignes de lecture"
+
+msgid "読み取り線間統計処理"
+msgstr "Statistiques entre lignes de lecture"
+
+msgid "読み取り線間統計処理(&R)\tAlt+X"
+msgstr "Statistiques entre lignes de lectu&re\tAlt+X"
+
+msgid "読み取り線間統計処理を交互に"
+msgstr "Statistiques entre lignes de lecture alternées"
+
+msgid "読み取り線間統計処理を交互に行う"
+msgstr "Calculer des statistiques entre lignes de lecture alternées"
+
+msgid "読み込み時に再計算"
+msgstr "Recalculer au chargement"
+
+msgid "読み込み時に自動実行"
+msgstr "Exécuter au chargement"
+
+msgid "読み込めません"
+msgstr "Chargement impossible"
+
+msgid "読み込めませんでした。"
+msgstr "Échec du chargement."
+
+msgid "読み込んだときに自動で並べる(&U)"
+msgstr "Disposer a&utomatiquement au chargement"
+
+msgid "読めました: %lld 点、周期 %s、開始 %s、%d チャンネル\n"
+msgstr "Lecture réussie : %lld points, période %s, début %s, %d voies\n"
+
+msgid "読めました: %lld 点（先頭の部分だけ）、周期 %s、開始 %s、%d チャンネル\n"
+msgstr "Lecture réussie : %lld points (début seul), période %s, début %s, %d voies\n"
+
+msgid "読めませんでした。\n"
+msgstr "Lecture impossible.\n"
+
+msgid "読取り線詳細グラフ"
+msgstr "Graphe détaillé à la ligne de lecture"
+
+msgid "読取り線詳細グラフ表示(&G)"
+msgstr "Graphe détaillé de &ligne de lecture"
+
+msgid "読取り線追加"
+msgstr "Ajouter une ligne"
+
+msgid "読取線"
+msgstr "Ligne L."
+
+msgid "読込"
+msgstr "Charger"
+
+msgid "読込設定の作成 - %s"
+msgstr "Créer la config. de lecture - %s"
+
+msgid "読込設定を作るファイル"
+msgstr "Fichier pour lequel créer la config. de lecture"
+
+msgid "貼り付け(&V)\tCtrl+V"
+msgstr "Co&ller\tCtrl+V"
+
+msgid "距離 km"
+msgstr "Dist. km"
+
+msgid "距離に比例した位置"
+msgstr "Position proportionnelle à la distance"
+
+msgid "距離の近い順"
+msgstr "Plus proches d'abord"
+
+msgid "距離順(&D)..."
+msgstr "Par &distance..."
+
+msgid "距離順に並べる"
+msgstr "Disposer par distance"
+
+msgid "軸"
+msgstr "Axe"
+
+msgid "軸の数値"
+msgstr "Valeurs des axes"
+
+msgid "軸の色"
+msgstr "Couleur des axes"
+
+msgid "軸の項目名"
+msgstr "Titres des axes"
+
+msgid "軸スケールをホールド"
+msgstr "Figer les échelles"
+
+msgid "軸スタイルの設定"
+msgstr "Style des axes"
+
+msgid "軸タイトル"
+msgstr "Titre d'axe"
+
+msgid "軸線幅[mm]"
+msgstr "Épaisseur d'axe [mm]"
+
+msgid "軸線設定"
+msgstr "Lignes d'axe"
+
+msgid "追加"
+msgstr "Ajouter"
+
+msgid "追加(&R)\tAlt+B"
+msgstr "&Ajouter\tAlt+B"
+
+msgid "追加するステップ数"
+msgstr "Pas à ajouter"
+
+msgid "追加するチャンネルがありません。追加データのTAGは、すべて現在のデータにあります。"
+msgstr "Aucune voie à ajouter. Tous les TAG existent déjà dans les données actuelles."
+
+msgid "追加するデータを開く"
+msgstr "Ouvrir les données à ajouter"
+
+msgid "追加データ"
+msgstr "Données à ajouter"
+
+msgid "追加データの収録周波数を %g Hz から %g Hz に変換しました。\nデータ数は %lld から %lld になります。"
+msgstr "La fréquence des données ajoutées a été convertie de %g Hz en %g Hz.\nLe nombre de données passe de %lld à %lld."
+
+msgid "追加データの収録周波数を変換できません。"
+msgstr "Impossible de convertir la fréquence des données ajoutées."
+
+msgid "追加ファイルの選択"
+msgstr "Choisir les fichiers à ajouter"
+
+msgid "追加ファイルを読み込み中"
+msgstr "Chargement des fichiers à ajouter"
+
+msgid "追加範囲(データNo.、0で最後まで)"
+msgstr "Plage à ajouter (n° donnée, 0 = fin)"
+
+msgid "追加間隔(データNo.)"
+msgstr "Intervalle (n° donnée)"
+
+msgid "途中で中止しました。残りは変えていません。"
+msgstr "Annulé. Le reste n'a pas été modifié."
+
+msgid "途中で切れているため、読めた %lld ステップだけを表示します。"
+msgstr "Le fichier est tronqué. Seuls les %lld pas lisibles sont affichés."
+
+msgid "途中で切れているため、読めた %lld ステップだけを追加します。"
+msgstr "Le fichier est tronqué. Seuls les %lld pas lisibles sont ajoutés."
+
+msgid "途中で切れているため、読めた %lld ステップを使います。"
+msgstr "Le fichier est tronqué. Les %lld pas lisibles sont utilisés."
+
+msgid "途中で切れているファイル (読めた部分を処理しました):"
+msgstr "Fichiers tronqués (partie lisible traitée) :"
+
+msgid "途中で切れているファイル (読めた部分を追加しました):"
+msgstr "Fichiers tronqués (partie lisible ajoutée) :"
+
+msgid "途中に空の行があり、その後ろのデータは読んでいません。読めた %lld ステップだけを表示します。"
+msgstr "Le fichier contient une ligne vide, et la suite n'a pas été lue. Seuls les %lld pas précédents sont affichés."
+
+msgid "途中に空の行があり、その後ろは読みません。\n"
+msgstr "Il y a une ligne vide ; la suite n'est pas lue.\n"
+
+msgid "速度 上下"
+msgstr "Vitesse UD"
+
+msgid "速度 南北"
+msgstr "Vitesse NS"
+
+msgid "速度 東西"
+msgstr "Vitesse EW"
+
+msgid "速度%s"
+msgstr "Vitesse %s"
+
+msgid "速度計"
+msgstr "Vélocimètre"
+
+msgid "連続自動読み取り線追加"
+msgstr "Ajout continu de lignes de lecture"
+
+msgid "週"
+msgstr "sem."
+
+msgid "遅れ時間"
+msgstr "Retard"
+
+msgid "遅れ時間\n"
+msgstr "Retard\n"
+
+msgid "遅れ時間を無視"
+msgstr "Ignorer le retard"
+
+msgid "過去に設定したグラフ表示制限設定に切り替える"
+msgstr "Reprendre des limites de graphe récentes"
+
+msgid "過去に設定したグラフ設定に切り替える"
+msgstr "Reprendre une config. de graphe récente"
+
+msgid "過去に設定した計算設定に切り替える"
+msgstr "Reprendre une config. de calcul récente"
+
+msgid "過去に設定した設定に切り替える"
+msgstr "Reprendre une config. récente"
+
+msgid "過去に設定した読み取り線自動追加設定に切り替える"
+msgstr "Reprendre une config. récente d'ajout auto de lignes"
+
+msgid "過去に設定した読み取り線連続自動追加設定に切り替える"
+msgstr "Reprendre une config. récente d'ajout continu de lignes"
+
+msgid "適用(&A)"
+msgstr "&Appliquer"
+
+msgid "選択"
+msgstr "Sélectionner"
+
+msgid "選択データの後"
+msgstr "Après la sélection"
+
+msgid "選択ファイルを変換中"
+msgstr "Conversion des fichiers choisis"
+
+msgid "選択範囲をｺﾋﾟｰしてｸﾘｯﾌﾟﾎﾞｰﾄﾞに保存"
+msgstr "Copier la sélection dans le presse-papiers"
+
+msgid "部分トレンド"
+msgstr "Tendance partielle"
+
+msgid "部分トレンド(選択)"
+msgstr "Tendance partielle (sélection)"
+
+msgid "部分抽出ファイル保存先を選択"
+msgstr "Dossier des extraits partiels"
+
+msgid "長さ[秒]"
+msgstr "Durée [s]"
+
+msgid "閉じる"
+msgstr "Fermer"
+
+msgid "閉じる(&C)"
+msgstr "&Fermer"
+
+msgid "開いているデータには追加できません。"
+msgstr "Impossible d'ajouter aux données ouvertes."
+
+msgid "開く"
+msgstr "Ouvrir"
+
+msgid "開く(&O)...\tCtrl+O"
+msgstr "&Ouvrir...\tCtrl+O"
+
+msgid "開こうとしたファイルが存在しません"
+msgstr "Le fichier à ouvrir n'existe pas"
+
+msgid "開始から %s 秒"
+msgstr "%s s depuis le début"
+
+msgid "開始位置"
+msgstr "Position de début"
+
+msgid "開始日時"
+msgstr "Date/heure de début"
+
+msgid "開始日時が分かりません。"
+msgstr "La date/heure de début est inconnue."
+
+msgid "開始日時を合わせて、複数のファイルを1つにまとめる"
+msgstr "Réunir plusieurs fichiers en un seul selon leur date/heure de début"
+
+msgid "開始時間[秒]"
+msgstr "Temps de début [s]"
+
+msgid "開始点"
+msgstr "Point initial"
+
+msgid "閾値"
+msgstr "Seuil"
+
+msgid "閾値には数値を指定してください。"
+msgstr "Saisissez un nombre pour le seuil."
+
+msgid "閾値をまたぐ点"
+msgstr "Points franchissant le seuil"
+
+msgid "閾値を下回る点"
+msgstr "Points passant sous le seuil"
+
+msgid "閾値を越える点"
+msgstr "Points dépassant le seuil"
+
+msgid "閾値（以下）"
+msgstr "Seuil (ou moins)"
+
+msgid "除数"
+msgstr "Diviseur"
+
+msgid "震度"
+msgstr "Intensité JMA"
+
+msgid "震度の大きい順"
+msgstr "Plus forte intensité d'abord"
+
+msgid "震度の観測点"
+msgstr "Station d'intensité"
+
+msgid "震度（参考値）: %.1f"
+msgstr "Intensité sismique JMA (indicative) : %.1f"
+
+msgid "震源: %s"
+msgstr "Hypocentre : %s"
+
+msgid "震源: 不明"
+msgstr "Hypocentre : inconnu"
+
+msgid "震源の経度(&K)"
+msgstr "Longitude de l'épicentre (&K)"
+
+msgid "震源の緯度(&Y)"
+msgstr "Latitude de l'épicentre (&Y)"
+
+msgid "項目"
+msgstr "Élément"
+
+msgid "項目ごとに全地点をまとめる"
+msgstr "Regrouper les stations par élément"
+
+msgid "項目ごとに列を分ける"
+msgstr "Une colonne par élément"
+
+msgid "項目の選択(&I)..."
+msgstr "Choisir les él&éments..."
+
+msgid "項目の選択..."
+msgstr "Choisir les éléments..."
+
+msgid "項目名"
+msgstr "Élément"
+
+msgid "項目名表示"
+msgstr "Affichage des noms"
+
+msgid "項目数"
+msgstr "Nb d'éléments"
+
+msgid "項目間行数"
+msgstr "Lignes entre éléments"
+
+msgid "順"
+msgstr "Ordre"
+
+msgid "高さ"
+msgstr "Hauteur"
+
+msgid "高さの比"
+msgstr "Rapport de hauteur"
+
+msgid "高さは 1～100 の整数を指定してください。"
+msgstr "La hauteur doit être un entier de 1 à 100."
+
+msgid "（1列の地点数は %d に減らした）"
+msgstr "(stations par colonne réduites à %d)"
+
+msgid "（名前なし）"
+msgstr "(sans nom)"
+
+msgid "２次元ヒストグラム解析中"
+msgstr "Analyse d'histogramme 2D"
+
+msgid "２次元頻度解析..."
+msgstr "Analyse de fréquence 2D..."
+
+msgid "２次元頻度解析を行う"
+msgstr "Lancer l'analyse de fréquence 2D"
+
+msgid "２次元頻度解析設定"
+msgstr "Config. de l'analyse de fréquence 2D"
+
+msgid "２次元頻度解析設定ファイル(*.mhc)|*.mhc|All Files(*.*)|*.*"
+msgstr "Fichiers d'analyse de fréquence 2D (*.mhc)|*.mhc|Tous les fichiers (*.*)|*.*"
+
+msgid "ｱﾌﾟﾘｹｰｼｮﾝの終了(&X)"
+msgstr "&Quitter"
+
+msgid "ｱﾌﾟﾘｹｰｼｮﾝを終了し、ﾌｧｲﾙの保存を指示"
+msgstr "Quitter l'application et proposer d'enregistrer"
+
+msgid "ｷｬﾝｾﾙ"
+msgstr "Annuler"
+
+msgid "ｸﾘｯﾌﾟﾎﾞｰﾄﾞの内容を貼り付け"
+msgstr "Coller le contenu du presse-papiers"
+
+msgid "ｺﾋﾟ-"
+msgstr "Copier"
+
+msgid "ｽﾃｰﾀｽ ﾊﾞｰ(&S)"
+msgstr "Barre d'é&tat"
+
+msgid "ｽﾃｰﾀｽ ﾊﾞｰの表示/非表示"
+msgstr "Afficher ou masquer la barre d'état"
+
+msgid "ﾂｰﾙ ﾊﾞｰ(&T)"
+msgstr "Barre d'&outils"
+
+msgid "ﾂｰﾙ ﾊﾞｰの表示/非表示"
+msgstr "Afficher ou masquer la barre d'outils"
+
+msgid "ﾊﾞｰｼﾞｮﾝ情報"
+msgstr "À propos"
+
+msgid "ﾊﾞｰｼﾞｮﾝ情報(MuFTDR2) (&A)..."
+msgstr "&À propos de MuFTDR2..."
+
+msgid "ﾌｧｲﾙ(&F)"
+msgstr "&Fichier"
+
+msgid "ﾌﾙｽｸﾘｰﾝで表示"
+msgstr "Plein écran"
+
+msgid "ﾌﾟﾘﾝﾀ/印刷設定の変更"
+msgstr "Modifier l'imprimante et les options d'impression"
+
+msgid "ﾌﾟﾘﾝﾀの設定(&R)..."
+msgstr "Imprima&nte..."
+
+msgid "ﾌﾟﾛｸﾞﾗﾑの情報、ﾊﾞｰｼﾞｮﾝそして著作権を表示"
+msgstr "Afficher les infos du programme, la version et le copyright"
+
+msgid "ﾍﾙﾌﾟ(&H)"
+msgstr "Aid&e"
+
+msgid "ﾍﾟｰｼﾞ %d"
+msgstr "Page %d"
+
+msgid "ﾍﾟｰｼﾞ %d-%d"
+msgstr "Pages %d-%d"
+
+msgid "ﾚﾃﾞｨ"
+msgstr "Prêt"
+
+msgid "～"
+msgstr "–"
+
+msgid " ～ "
+msgstr " – "
+
+msgid "＝"
+msgstr "="
+
+msgid "＜"
+msgstr "<"
+
+msgid "＞"
+msgstr ">"
+
+msgid "％"
+msgstr "%"
+
+msgid "　"
+msgstr "  "
+
+msgid "、"
+msgstr ", "
+
+msgid "Hz："
+msgstr "Hz: "
+
+msgid "（%s）"
+msgstr " (%s)"
+
+msgid "%s　%s"
+msgstr "%s  %s"
+
+msgid "pt（0.25～10）"
+msgstr "pt (0.25–10)"

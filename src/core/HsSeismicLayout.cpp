@@ -14,6 +14,7 @@
 #include "core/HsDistanceLayout.h"
 #include "core/HsFilterSetting.h"
 #include "core/HsSeismicWave.h"
+#include "core/HsPArrival.h"
 #include "core/HsTravelTime.h"
 #include "lib/base/HsParallel.h"
 
@@ -399,25 +400,72 @@ namespace
 		series.m_nDispRNG	= std::clamp(static_cast<int>(std::lround(dHeight)), 1, 100);
 	}
 
-	// 地点の P波、S波の到着の位置(データの先頭からの秒)。求められなければ NaN
-	void Arrival(const HsLayoutPoint& point, double& dPPos, double& dSPos)
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	SetArrivals
+	// [機能]	地点の P波、S波の到着の位置を入れる
+	// [引数]	data	: データ
+	//			aPoint	: 地点
+	// [戻値]	なし
+	// [備考]	3成分のそろう地点は、波形から見つけた位置。ほかは計算値
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	void SetArrivals(const CHsDataMF& data, CHsLayoutPointArray& aPoint)
 	{
-		dPPos	= NaN;
-		dSPos	= NaN;
-		if (!point.bEvent || !point.bDist)
+		CHsWaveStationArray	aStation;
+		HsFindWaveStations(data, aStation);
+		HsPickArrivals(data, aStation);
+		for (int64_t i = 0; i < aPoint.GetSize(); ++i)
 		{
-			return;
-		}
-		const double	dDeg	= point.dDistKm / HS_KM_PER_DEG;
-		const double	dP		= HsTravelTimeP(dDeg, point.dDepthKm);
-		const double	dS		= HsTravelTimeS(dDeg, point.dDepthKm);
-		if (dP >= 0.0)
-		{
-			dPPos = point.dEventPos + dP;
-		}
-		if (dS >= 0.0)
-		{
-			dSPos = point.dEventPos + dS;
+			HsLayoutPoint&	point	= aPoint[i];
+			if (!point.bEvent || !point.bDist)
+			{
+				continue;
+			}
+			// 求めた発生時刻のずれは、3成分のない地点にも使う
+			for (int64_t k = 0; k < aStation.GetSize(); ++k)
+			{
+				const HsWaveStation&	station	= aStation[k];
+				if (station.dOriginShift != 0.0 && station.dEventPos == point.dEventPos + station.dOriginShift)
+				{
+					point.dEventPos = station.dEventPos;
+					break;
+				}
+			}
+			HsWaveStation	theory;
+			theory.bEvent		= true;
+			theory.dEventPos	= point.dEventPos;
+			theory.dPSec		= HsTravelTimeP(point.dDistKm / HS_KM_PER_DEG, point.dDepthKm);
+			theory.dSSec		= HsTravelTimeS(point.dDistKm / HS_KM_PER_DEG, point.dDepthKm);
+			HsSetTheoryArrival(theory);
+			point.dPPos	= theory.dPPos;
+			point.dSPos	= theory.dSPos;
+			const HsWaveStation*	pFound	= nullptr;
+			for (int64_t k = 0; k < aStation.GetSize(); ++k)
+			{
+				// 同じ観測点の計器。並べる項目と同じ計器を優先する
+				const HsWaveStation&	station	= aStation[k];
+				if (station.eArrival != EHsArrival::Picked || station.strCode.Left(point.strCode.GetLength() + 1)
+					!= point.strCode + ".")
+				{
+					continue;
+				}
+				const bool	bSame	= std::any_of(std::begin(point.anCh), std::end(point.anCh), [&station](int nCh)
+				{
+					return nCh >= 0 && (nCh == station.anCh[0] || nCh == station.anCh[1] || nCh == station.anCh[2]);
+				});
+				if (!pFound || bSame)
+				{
+					pFound = &station;
+				}
+				if (bSame)
+				{
+					break;
+				}
+			}
+			if (pFound)
+			{
+				point.dSPos	+= pFound->dPPos - point.dPPos;
+				point.dPPos	= pFound->dPPos;
+			}
 		}
 	}
 }
@@ -479,6 +527,7 @@ bool HsFindLayoutPoints(const CHsDataMF& data, CHsLayoutPointArray& aPoint)
 		}
 		p = q;
 	}
+	SetArrivals(data, aPoint);
 	return true;
 }
 
@@ -813,9 +862,7 @@ bool HsBuildSeismicLayout(const CHsDataMF& data, const CHsLayoutPointArray& aPoi
 		bool		bFirst	= true;
 		for (int64_t i = 0; i < anOrder.GetSize(); ++i)
 		{
-			double	dP	= NaN;
-			double	dS	= NaN;
-			Arrival(aPoint[anOrder[i]], dP, dS);
+			const double	dP	= aPoint[anOrder[i]].dPPos;
 			if (std::isnan(dP))
 			{
 				continue;
@@ -834,9 +881,7 @@ bool HsBuildSeismicLayout(const CHsDataMF& data, const CHsLayoutPointArray& aPoi
 		}
 		for (int64_t i = 0; i < anOrder.GetSize(); ++i)
 		{
-			double	dP	= NaN;
-			double	dS	= NaN;
-			Arrival(aPoint[anOrder[i]], dP, dS);
+			const double	dP	= aPoint[anOrder[i]].dPPos;
 			anShift[anOrder[i]]	= std::llround((dP - dRefPos) * dRate);
 		}
 	}
@@ -983,7 +1028,8 @@ bool HsBuildSeismicLayout(const CHsDataMF& data, const CHsLayoutPointArray& aPoi
 				return true;
 			}
 			HsTravelMark	mark;
-			Arrival(point, mark.dPPos, mark.dSPos);
+			mark.dPPos	= point.dPPos;
+			mark.dSPos	= point.dSPos;
 			if (std::isnan(mark.dPPos) && std::isnan(mark.dSPos))
 			{
 				return true;

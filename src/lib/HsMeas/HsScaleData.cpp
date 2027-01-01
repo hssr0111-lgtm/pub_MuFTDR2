@@ -11,6 +11,7 @@
 #include <new>
 
 #include "lib/base/HsConv.h"
+#include "lib/base/HsTranslate.h"
 
 namespace
 {
@@ -650,5 +651,5 @@ int32_t CHsScaleDataArray::GetOffset(int64_t nCh) const
 CHsString CHsScaleData::GetClipMark() const
 {
 	int64_t	n	= 0;
-	return m_ext.GetInt("clip_n", n) && n > 0 ? CHsString(" [振り切れ]") : CHsString();
+	return m_ext.GetInt("clip_n", n) && n > 0 ? CHsString(HsTr(" [振り切れ]")) : CHsString();
 }

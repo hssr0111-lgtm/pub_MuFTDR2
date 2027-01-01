@@ -1,0 +1,23 @@
+[Calc Config]
+Step=1
+
+[Output Data]
+ES	Saturated vapor pressure	hPa	0	60	2
+AH	Absolute humidity	g/m3	0	20	2
+TEMP_LAG	Lagged temperature	degC	0	40	2
+FLOW_SUM	Accumulated flow	L	0	400	1
+
+[Pre Formula]
+// Calculated only once. Prepare the constants and the variables that keep the previous values
+K=0.02
+tmp_t=20
+tmp_sum=0
+
+[Formula]
+// Calculated at every step
+ES=CalcSatPressure(TEMP)
+AH=216.7*ES*HUMI/100/(TEMP+273.15)
+tmp_t=tmp_t+(TEMP-tmp_t)*K
+TEMP_LAG=tmp_t
+tmp_sum=tmp_sum+(RUN>0.5)*FLOW/60/Sys_SmpRateHz
+FLOW_SUM=tmp_sum

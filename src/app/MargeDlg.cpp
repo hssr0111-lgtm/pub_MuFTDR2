@@ -520,7 +520,8 @@ CMargeGraphSetupDlg::CMargeGraphSetupDlg(wxWindow* pParent, const CHsDataMF& org
 
 	// 時間軸---------------------------------------------------------------------------------------
 	wxBoxSizer*	pAxis	= new wxBoxSizer(wxHORIZONTAL);
-	pAxis->Add(new wxStaticText(this, wxID_ANY, U("時間軸"), wxDefaultPosition, HsDlu(this, 28)), 0, wxALIGN_CENTRE_VERTICAL | wxRIGHT, FromDIP(6));
+	pAxis->Add(new wxStaticText(this, wxID_ANY, U("時間軸"), wxDefaultPosition,
+		wxSize(HsFitWidth(this, "時間軸", HsDlu(this, 28).x, FromDIP(2)), -1)), 0, wxALIGN_CENTRE_VERTICAL | wxRIGHT, FromDIP(6));
 	m_pXFrom	= Number(this, ID_X_FROM);
 	m_pXTo		= Number(this, ID_X_TO);
 	wxArrayString	astrUnit;

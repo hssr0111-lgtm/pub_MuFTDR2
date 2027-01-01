@@ -12,6 +12,7 @@
 #include "lib/HsFuncParser/HsFuncParser.h"
 #include "lib/HsMath/HsMathVC6.h"
 #include "lib/base/HsNumText.h"
+#include "lib/base/HsTranslate.h"
 
 namespace
 {
@@ -236,13 +237,13 @@ namespace
 		str.Format("Sys_Steps=%d", static_cast<int>(nLength));
 		if (parser.Calculate(str, &dVal) != CHsFuncParser::STATEMENT_OK)
 		{
-			strError = "固定データの入力データセット中にエラー\n" + str;
+			strError = HsTr("固定データの入力データセット中にエラー\n") + str;
 			return false;
 		}
 		str = CHsString("Sys_SmpRateHz=") + HsFormatG(data.GetSmpRateHz());
 		if (parser.Calculate(str, &dVal) != CHsFuncParser::STATEMENT_OK)
 		{
-			strError = "固定データの入力データセット中にエラー\n" + str;
+			strError = HsTr("固定データの入力データセット中にエラー\n") + str;
 			return false;
 		}
 		// チャンネルの平均値の変数-----------------------------------------------------------------
@@ -253,7 +254,7 @@ namespace
 				+ HsFormatG(stat.GetValue(HS_STAT_AVG, nRow, x));
 			if (parser.Calculate(str, &dVal) != CHsFuncParser::STATEMENT_OK)
 			{
-				strError = "平均値の入力中にエラーが発生しました\n" + str;
+				strError = HsTr("平均値の入力中にエラーが発生しました\n") + str;
 				return false;
 			}
 		}
@@ -294,7 +295,7 @@ namespace
 				if (parser.Calculate(str, &dVal) != CHsFuncParser::STATEMENT_OK
 					|| parser.Calculate(item.m_strFunc, &dVal) != CHsFuncParser::STATEMENT_OK)
 				{
-					strError = "積分計算中にエラーが発生しました\n" + str;
+					strError = HsTr("積分計算中にエラーが発生しました\n") + str;
 					return false;
 				}
 				pValue[k] = dVal;
@@ -395,7 +396,7 @@ EHsAnalResult HsCalcIntegrate(const CHsDataMF& data, const CHsIntegralDataArray&
 		const int64_t	nStart		= nLinePos + nDelay0;
 		if (nStart + nRange0 >= nDataSteps || nStart < 0)
 		{
-			return Fail(EHsAnalResult::OutOfRange, "検索範囲がデータ範囲を超えています");
+			return Fail(EHsAnalResult::OutOfRange, HsTr("検索範囲がデータ範囲を超えています"));
 		}
 		// 積算する長さ-----------------------------------------------------------------------------
 		// ClipData: 長さ 0 は全体。終わりは GetSteps() まで
@@ -404,7 +405,7 @@ EHsAnalResult HsCalcIntegrate(const CHsDataMF& data, const CHsIntegralDataArray&
 		const int64_t	nLength	= nEnd - nStart;
 		if (nLength < 0)
 		{
-			return Fail(EHsAnalResult::OutOfRange, "検索範囲がデータ範囲を超えています");
+			return Fail(EHsAnalResult::OutOfRange, HsTr("検索範囲がデータ範囲を超えています"));
 		}
 
 		if (work.m_anStart.Add(nStart) < 0)

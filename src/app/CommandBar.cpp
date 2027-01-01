@@ -15,6 +15,7 @@
 
 #include "CommandIds.h"
 #include "platform/HsPlatformApp.h"
+#include "WxText.h"
 
 namespace
 {
@@ -359,7 +360,7 @@ void HsCreateToolBar(wxFrame& frame)
 			|| nId == ID_VIEW_SEISMIC;
 		const wxImage	icon	= LoadIcon(pCmd->eImage, pCmd->nIndex);
 		pBar->AddTool(nId, wxString(), Bundle(icon), Bundle(Disabled(icon)),
-			bCheck ? wxITEM_CHECK : wxITEM_NORMAL, wxString::FromUTF8(pCmd->pszTip), wxString::FromUTF8(pCmd->pszHelp));
+			bCheck ? wxITEM_CHECK : wxITEM_NORMAL, U(pCmd->pszTip), U(pCmd->pszHelp));
 	}
 	HsPlatformCompactToolBar(*pBar);
 	pBar->Realize();
@@ -386,7 +387,7 @@ void HsDecorateMenu(wxMenu& menu)
 		// 履歴の項目は、IDの範囲から種類を求める
 		if (const int eKind = HsHistoryKind(nId); eKind >= 0)
 		{
-			pItem->SetHelp(wxString::FromUTF8(HISTORY_HELP[eKind]));
+			pItem->SetHelp(U(HISTORY_HELP[eKind]));
 			continue;
 		}
 		const SCommand*	pCmd	= pItem->IsSeparator() ? nullptr : FindCommand(nId);
@@ -395,7 +396,7 @@ void HsDecorateMenu(wxMenu& menu)
 			continue;
 		}
 		// 説明文とアイコンを付ける=================================================================
-		pItem->SetHelp(wxString::FromUTF8(pCmd->pszHelp));
+		pItem->SetHelp(U(pCmd->pszHelp));
 		if (pCmd->eImage == IMAGE_NONE)
 		{
 			continue;

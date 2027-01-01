@@ -374,7 +374,7 @@ bool HsCopyTable(wxWindow* pParent, const CHsTableText& table, int64_t nRow0, in
 			}
 			if (!pDialog && watch.Time() >= PROGRESS_MS && nDone * 2 < nTotal)
 			{
-				pDialog.reset(new wxProgressDialog("MuFTDR2", wxString::FromUTF8("コピーしています"), 100, pParent,
+				pDialog.reset(new wxProgressDialog("MuFTDR2", U("コピーしています"), 100, pParent,
 					wxPD_APP_MODAL | wxPD_CAN_ABORT | wxPD_AUTO_HIDE));
 			}
 			// ステータスバーと進行の画面の更新-----------------------------------------------------
@@ -404,7 +404,7 @@ bool HsCopyTable(wxWindow* pParent, const CHsTableText& table, int64_t nRow0, in
 	catch (const std::bad_alloc&)
 	{
 		strOut.clear();
-		HsUi().Message(pParent, wxString::FromUTF8("メモリが足りないためコピーできません。"), wxICON_EXCLAMATION);
+		HsUi().Message(pParent, U("メモリが足りないためコピーできません。"), wxICON_EXCLAMATION);
 		return false;
 	}
 	return true;
@@ -425,7 +425,7 @@ CTableGrid::CTableGrid(wxWindow* pParent)
 	wxBoxSizer*	pRow	= new wxBoxSizer(wxHORIZONTAL);
 	const auto	Button	= [this, pRow](const char* pszText, int nStep)
 	{
-		wxButton*	pButton	= new wxButton(m_pNav, wxID_ANY, wxString::FromUTF8(pszText));
+		wxButton*	pButton	= new wxButton(m_pNav, wxID_ANY, U(pszText));
 		pRow->Add(pButton, 0, wxRIGHT, FromDIP(4));
 		// nStep: -2 先頭、-1 前、1 次、2 末尾
 		pButton->Bind(wxEVT_BUTTON, [this, nStep](wxCommandEvent&)
@@ -1376,7 +1376,7 @@ void CTableGrid::UpdateNav()
 	const bool		bShow	= nData > m_nWindowRows;
 	if (bShow)
 	{
-		m_pNavText->SetLabel(wxString::Format(wxString::FromUTF8("%lld ～ %lld 行目を表示(全 %lld 行)"),
+		m_pNavText->SetLabel(wxString::Format(U("%lld ～ %lld 行目を表示(全 %lld 行)"),
 			static_cast<long long>(m_nOffset + 1), static_cast<long long>(m_nOffset + m_nWindowRows),
 			static_cast<long long>(nData)));
 	}

@@ -299,7 +299,7 @@ void CGraphView::RebuildBitmap(const wxSize& size, double dScale, int nDpi)
 		const double	dPer	= dMs / static_cast<double>(std::max<int64_t>(1, End() - Start()));
 		m_dDrawMsPerSample	= (m_dDrawMsPerSample * m_nDrawCount + dPer) / (m_nDrawCount + 1);
 		++m_nDrawCount;
-		CallAfter([this, dMs] { SetStatus(STATUS_DRAW_TIME, wxString::FromUTF8("描画 ") + wxString::Format("%.1f ms", dMs)); });
+		CallAfter([this, dMs] { SetStatus(STATUS_DRAW_TIME, wxString::Format(U("描画 %.1f ms"), dMs)); });
 	}
 }
 
@@ -787,7 +787,7 @@ void CGraphView::DeleteAllLines()
 		return;
 	}
 	// Shift を押していれば確認しない
-	if (!HsUi().IsShiftDown() && !HsUi().Confirm(this, wxString::FromUTF8("全ての読み取り線を削除しますか？")))
+	if (!HsUi().IsShiftDown() && !HsUi().Confirm(this, U("全ての読み取り線を削除しますか？")))
 	{
 		return;
 	}
@@ -834,7 +834,7 @@ void CGraphView::JumpLine(bool bNext, EHsJumpType eType, int64_t nOffset)
 	// 線がなければ知らせる-------------------------------------------------------------------------
 	if (nLine < 0)
 	{
-		ShowMessage(wxString::FromUTF8(bNext ? "この先に読み取り線はありません" : "この前に読み取り線はありません"));
+		ShowMessage(U(bNext ? "この先に読み取り線はありません" : "この前に読み取り線はありません"));
 		return;
 	}
 	// 移動して、移った線を覚える-------------------------------------------------------------------

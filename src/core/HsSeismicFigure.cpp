@@ -13,6 +13,7 @@
 
 #include "core/HsSeismicCalc.h"
 #include "lib/base/HsNumText.h"
+#include "lib/base/HsTranslate.h"
 
 namespace
 {
@@ -66,6 +67,9 @@ namespace
 		{ 21600, 6 }, { 43200, 12 }, { 86400, 4 }, { 172800, 4 }, { 432000, 5 }, { 864000, 10 },
 	};
 	constexpr int	TICK_MAX	= 12;		// 大目盛の数の上限
+	// P波からの秒の軸は 1・2・5×10^n 秒
+	constexpr int	ELAPSED_EXP_MIN	= -3;
+	constexpr int	ELAPSED_EXP_MAX	= 9;
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	// [関数]	NiceScale
@@ -302,63 +306,44 @@ namespace
 	//-----------------------------------------------------------------------------------------------------------------
 	struct STimeAxis
 	{
-		double	dStart	= 0.0;		// 左端の時刻(0時からの秒)
-		double	dSpan	= 1.0;		// 幅 [秒]
-		STick	tick	= { 1, 5 };
+		EHsWaveAxis	eAxis		= EHsWaveAxis::Elapsed;
+		double		dStart		= 0.0;		// 左端の目盛の値 [秒]。Elapsed は 0 の点から、Clock は0時から
+		double		dSpan		= 1.0;		// 幅 [秒]
+		double		dWaveOffset	= 0.0;		// 波形の先頭(左端からの秒)
+		STick		tick		= { 1, 5 };
 
 		double X(double dSec) const	{ return LEFT0 + dSec / dSpan * (LEFT1 - LEFT0);	}	// 左端からの秒
 	};
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-	// [関数]	MakeTimeAxis
-	// [機能]	記録の長さから、時間軸の目盛の間隔を選ぶ
-	// [引数]	result	: 計算の結果
-	//			caption	: 波形の先頭の時刻
-	// [戻値]	時間軸
-	// [備考]	大目盛が 5 ～ 15 本ほどになる、最も細かい間隔にする
-	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-	STimeAxis MakeTimeAxis(const HsWaveResult& result, const HsSeismicCaption& caption)
-	{
-		STimeAxis	axis;
-		axis.dStart	= caption.nStartMinute * 60.0 + caption.dStartOfMinute;
-		const int64_t	n	= result.adAcc[0].GetSize();
-		if (n > 1 && result.dRate > 0.0)
-		{
-			axis.dSpan = (n - 1) / result.dRate;
-		}
-		for (const STick& tick : TICKS)
-		{
-			axis.tick = tick;
-			const double	dCount	= std::floor((axis.dStart + axis.dSpan) / tick.dStep + 1e-9)
-				- std::ceil(axis.dStart / tick.dStep - 1e-9) + 1;
-			if (dCount <= TICK_MAX)
-			{
-				break;
-			}
-		}
-		return axis;
-	}
-
-	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	// [関数]	TickLabel
 	// [機能]	時間軸の大目盛の数値を作る
 	// [引数]	axis	: 時間軸
-	//			dTime	: 目盛の時刻(0時からの秒)
-	// [戻値]	1分未満の間隔は秒(0～59)、1日未満は「時:分」、それ以上は先頭からの日数
+	//			dTime	: 目盛の値 [秒]
+	// [戻値]	Elapsed は秒。Clock は、60秒未満の間隔は「時:分:秒」、1日未満は「時:分」、それ以上は先頭からの日数
 	// [備考]	なし
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	CHsString TickLabel(const STimeAxis& axis, double dTime)
 	{
-		CHsString	str;
+		CHsString		str;
 		const double	dStep	= axis.tick.dStep;
-		if (dStep < 1.0)
+		const int		nDec	= dStep >= 1.0 ? 0 : dStep < 0.0099 ? 3 : dStep < 0.099 ? 2 : 1;
+		if (axis.eAxis == EHsWaveAxis::Elapsed)
 		{
-			const int	nDec	= dStep < 0.0099 ? 3 : dStep < 0.099 ? 2 : 1;
-			str.Format("%.*f", nDec, std::fmod(dTime + 1e-7, 60.0));
+			str.Format("%.*f", nDec, std::fabs(dTime) < dStep * 1e-6 ? 0.0 : dTime);
 		}
 		else if (dStep < 60.0)
 		{
-			str.Format("%02d", static_cast<int>(std::llround(dTime) % 60));
+			// 表示の刻みの整数にしてから分けて、秒が 60 にならないようにする
+			const int64_t	nScale	= std::llround(std::pow(10.0, nDec));
+			const int64_t	nAll	= std::llround(dTime * static_cast<double>(nScale));
+			const int64_t	nSec	= nAll / nScale;
+			str.Format("%d:%02d:%02d", static_cast<int>(nSec / 3600 % 24), static_cast<int>(nSec / 60 % 60),
+				static_cast<int>(nSec % 60));
+			if (nDec > 0)
+			{
+				str.AppendFormat(".%0*d", nDec, static_cast<int>(nAll % nScale));
+			}
 		}
 		else if (dStep < 86400.0)
 		{
@@ -367,9 +352,159 @@ namespace
 		}
 		else
 		{
-			str.Format("%d日", static_cast<int>(std::floor((dTime - axis.dStart) / 86400.0 + 1e-9)));
+			str.Format(HsTr("%d日"), static_cast<int>(std::floor((dTime - axis.dStart) / 86400.0 + 1e-9)));
 		}
 		return str;
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	FitTick
+	// [機能]	大目盛の数が多すぎず、数値が重ならない間隔かを調べる
+	// [引数]	page	: 用紙。目盛の数値の書体にしてあること
+	//			axis	: 時間軸。tick は調べる間隔
+	// [戻値]	true:使える
+	// [備考]	数値の幅は、両端の大目盛の長い方にする
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	bool FitTick(CPage& page, const STimeAxis& axis)
+	{
+		const double	dStep	= axis.tick.dStep;
+		const double	dFirst	= std::ceil(axis.dStart / dStep - 1e-9);
+		const double	dLast	= std::floor((axis.dStart + axis.dSpan) / dStep + 1e-9);
+		if (dLast - dFirst + 1 > TICK_MAX)
+		{
+			return false;
+		}
+		if (dLast <= dFirst)
+		{
+			return true;
+		}
+		const int	nLabel	= std::max(page.TextWidth(TickLabel(axis, dFirst * dStep)),
+			page.TextWidth(TickLabel(axis, dLast * dStep)));
+		return page.X(axis.X(dStep)) - page.X(LEFT0) >= nLabel + page.TextWidth("0");
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	MakeTimeAxis
+	// [機能]	時間軸の範囲を決め、目盛の間隔を選ぶ
+	// [引数]	page	: 用紙
+	//			station	: 観測点。dPPos が P波からの秒の 0
+	//			result	: 計算の結果
+	//			caption	: 左端の時刻と、目盛の種類
+	// [戻値]	時間軸
+	// [備考]	数値が重ならず、大目盛が TICK_MAX 本以下になる、最も細かい間隔にする
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	STimeAxis MakeTimeAxis(CPage& page, const HsWaveStation& station, const HsWaveResult& result,
+		const HsSeismicCaption& caption)
+	{
+		STimeAxis	axis;
+		axis.eAxis			= caption.eAxis;
+		axis.dWaveOffset	= result.dStartSec - result.dAxisStart;
+		if (result.dAxisEnd > result.dAxisStart)
+		{
+			axis.dSpan = result.dAxisEnd - result.dAxisStart;
+		}
+		page.Font(FONT_TEXT);
+		if (axis.eAxis == EHsWaveAxis::Clock)
+		{
+			axis.dStart	= caption.nStartMinute * 60.0 + caption.dStartOfMinute;
+			for (const STick& tick : TICKS)
+			{
+				axis.tick = tick;
+				if (FitTick(page, axis))
+				{
+					break;
+				}
+			}
+			return axis;
+		}
+		axis.dStart	= std::isfinite(station.dPPos) ? result.dAxisStart - station.dPPos : 0.0;
+		for (int e = ELAPSED_EXP_MIN; e <= ELAPSED_EXP_MAX; ++e)
+		{
+			for (const int m : { 1, 2, 5 })
+			{
+				axis.tick = { m * std::pow(10.0, e), m == 2 ? 4 : 5 };
+				if (FitTick(page, axis))
+				{
+					return axis;
+				}
+			}
+		}
+		return axis;
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	DrawMarks
+	// [機能]	時間軸に、P、S の到着の目安を描く
+	// [引数]	page	: 用紙
+	//			axis	: 時間軸
+	//			adMark	: P、S の位置(左端からの秒)。NaN は描かない
+	//			bTop	: true:上の軸
+	// [戻値]	なし
+	// [備考]	軸の範囲の外は、縦線を引かず、その側の端に矢印を付けて書く
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	void DrawMarks(CPage& page, const STimeAxis& axis, const double adMark[2], bool bTop)
+	{
+		const char*		apszName[2]	= { "P", "S" };
+		const int		nAxis		= bTop ? TOP_AXIS : BOTTOM_AXIS;
+		const int		nDir		= bTop ? -1 : 1;
+		const int		y			= page.Y(bTop ? nAxis + 260 : nAxis - 560);
+		const double	dEdge		= axis.dSpan * 1e-9;
+		page.Font(FONT_SMALL);
+		// 範囲の外---------------------------------------------------------------------------------
+		bool		abIn[2]		= {};
+		CHsString	strBefore;
+		CHsString	strAfter;
+		for (int i = 0; i < 2; ++i)
+		{
+			if (!std::isfinite(adMark[i]))
+			{
+				continue;
+			}
+			if (adMark[i] < -dEdge)
+			{
+				strBefore.AppendFormat("%s%s", strBefore.IsEmpty() ? "◀" : " ", apszName[i]);
+			}
+			else if (adMark[i] > axis.dSpan + dEdge)
+			{
+				strAfter.AppendFormat("%s%s", strAfter.IsEmpty() ? "" : " ", apszName[i]);
+			}
+			else
+			{
+				abIn[i] = true;
+			}
+		}
+		// 範囲の中の文字は、端の文字を避ける
+		int	nMin	= page.X(0);
+		int	nMax	= page.X(HS_SEISMIC_PAGE_WIDTH);
+		if (!strBefore.IsEmpty())
+		{
+			page.TextAt(page.X(LEFT0), y, strBefore, EHsExtAlignX::Left, MARK);
+			nMin = page.X(LEFT0) + page.TextWidth(strBefore) + page.X(100);
+		}
+		if (!strAfter.IsEmpty())
+		{
+			strAfter += "▶";
+			page.TextAt(page.X(LEFT1), y, strAfter, EHsExtAlignX::Right, MARK);
+			nMax = page.X(LEFT1) - page.TextWidth(strAfter) - page.X(100);
+		}
+		// 範囲の中---------------------------------------------------------------------------------
+		// 近いときは、文字を外側へ開く
+		const bool	bNear	= abIn[0] && abIn[1] && page.X(axis.X(adMark[1])) - page.X(axis.X(adMark[0]))
+			< page.TextWidth("P") + page.TextWidth("S");
+		for (int i = 0; i < 2; ++i)
+		{
+			if (!abIn[i])
+			{
+				continue;
+			}
+			const double	x	= axis.X(adMark[i]);
+			page.Pen(EHsExtPen::Axis, 40, MARK);
+			page.Line(x, nAxis, x, nAxis - nDir * 260);
+			const int	nWidth	= page.TextWidth(apszName[i]);
+			int			nLeft	= page.X(x) - (!bNear ? nWidth / 2 : i == 0 ? nWidth : 0);
+			nLeft = std::max(std::min(nLeft, nMax - nWidth), nMin);
+			page.TextAt(nLeft, y, apszName[i], EHsExtAlignX::Left, MARK);
+		}
 	}
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -377,7 +512,7 @@ namespace
 	// [機能]	時間軸と、P、S の到着の目安を描く
 	// [引数]	page	: 用紙
 	//			axis	: 時間軸
-	//			adMark	: P、S の位置(左端からの秒)。範囲外は描かない
+	//			adMark	: P、S の位置(左端からの秒)。NaN は描かない
 	//			bTop	: true:上の軸(数値は上、目安は下)
 	// [戻値]	なし
 	// [備考]	なし
@@ -392,6 +527,7 @@ namespace
 		page.Font(FONT_TEXT);
 		const double	dMinor	= axis.tick.dStep / axis.tick.nDiv;
 		const int64_t	nFirst	= static_cast<int64_t>(std::ceil(axis.dStart / dMinor - 1e-6));
+		int				nUnit	= page.X(LEFT0 - 650);		// 単位の右端(画素)。左端の数値は避ける
 		for (int64_t k = nFirst; k * dMinor <= axis.dStart + axis.dSpan + dMinor * 1e-6 && k - nFirst < 2000; ++k)
 		{
 			const double	x		= axis.X(k * dMinor - axis.dStart);
@@ -399,36 +535,21 @@ namespace
 			page.Line(x, nAxis, x, nAxis + nDir * (bMajor ? 200 : 100));
 			if (bMajor)
 			{
-				page.Text(x, bTop ? nAxis - 540 : nAxis + 220, TickLabel(axis, k * dMinor), EHsExtAlignX::Center);
+				const CHsString	str	= TickLabel(axis, k * dMinor);
+				nUnit = std::min(nUnit, page.X(x) - page.TextWidth(str) / 2 - page.X(80));
+				page.Text(x, bTop ? nAxis - 540 : nAxis + 220, str, EHsExtAlignX::Center);
 			}
 		}
-		page.Text(LEFT0 - 650, bTop ? nAxis - 540 : nAxis + 220,
-			axis.tick.dStep < 60.0 ? "秒" : axis.tick.dStep < 86400.0 ? "時:分" : "経過", EHsExtAlignX::Right);
-		// P、S の目安-------------------------------------------------------------------------------
-		page.Font(FONT_SMALL);
-		const bool	bP		= adMark[0] >= 0.0 && adMark[0] <= axis.dSpan;
-		const bool	bS		= adMark[1] >= 0.0 && adMark[1] <= axis.dSpan;
-		// 近いときは、文字を外側へ開く
-		const bool	bNear	= bP && bS && page.X(axis.X(adMark[1])) - page.X(axis.X(adMark[0]))
-			< page.TextWidth("P") + page.TextWidth("S");
-		for (int i = 0; i < 2; ++i)
-		{
-			if (!(i == 0 ? bP : bS))
-			{
-				continue;
-			}
-			const double	x	= axis.X(adMark[i]);
-			page.Pen(EHsExtPen::Axis, 40, MARK);
-			page.Line(x, nAxis, x, nAxis - nDir * 260);
-			const EHsExtAlignX	eAlign	= !bNear ? EHsExtAlignX::Center : i == 0 ? EHsExtAlignX::Right
-				: EHsExtAlignX::Left;
-			page.Text(x, bTop ? nAxis + 260 : nAxis - 560, i == 0 ? "P" : "S", eAlign, MARK);
-		}
+		const bool	bClock	= axis.eAxis == EHsWaveAxis::Clock;
+		const bool	bDays	= bClock && axis.tick.dStep >= 86400.0;
+		const char*	pszUnit	= !bClock ? HsTr("秒") : axis.tick.dStep < 60.0 ? HsTr("時:分:秒") : !bDays ? HsTr("時:分") : HsTr("経過");
+		page.TextAt(nUnit, page.Y(bTop ? nAxis - 540 : nAxis + 220), pszUnit, EHsExtAlignX::Right, BLACK);
+		DrawMarks(page, axis, adMark, bTop);
 	}
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	// [関数]	DrawWave
-	// [機能]	波形を、縦の範囲の中に描く
+	// [機能]	波形を、時間軸と縦の範囲の中に描く
 	// [引数]	page	: 用紙
 	//			axis	: 時間軸
 	//			adData	: 波形
@@ -438,22 +559,24 @@ namespace
 	//			nTop	: 上端 [0.01mm]
 	//			nBottom	: 下端
 	// [戻値]	なし
-	// [備考]	数でない値で線を切る。範囲の外の値は端に描く
+	// [備考]	数でない値で線を切る。縦の範囲の外の値は端に描き、時間軸の外の点は描かない
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	void DrawWave(CPage& page, const STimeAxis& axis, const CHsDoubleArray& adData, double dRate, double dMin,
 		double dMax, int nTop, int nBottom, int nColumn)
 	{
-		CTrace	trace(page.Canvas(), nColumn);
+		CTrace			trace(page.Canvas(), nColumn);
+		const double	dEdge	= axis.dSpan * 1e-9;
 		for (int64_t i = 0; i < adData.GetSize(); ++i)
 		{
 			const double	d	= adData[i];
-			if (!std::isfinite(d))
+			const double	t	= axis.dWaveOffset + (dRate > 0.0 ? i / dRate : 0.0);
+			if (!std::isfinite(d) || !(t >= -dEdge && t <= axis.dSpan + dEdge))
 			{
 				trace.Break();
 				continue;
 			}
 			const double	dY	= nBottom - (std::clamp(d, dMin, dMax) - dMin) / (dMax - dMin) * (nBottom - nTop);
-			trace.Add(page.X(axis.X(dRate > 0.0 ? i / dRate : 0.0)), page.Y(dY));
+			trace.Add(page.X(axis.X(t)), page.Y(dY));
 		}
 		trace.Break();
 	}
@@ -470,9 +593,9 @@ namespace
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	void DrawTraces(CPage& page, const STimeAxis& axis, const HsWaveResult& result, int nColumn)
 	{
-		const char*	apszGroup[3]	= { "加速度", "速度", "変位" };
+		const char*	apszGroup[3]	= { HsTr("加速度%s"), HsTr("速度%s"), HsTr("変位%s") };
 		const char*	apszUnit[3]		= { "gal", "cm/s", "cm" };
-		const char*	apszComp[HS_WAVE_COMP]	= { result.bRotated ? "NS" : "水平1", result.bRotated ? "EW" : "水平2", "UD" };
+		const char*	apszComp[HS_WAVE_COMP]	= { result.bRotated ? "NS" : HsTr("水平1"), result.bRotated ? "EW" : HsTr("水平2"), "UD" };
 		const CHsDoubleArray*	apadData[3]	= { result.adAcc, result.adVel, result.adDisp };
 		const double*			apdMax[3]	= { result.adMaxAcc, result.adMaxVel, result.adMaxDisp };
 		for (int g = 0; g < 3; ++g)
@@ -504,12 +627,12 @@ namespace
 				page.Text(LEFT0 - 130, nMid - 135, "0", EHsExtAlignX::Right);
 				const int	nUnit	= page.X(LEFT0 - 130) - page.TextWidth("0") - page.X(120);
 				page.TextAt(nUnit, page.Y(nMid - 135), apszUnit[g], EHsExtAlignX::Right, BLACK);
-				str.Format("%s%s", c == 0 ? apszGroup[g] : "", apszComp[c]);
+				str.Format(c == 0 ? apszGroup[g] : "%s", apszComp[c]);
 				page.Text(LEFT0 + 100, nRow, str);
-				str.Format("最大 %s %s", ValueText(apdMax[g][c]).GetData(), apszUnit[g]);
+				str.Format(HsTr("最大 %s %s"), ValueText(apdMax[g][c]).GetData(), apszUnit[g]);
 				page.Text(LEFT1, nRow, str, EHsExtAlignX::Right);
 				// 波形-----------------------------------------------------------------------------
-				str.Format("%s%s", apszGroup[g], apszComp[c]);
+				str.Format(apszGroup[g], apszComp[c]);
 				page.Canvas().BeginSeries(str);
 				page.Pen(EHsExtPen::Series, 12, BLACK);
 				DrawWave(page, axis, apadData[g][c], result.dRate, -dScale, dScale, nTop, nBottom, nColumn);
@@ -522,7 +645,7 @@ namespace
 	void DrawIntensity(CPage& page, const STimeAxis& axis, const HsWaveResult& result, int nColumn)
 	{
 		CHsString	str;
-		str.Format("震度（参考値）: %.1f", HsRoundIntensity(result.dIntensity));
+		str.Format(HsTr("震度（参考値）: %.1f"), HsRoundIntensity(result.dIntensity));
 		page.Font(FONT_TEXT);
 		page.Text(LEFT0, INT_TITLE, str);
 		page.Font(FONT_SMALL);
@@ -713,7 +836,7 @@ namespace
 			page.Canvas().Line(px, page.Y(ny + 140), px + page.X(900), page.Y(ny + 140));
 			px += page.X(900) + page.X(400);
 		}
-		page.Text(RIGHT1, nBottom + 550, "周期（秒）", EHsExtAlignX::Right);
+		page.Text(RIGHT1, nBottom + 550, HsTr("周期（秒）"), EHsExtAlignX::Right);
 	}
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -738,38 +861,56 @@ namespace
 		CHsString	str;
 		if (station.bEvent)
 		{
-			str.Format("震源: %s", station.strEvent.IsEmpty() ? "（名前なし）" : station.strEvent.GetData());
+			str.Format(HsTr("震源: %s"), station.strEvent.IsEmpty() ? HsTr("（名前なし）") : station.strEvent.GetData());
 			Put(str, BLACK);
 			if (station.dMag != 0.0)
 			{
-				str.Format("M%.1f　深さ %.0f km　震央距離 %.1f km", station.dMag, station.dDepthKm, station.dDistKm);
+				str.Format(HsTr("M%.1f　深さ %.0f km　震央距離 %.1f km"), station.dMag, station.dDepthKm, station.dDistKm);
 			}
 			else
 			{
-				str.Format("M不明　深さ %.0f km　震央距離 %.1f km", station.dDepthKm, station.dDistKm);
+				str.Format(HsTr("M不明　深さ %.0f km　震央距離 %.1f km"), station.dDepthKm, station.dDistKm);
 			}
 			Put(str, BLACK);
 		}
 		else
 		{
-			Put("震源: 不明", BLACK);
+			Put(HsTr("震源: 不明"), BLACK);
 		}
-		str.Format("合成加速度の最大 %s gal", ValueText(result.dMaxVector).GetData());
+		str.Format(HsTr("合成加速度の最大 %s gal"), ValueText(result.dMaxVector).GetData());
 		Put(str, BLACK);
+		if (station.eArrival != EHsArrival::None)
+		{
+			const bool	bPicked	= station.eArrival == EHsArrival::Picked;
+			const char*	pszHow	= bPicked ? HsTr("波形から検出") : HsTr("計算値");
+			if (station.dOriginShift != 0.0)
+			{
+				str.Format(HsTr("P波: %s（発生時刻を波形から %+.1f 秒補正）"), pszHow, station.dOriginShift);
+			}
+			else if (station.eArrival == EHsArrival::Origin)
+			{
+				str.Format(HsTr("P波: %s（発生時刻を波形から補正）"), pszHow);
+			}
+			else
+			{
+				str.Format(HsTr("P波: %s"), pszHow);
+			}
+			Put(str, BLACK);
+		}
 		CHsString	strNote;
 		if (station.nClip > 0)
 		{
-			strNote.Format("振り切れ %lld 点", static_cast<long long>(station.nClip));
+			strNote.Format(HsTr("振り切れ %lld 点"), static_cast<long long>(station.nClip));
 		}
 		// 両方あるときは、1行に並べる
 		if (result.bPartial)
 		{
 			if (strNote.IsEmpty())
 			{
-				Put("欠測のため一部だけを計算", RED);
+				Put(HsTr("欠測のため一部だけを計算"), RED);
 				return;
 			}
-			str.Format("%s　欠測のため一部だけを計算", strNote.GetData());
+			str.Format(HsTr("%s　欠測のため一部だけを計算"), strNote.GetData());
 			Put(str, RED);
 		}
 		else if (!strNote.IsEmpty())
@@ -780,7 +921,7 @@ namespace
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	// [関数]	DrawHeader
-	// [機能]	左上に、波形の先頭の日時と観測点名を書く
+	// [機能]	左上に、時間軸の基準の日時と観測点名を書く
 	// [引数]	page	: 用紙
 	//			station	: 観測点
 	//			caption	: 日時
@@ -791,7 +932,14 @@ namespace
 	{
 		page.Font(FONT_HEAD);
 		CHsString	str;
-		str.Format("%s-", caption.strStart.GetData());
+		if (caption.eAxis == EHsWaveAxis::Clock)
+		{
+			str.Format("%s-", caption.strStart.GetData());
+		}
+		else
+		{
+			str.Format(HsTr("0秒 = %s"), (caption.strZero.IsEmpty() ? caption.strStart : caption.strZero).GetData());
+		}
 		const int	nDate	= page.X(LEFT0 + 300);
 		const int	nTop	= page.Y(450);
 		page.TextAt(nDate, nTop, str, EHsExtAlignX::Left, BLACK);
@@ -800,7 +948,7 @@ namespace
 		CHsString	strName	= station.strCode;
 		if (!station.strSite.IsEmpty())
 		{
-			strName.Format("%s　%s", station.strCode.GetData(), station.strSite.GetData());
+			strName.Format(HsTr("%s　%s"), station.strCode.GetData(), station.strSite.GetData());
 		}
 		strName = page.Fit(strName, nRight - nFrom);
 		const int	nWidth	= page.TextWidth(strName);
@@ -832,30 +980,25 @@ void HsDrawSeismicFigure(IHsExtGraphCanvas& canvas, int nPageWidth, int nPageHei
 	}
 	CPage			page(canvas, nPageWidth, nPageHeight, pszFace);
 	const int		nColumn	= ColumnStep(nPageWidth);
-	const STimeAxis	axis	= MakeTimeAxis(result, caption);
-	// P、S の位置(左端からの秒)-------------------------------------------------------------------
-	double	adMark[2]	= { -1.0, -1.0 };
-	if (station.bEvent)
-	{
-		if (station.dPSec >= 0.0)
-		{
-			adMark[0] = station.dEventPos + station.dPSec - result.dStartSec;
-		}
-		if (station.dSSec >= 0.0)
-		{
-			adMark[1] = station.dEventPos + station.dSSec - result.dStartSec;
-		}
-	}
+	const STimeAxis	axis	= MakeTimeAxis(page, station, result, caption);
+	// P、S の位置(左端からの秒)。NaN はなし
+	const double	adMark[2]	= { station.dPPos - result.dAxisStart, station.dSPos - result.dAxisStart };
 	// 左側-----------------------------------------------------------------------------------------
 	DrawHeader(page, station, caption);
 	DrawTimeAxis(page, axis, adMark, true);
 	DrawTraces(page, axis, result, nColumn);
 	DrawIntensity(page, axis, result, nColumn);
 	DrawTimeAxis(page, axis, adMark, false);
+	if (caption.eAxis == EHsWaveAxis::Elapsed)
+	{
+		page.Font(FONT_SMALL);
+		page.Text((LEFT0 + LEFT1) / 2, BOTTOM_AXIS + 620,
+			std::isfinite(station.dPPos) ? HsTr("P波の到着からの秒") : HsTr("図の左端からの秒"), EHsExtAlignX::Center);
+	}
 	// 右側-----------------------------------------------------------------------------------------
 	DrawInfo(page, station, result);
-	const char*	pszNS	= result.bRotated ? "NS" : "水平1";
-	const char*	pszEW	= result.bRotated ? "EW" : "水平2";
+	const char*	pszNS	= result.bRotated ? "NS" : HsTr("水平1");
+	const char*	pszEW	= result.bRotated ? "EW" : HsTr("水平2");
 	const char*	apszComp[HS_WAVE_COMP]	= { pszNS, pszEW, "UD" };
 	SCurve		aCurve[HS_WAVE_COMP + 1];
 	for (int c = 0; c < HS_WAVE_COMP; ++c)
@@ -865,18 +1008,18 @@ void HsDrawSeismicFigure(IHsExtGraphCanvas& canvas, int nPageWidth, int nPageHei
 	CHsString	strNote;
 	if (caption.dSmoothHz > 0.0)
 	{
-		strNote.Format("平滑化の幅 %s Hz", HsFormatG(caption.dSmoothHz).GetData());
+		strNote.Format(HsTr("平滑化の幅 %s Hz"), HsFormatG(caption.dSmoothHz).GetData());
 	}
 	else
 	{
-		strNote = "平滑化なし";
+		strNote = HsTr("平滑化なし");
 	}
-	DrawSpectrum(page, aCurve, HS_WAVE_COMP, true, 3150, 9900, "フーリエスペクトル", "cm/s (gal·s)", strNote, nColumn);
+	DrawSpectrum(page, aCurve, HS_WAVE_COMP, true, 3150, 9900, HsTr("フーリエスペクトル"), "cm/s (gal·s)", strNote, nColumn);
 	for (int c = 0; c < HS_WAVE_COMP; ++c)
 	{
 		aCurve[c] = { apszComp[c], &result.adPeriod, &result.adResponse[c], COMP_COLOR[c], 20 };
 	}
-	aCurve[HS_WAVE_COMP] = { "水平合成", &result.adPeriod, &result.adHorizontal, BLACK, 40 };
+	aCurve[HS_WAVE_COMP] = { HsTr("水平合成"), &result.adPeriod, &result.adHorizontal, BLACK, 40 };
 	strNote.Format("h=%s%%", HsFormatG(HS_WAVE_DAMPING * 100.0).GetData());
-	DrawSpectrum(page, aCurve, HS_WAVE_COMP + 1, false, 12050, 18900, "相対速度応答スペクトル", "cm/s", strNote, nColumn);
+	DrawSpectrum(page, aCurve, HS_WAVE_COMP + 1, false, 12050, 18900, HsTr("相対速度応答スペクトル"), "cm/s", strNote, nColumn);
 }

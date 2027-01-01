@@ -193,7 +193,7 @@ namespace
 			}
 			if (nRow == 0)
 			{
-				return HEADER[nCol];
+				return HsTr(HEADER[nCol]);
 			}
 			const int			nCh		= static_cast<int>(nRow - 1);
 			const CHsScaleData&	channel	= m_data.GetChannel(nCh);
@@ -541,7 +541,8 @@ wxSizer* CSaveInfoPage::CreateTextOptions()
 	wxFlexGridSizer*	pText	= new wxFlexGridSizer(2, HsDlu(this, -1, 3).y, HsDlu(this, 2).x);
 	m_pDelimiter	= NewChoice(this, ID_DELIMITER, 55, { "タブ", "カンマ", "スペース", "セミコロン" });
 	m_pStartTime	= NewChoice(this, ID_START_TIME, 55, { "データ通り", "0から" });
-	wxSize	sizeLabel(HsDlu(this, 30).x, -1);
+	const int	nLabel	= HsFitWidth(this, "保存時間", HsFitWidth(this, "デリミタ", HsDlu(this, 30).x, FromDIP(4)), FromDIP(4));
+	wxSize	sizeLabel(nLabel, -1);
 	const auto	Centre	= [this, sizeLabel](const char* psz)
 	{
 		return new wxStaticText(this, wxID_ANY, U(psz), wxDefaultPosition, sizeLabel,

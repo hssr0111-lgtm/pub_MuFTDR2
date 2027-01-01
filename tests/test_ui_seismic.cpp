@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -267,6 +268,126 @@ namespace
 		Capture(frame, pszName);
 	}
 
+	// 数値の欄に入力する。確定はしない
+	void Type(CSeismicView& view, int nId, const char* psz)
+	{
+		wxStaticCast(view.FindWindow(nId), wxTextCtrl)->ChangeValue(psz);
+	}
+
+	// 欄で Enter を押す
+	void PressEnter(CSeismicView& view, int nId)
+	{
+		wxWindow*		pEdit	= view.FindWindow(nId);
+		wxCommandEvent	event(wxEVT_TEXT_ENTER, nId);
+		event.SetEventObject(pEdit);
+		pEdit->GetEventHandler()->ProcessEvent(event);
+		Pump();
+	}
+
+	// 欄からフォーカスが離れる
+	void LeaveField(CSeismicView& view, int nId)
+	{
+		wxWindow*		pEdit	= view.FindWindow(nId);
+		wxFocusEvent	event(wxEVT_KILL_FOCUS, nId);
+		event.SetEventObject(pEdit);
+		pEdit->GetEventHandler()->ProcessEvent(event);
+		Pump();
+	}
+
+	// INI に指定の内容を書いて読む
+	CAppSettings ReadIni(const char* pszBody)
+	{
+		const fs::path	path	= s_dir / "ini" / "range.ini";
+		{
+			std::ofstream	out(path, std::ios::binary);
+			out << "[Seismic View]\r\n" << pszBody;
+		}
+		return CAppSettings(ToWx(path));
+	}
+
+	// P波の前後の範囲と、横軸
+	void TestWindow(CMainFrame& frame, CSeismicView& view)
+	{
+		const auto	Enable	= [&view](int nId) { return view.FindWindow(nId)->IsEnabled(); };
+		SelectRow(view, 0);
+		HS_CHECK(!Enable(ID_SEISMIC_PRE) && !Enable(ID_SEISMIC_POST));
+		const HsWaveStation&	station	= view.GetContent().station;
+		// 人工の波形の P波は、発生(20秒)から 距離/6 秒後
+		HS_CHECK(station.eArrival == EHsArrival::Picked && std::fabs(station.dPPos - (20.0 + 33.3 / 6.0)) < 0.5);
+		int	nCalc	= view.GetCalcCount();
+		Choose(view, ID_SEISMIC_RANGE, 3);
+		HS_CHECK(view.GetCalcCount() == ++nCalc && view.HasFigure());
+		HS_CHECK(Enable(ID_SEISMIC_PRE) && Enable(ID_SEISMIC_POST));
+		const HsWaveResult&	result	= view.GetContent().result;
+		HS_CHECK(std::fabs(result.dAxisStart - (station.dPPos - 10.0)) < 1e-9
+			&& std::fabs(result.dAxisEnd - (station.dPPos + 60.0)) < 1e-9);
+		// 入力しただけでは計算しない。Enter で反映し、同じ値では計算しない
+		Type(view, ID_SEISMIC_PRE, "5");
+		Pump();
+		HS_CHECK(view.GetCalcCount() == nCalc);
+		PressEnter(view, ID_SEISMIC_PRE);
+		HS_CHECK(view.GetCalcCount() == ++nCalc && std::fabs(result.dAxisStart - (station.dPPos - 5.0)) < 1e-9);
+		PressEnter(view, ID_SEISMIC_PRE);
+		LeaveField(view, ID_SEISMIC_PRE);
+		LeaveField(view, ID_SEISMIC_POST);
+		HS_CHECK(view.GetCalcCount() == nCalc);
+		// フォーカスが離れても反映する。下限より小さい値は下限にする
+		Type(view, ID_SEISMIC_POST, "30");
+		LeaveField(view, ID_SEISMIC_POST);
+		HS_CHECK(view.GetCalcCount() == ++nCalc && std::fabs(result.dAxisEnd - (station.dPPos + 30.0)) < 1e-9);
+		Type(view, ID_SEISMIC_POST, "0");
+		PressEnter(view, ID_SEISMIC_POST);
+		HS_CHECK(view.GetCalcCount() == ++nCalc
+			&& wxStaticCast(view.FindWindow(ID_SEISMIC_POST), wxTextCtrl)->GetValue() == "0.1");
+		Type(view, ID_SEISMIC_POST, "30");
+		PressEnter(view, ID_SEISMIC_POST);
+		++nCalc;
+		// データの開始より前も、左端の日時を書く(開始は 09:10:00)
+		Type(view, ID_SEISMIC_PRE, "120");
+		PressEnter(view, ID_SEISMIC_PRE);
+		HS_CHECK(view.GetCalcCount() == ++nCalc && view.HasFigure() && result.dAxisStart < 0.0);
+		const HsSeismicCaption&	caption	= view.GetContent().caption;
+		HS_CHECK(caption.strStart.Find("09:08:") >= 0 && caption.strZero.Find("09:10:2") >= 0
+			&& caption.nStartMinute == 9 * 60 + 8);
+		Type(view, ID_SEISMIC_PRE, "5");
+		PressEnter(view, ID_SEISMIC_PRE);
+		++nCalc;
+		// 横軸は、描き直すだけ
+		view.GetFigure().EnsureBitmap();
+		const int	nRender	= view.GetFigure().GetRenderCount();
+		Choose(view, ID_SEISMIC_AXIS, 1);
+		view.GetFigure().EnsureBitmap();
+		HS_CHECK(view.GetCalcCount() == nCalc && caption.eAxis == EHsWaveAxis::Clock
+			&& view.GetFigure().GetRenderCount() > nRender);
+		if (!g_strHsTestPng.empty())
+		{
+			Snap(frame, "screen_pwave_clock", wxSize(1280, 800));
+			view.GetFigure().GetBitmap().SaveFile(g_strHsTestPng + "/figure_pwave_clock.png", wxBITMAP_TYPE_PNG);
+		}
+		Choose(view, ID_SEISMIC_AXIS, 0);
+		HS_CHECK(view.GetCalcCount() == nCalc && caption.eAxis == EHsWaveAxis::Elapsed);
+		if (!g_strHsTestPng.empty())
+		{
+			Snap(frame, "screen_pwave", wxSize(1280, 800));
+			view.GetFigure().GetBitmap().SaveFile(g_strHsTestPng + "/figure_pwave.png", wxBITMAP_TYPE_PNG);
+			// P、S が範囲の前
+			Choose(view, ID_SEISMIC_RANGE, 1);
+			frame.GetDoc().SetRange(4000, 12000);
+			Pump();
+			view.GetFigure().EnsureBitmap();
+			view.GetFigure().GetBitmap().SaveFile(g_strHsTestPng + "/figure_marks_before.png", wxBITMAP_TYPE_PNG);
+			frame.GetDoc().SetRange(0, 1500);
+			Pump();
+			view.GetFigure().EnsureBitmap();
+			view.GetFigure().GetBitmap().SaveFile(g_strHsTestPng + "/figure_marks_after.png", wxBITMAP_TYPE_PNG);
+			frame.GetDoc().SetRange(0, 12000);
+			Choose(view, ID_SEISMIC_RANGE, 3);
+			// 狭い画面
+			Snap(frame, "screen_pwave_small", wxSize(900, 600));
+			Snap(frame, "screen_pwave", wxSize(1280, 800));
+		}
+	}
+
 	void RunTests()
 	{
 		s_dir = fs::temp_directory_path() / HsTestTempName(u8"hs_ui_seismic_");
@@ -375,6 +496,8 @@ namespace
 		HS_CHECK(view.HasFigure() && !view.GetContent().result.bJma);
 		Choose(view, ID_SEISMIC_LOWCUT, 6);		// 100秒
 		HS_CHECK(view.HasFigure() && !view.GetContent().result.bJma);
+		TestWindow(frame, view);
+		Choose(view, ID_SEISMIC_RANGE, 0);
 		// コピー、SVG、印刷------------------------------------------------------------------------
 		HS_CHECK(Enabled(frame, ID_COPY_PICTURE) && Enabled(frame, ID_EXT_SAVE_SVG) && Enabled(frame, ID_PRINT)
 			&& Enabled(frame, ID_PRINT_PREVIEW) && !Enabled(frame, ID_COPY_ALL));
@@ -471,6 +594,19 @@ namespace
 		HS_CHECK(settings.m_seismic.dSmoothHz == 0.4 && settings.m_seismic.dLowCutSec == 100.0
 			&& settings.m_seismic.eInteg == EHsWaveInteg::LowCut
 			&& settings.m_seismic.eRange == EHsWaveRange::Auto && settings.m_seismic.bRotate);
+		HS_CHECK(settings.m_seismic.dPreSec == 5.0 && settings.m_seismic.dPostSec == 30.0
+			&& settings.m_eWaveAxis == EHsWaveAxis::Elapsed);
+		// 使える値は読み、範囲外は既定のまま
+		const CAppSettings	good	= ReadIni("Range=3\r\nPreSec=0\r\nPostSec=0.1\r\nTimeAxis=1\r\n");
+		HS_CHECK(good.m_seismic.eRange == EHsWaveRange::PWave && good.m_seismic.dPreSec == 0.0
+			&& good.m_seismic.dPostSec == 0.1 && good.m_eWaveAxis == EHsWaveAxis::Clock);
+		for (const char* psz : { "Range=4\r\nPreSec=-1\r\nPostSec=0\r\nTimeAxis=2\r\n",
+			"Range=-1\r\nPreSec=3601\r\nPostSec=36001\r\nTimeAxis=-1\r\n" })
+		{
+			const CAppSettings	bad	= ReadIni(psz);
+			HS_CHECK(bad.m_seismic.eRange == EHsWaveRange::Auto && bad.m_seismic.dPreSec == 10.0
+				&& bad.m_seismic.dPostSec == 60.0 && bad.m_eWaveAxis == EHsWaveAxis::Elapsed);
+		}
 		HS_CHECK(ReadAll(ini).find("[Seismic View]") != std::string::npos);
 		HS_CHECK(s_ui.astrMessage.IsEmpty());
 		std::error_code	ec;

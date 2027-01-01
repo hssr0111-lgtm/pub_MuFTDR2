@@ -330,7 +330,6 @@ void CSpectrumDlg::ShowResult()
 	}
 	// 図の上の条件
 	wxString	strCaption	= m_pRange->GetString(static_cast<int>(m_setting.eRange));
-	strCaption += U("　FFT ");
 	int		nFft	= 0;
 	bool	bSame	= true;
 	for (int i = 0; i < m_result.aLine.GetSize(); ++i)
@@ -342,9 +341,12 @@ void CSpectrumDlg::ShowResult()
 			nFft	= line.nFft;
 		}
 	}
-	strCaption += (bSame && nFft > 0) ? wxString::Format(U("%d点"), nFft) : m_pFft->GetString(m_pFft->GetSelection());
-	strCaption += m_setting.eWindow == EHsSpecWindow::Rect ? U("　窓なし")
-		: U("　") + m_pWindow->GetString(static_cast<int>(m_setting.eWindow)) + U("窓");
+	const wxString	strFft	= (bSame && nFft > 0) ? wxString::Format(U("%d点"), nFft)
+		: m_pFft->GetString(m_pFft->GetSelection());
+	strCaption = m_setting.eWindow == EHsSpecWindow::Rect
+		? wxString::Format(U("%s　FFT %s　窓なし"), strCaption, strFft)
+		: wxString::Format(U("%s　FFT %s　%s窓"), strCaption, strFft,
+			m_pWindow->GetString(static_cast<int>(m_setting.eWindow)));
 	m_pGraph->SetCaption(strCaption);
 	m_pGraph->SetResult(&m_result, m_adwColor, aShow);
 	m_pHover->SetLabelText(" ");
@@ -519,7 +521,7 @@ void CSpectrumDlg::OnSaveSvg(wxCommandEvent&)
 	if (!m_pGraph->CreateSvg(abSvg, m_appSettings.m_spectrumPic) || !safe.Open(strPath.utf8_str())
 		|| !safe.File().Write(abSvg.GetData(), abSvg.GetSize()) || safe.Commit() != EHsCommitResult::Ok)
 	{
-		HsUi().Message(this, strPath + U("\nに保存できませんでした。"), wxICON_EXCLAMATION);
+		HsUi().Message(this, wxString::Format(U("%s\nに保存できませんでした。"), strPath), wxICON_EXCLAMATION);
 	}
 }
 

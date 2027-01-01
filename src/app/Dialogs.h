@@ -37,6 +37,8 @@ void		HsInitDialog(wxDialog& dlg);
 wxButton*	HsNewButton(wxWindow* pParent, int nId, const char* pszLabel);
 //	旧版の .rc の寸法(ダイアログ単位)を、pWnd の文字の大きさに合わせた長さにする。-1 はそのまま
 wxSize		HsDlu(const wxWindow* pWnd, int nWidth, int nHeight = -1);
+//	見出しの部品の幅。nWidth(ピクセル)に文字と余白 nMargin が入らないとき(訳したときなど)だけ広げる
+int			HsFitWidth(const wxWindow* pWnd, const char* pszLabel, int nWidth, int nMargin);
 //	旧版の大きさのボタン(幅はダイアログ単位)
 wxButton*	HsNewDluButton(wxWindow* pParent, int nId, const char* pszLabel, int nWidth = 50);
 //	旧版の右詰めの項目名(RTEXT)。幅はダイアログ単位。-1 は文字の幅

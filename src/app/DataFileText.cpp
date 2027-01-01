@@ -23,9 +23,9 @@ wxString HsDataFileFilter()
 	{
 		const HsImportPlugin&	format	= *HsGetDefaultImportFormat(i);	// 番号を保存するので、順の指定に左右されない順
 		strAll	+= ";" + wxString::FromUTF8(format.pszWild);
-		strEach	+= "|" + wxString::FromUTF8(format.pszName) + "|" + wxString::FromUTF8(format.pszWild);
+		strEach	+= "|" + U(format.pszName) + "|" + wxString::FromUTF8(format.pszWild);
 	}
-	return U("対応ファイル|") + strAll + "|" + strEach + U("|全てのファイル|*.*");
+	return wxString::Format(U("対応ファイル|%s|%s|全てのファイル|*.*"), strAll, strEach);
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++

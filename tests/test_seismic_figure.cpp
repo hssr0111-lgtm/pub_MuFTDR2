@@ -131,7 +131,7 @@ namespace
 	// [引数]	nCount	: 波形の点数
 	//			dRate	: 周波数 [Hz]
 	// [戻値]	図の内容
-	// [備考]	P は 10 秒、S は 20 秒後
+	// [備考]	時間軸は波形の全体。P は 10 秒、S は 20 秒
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	SFigure MakeFigure(int64_t nCount = 6000, double dRate = 100.0)
 	{
@@ -147,9 +147,13 @@ namespace
 		f.station.dEventPos	= 0.0;
 		f.station.dPSec		= 10.0;
 		f.station.dSSec		= 20.0;
+		f.station.dPPos		= 10.0;
+		f.station.dSPos		= 20.0;
+		f.station.eArrival	= EHsArrival::Theory;
 		HsWaveResult&	r	= f.result;
 		r.dRate				= dRate;
 		r.bRotated			= true;
+		r.dAxisEnd			= (nCount - 1) / dRate;
 		for (int c = 0; c < HS_WAVE_COMP; ++c)
 		{
 			r.adAcc[c].SetSize(nCount);
@@ -191,9 +195,52 @@ namespace
 		r.dMaxVector			= 5.2;
 		r.dIntensity			= 3.34;
 		f.caption.strStart		= "2019/01/03 18:10:20";
+		f.caption.strZero		= "2019/01/03 18:10:30";
 		f.caption.dStartOfMinute	= 20.0;
 		f.caption.nStartMinute	= 18 * 60 + 10;
 		return f;
+	}
+
+	// 震源の位置が分からない観測点にする
+	void RemoveEvent(HsWaveStation& station)
+	{
+		station.bEvent		= false;
+		station.eArrival	= EHsArrival::None;
+		station.dPPos		= station.dSPos	= std::numeric_limits<double>::quiet_NaN();
+	}
+
+	// 上の時間軸の数値
+	std::vector<std::string> TopLabels(const CRecorder& canvas)
+	{
+		std::vector<std::string>	aLabel;
+		for (const SText& t : canvas.aText)
+		{
+			if (t.nTop == 1010 && t.str != "秒" && t.str != "時:分" && t.str != "時:分:秒" && t.str != "経過")
+			{
+				aLabel.push_back(t.str);
+			}
+		}
+		return aLabel;
+	}
+
+	// P、S の目安の縦線の x。1本の軸に1つ
+	std::vector<int> MarkLines(const CRecorder& canvas)
+	{
+		std::vector<int>	an;
+		for (const SLine& l : canvas.aLine)
+		{
+			if (l.dwColor == 0x1070D0 && l.x1 == l.x2)
+			{
+				an.push_back(l.x1);
+			}
+		}
+		return an;
+	}
+
+	// 時間軸の左端からの秒の x(用紙が 29700 のとき)
+	int AxisX(double dSec, double dSpan)
+	{
+		return static_cast<int>(std::lround(2100 + dSec / dSpan * (15700 - 2100)));
 	}
 
 	// 文字が重なっていないこと(1画素の接触は許す)
@@ -237,7 +284,7 @@ namespace
 		CRecorder	canvas;
 		f.Draw(canvas);
 		HS_CHECK(canvas.nClip == 0 && canvas.nSeries == 0);
-		for (const char* psz : { "2019/01/03 18:10:20-", "XX.TEST.00.HN　試験の観測点", "加速度NS", "速度NS", "変位NS",
+		for (const char* psz : { "0秒 = 2019/01/03 18:10:30", "P波の到着からの秒", "P波: 計算値", "XX.TEST.00.HN　試験の観測点", "加速度NS", "速度NS", "変位NS",
 			"gal", "cm/s", "震度（参考値）: 3.3", "フーリエスペクトル", "相対速度応答スペクトル", "平滑化の幅 0.4 Hz", "h=5%",
 			"震源: 試験の震源", "M6.4", "震央距離 80.4 km", "合成加速度の最大 5.2 gal", "水平合成", "周期（秒）" })
 		{
@@ -268,82 +315,183 @@ namespace
 		CRecorder	raw;
 		f.Draw(raw);
 		HS_CHECK(raw.Find("加速度水平1") && raw.Find("水平2") && !raw.Find("NS") && !raw.Find("EW"));
-		// 震源がなければ P、S を描かない
-		f.station.bEvent = false;
+		// 時刻の軸は、左端の日時を書く
+		f.caption.eAxis = EHsWaveAxis::Clock;
+		CRecorder	clock;
+		f.Draw(clock);
+		HS_CHECK(clock.Find("2019/01/03 18:10:20-") && !clock.Find("0秒 =") && !clock.Find("からの秒"));
+		f.caption.eAxis = EHsWaveAxis::Elapsed;
+		// 震源がなければ P、S を描かない。0 は左端
+		RemoveEvent(f.station);
+		f.caption.strZero.Empty();
 		CRecorder	none;
 		f.Draw(none);
-		HS_CHECK(none.Count("P") == 0 && none.Count("S") == 0 && none.Find("震源: 不明"));
+		HS_CHECK(none.Count("P") == 0 && none.Count("S") == 0 && none.Find("震源: 不明") && !none.Find("P波:"));
+		HS_CHECK(none.Find("図の左端からの秒") && none.Find("0秒 = 2019/01/03 18:10:20") && MarkLines(none).empty());
 	}
 
-	// P、S は範囲の中だけ。位置も確かめる
+	// P波の決め方の行
+	void TestArrivalText()
+	{
+		struct SCase
+		{
+			EHsArrival	eArrival;
+			double		dShift;
+			const char*	pszText;
+		};
+		for (const SCase& item : { SCase{ EHsArrival::Picked, 0.0, "P波: 波形から検出" },
+			SCase{ EHsArrival::Picked, -2.5, "P波: 波形から検出（発生時刻を波形から -2.5 秒補正）" },
+			SCase{ EHsArrival::Origin, 33.7, "P波: 計算値（発生時刻を波形から +33.7 秒補正）" },
+			SCase{ EHsArrival::Origin, 0.0, "P波: 計算値（発生時刻を波形から補正）" },
+			SCase{ EHsArrival::Theory, 0.0, "P波: 計算値" } })
+		{
+			SFigure	f	= MakeFigure();
+			f.station.eArrival		= item.eArrival;
+			f.station.dOriginShift	= item.dShift;
+			f.station.nClip			= 3;
+			CRecorder	canvas;
+			f.Draw(canvas);
+			HS_CHECK(canvas.Count(item.pszText) == 1);
+			CheckOverlap(canvas, item.pszText);
+		}
+	}
+
+	// P、S は、範囲の中なら位置に線、外ならその側の端に矢印
 	void TestMarks()
 	{
 		SFigure		f	= MakeFigure(6000);		// 0 ～ 59.99 秒
 		CRecorder	in;
 		f.Draw(in);
 		HS_CHECK(in.Count("P") == 2 && in.Count("S") == 2);		// 上と下の軸
-		// 10 秒の位置は、左端 2100 から右端 15700 の 10/59.99
-		const int	nExpect	= static_cast<int>(std::lround(2100 + 10.0 / 59.99 * (15700 - 2100)));
-		int			nMark	= 0;
-		for (const SLine& l : in.aLine)
+		HS_CHECK((MarkLines(in) == std::vector<int>{ AxisX(10, 59.99), AxisX(20, 59.99), AxisX(10, 59.99),
+			AxisX(20, 59.99) }));
+		const auto	Check	= [&f](double dP, double dS, const char* pszLeft, const char* pszRight, size_t nLines,
+			const char* pszCase)
 		{
-			nMark += l.dwColor == 0x1070D0 && l.x1 == nExpect && l.x2 == nExpect;
-		}
-		HS_CHECK(nMark == 2);
-		f.station.dPSec = -5.0;		// 求められない
-		f.station.dSSec = 100.0;	// 範囲の後
-		CRecorder	out;
-		f.Draw(out);
-		HS_CHECK(out.Count("P") == 0 && out.Count("S") == 0);
-		f.station.dPSec		= 10.0;
-		f.result.dStartSec	= 15.0;	// P は範囲の前
-		f.station.dSSec		= 20.0;
-		CRecorder	before;
-		f.Draw(before);
-		HS_CHECK(before.Count("P") == 0 && before.Count("S") == 2);
+			f.station.dPPos	= dP;
+			f.station.dSPos	= dS;
+			CRecorder	canvas;
+			f.Draw(canvas);
+			const SText*	pLeft	= pszLeft ? canvas.Find(pszLeft) : nullptr;
+			const SText*	pRight	= pszRight ? canvas.Find(pszRight) : nullptr;
+			HS_CHECK(!pszLeft || (canvas.Count(pszLeft) == 2 && pLeft->nLeft == 2100));
+			HS_CHECK(!pszRight || (canvas.Count(pszRight) == 2 && pRight->nRight == 15700));
+			HS_CHECK(pszLeft || !canvas.Find("◀"));
+			HS_CHECK(pszRight || !canvas.Find("▶"));
+			HS_CHECK(MarkLines(canvas).size() == nLines);
+			CheckOverlap(canvas, pszCase);
+		};
+		const double	dNaN	= std::numeric_limits<double>::quiet_NaN();
+		Check(-5.0, 20.0, "◀P", nullptr, 2, "P before");
+		Check(10.0, 100.0, nullptr, "S▶", 2, "S after");
+		Check(-5.0, -1.0, "◀P S", nullptr, 0, "both before");
+		Check(70.0, 80.0, nullptr, "P S▶", 0, "both after");
+		Check(-5.0, 80.0, "◀P", "S▶", 0, "both sides");
+		Check(-5.0, 0.0, "◀P", nullptr, 2, "S at left edge");
+		Check(59.99, 80.0, nullptr, "S▶", 2, "P at right edge");
+		Check(dNaN, dNaN, nullptr, nullptr, 0, "none");
+		Check(0.0, 59.99, nullptr, nullptr, 4, "edges");
 	}
 
 	// 時間軸の目盛
 	void TestTimeAxis()
 	{
-		SFigure		f	= MakeFigure(6001);		// 60 秒。20 秒から
+		// P波の到着が 0。負の目盛も出る
+		SFigure		f	= MakeFigure(6001);		// 60 秒
 		CRecorder	canvas;
-		f.station.bEvent = false;
 		f.Draw(canvas);
-		std::vector<std::string>	aLabel;
+		HS_CHECK((TopLabels(canvas) == std::vector<std::string>{ "-10", "0", "10", "20", "30", "40", "50" }));
+		const SText*	pZero	= nullptr;
 		for (const SText& t : canvas.aText)
 		{
-			if (t.nTop == 1010 && t.str != "秒")
+			if (t.nTop == 1010 && t.str == "0")
 			{
-				aLabel.push_back(t.str);
+				pZero = &t;
 			}
 		}
-		HS_CHECK((aLabel == std::vector<std::string>{ "20", "30", "40", "50", "00", "10", "20" }));
-		// どの長さでも、大目盛は 5 ～ 15 本
-		for (const double dSpan : { 0.02, 0.5, 3.0, 17.0, 60.0, 130.0, 400.0, 1000.0, 3600.0, 9000.0, 86400.0, 200000.0,
-			2000000.0 })
+		HS_CHECK(pZero && std::abs((pZero->nLeft + pZero->nRight) / 2 - AxisX(10, 60)) <= 1);
+		// P波がなければ左端が 0
+		RemoveEvent(f.station);
+		CRecorder	left;
+		f.Draw(left);
+		HS_CHECK((TopLabels(left) == std::vector<std::string>{ "0", "10", "20", "30", "40", "50", "60" }));
+		// 時刻
+		f.caption.eAxis = EHsWaveAxis::Clock;
+		CRecorder	clock;
+		f.Draw(clock);
+		HS_CHECK((TopLabels(clock) == std::vector<std::string>{ "18:10:20", "18:10:30", "18:10:40", "18:10:50",
+			"18:11:00", "18:11:10", "18:11:20" }));
+		HS_CHECK(clock.Find("時:分:秒"));
+		// 秒より細かい目盛は、秒の繰り上がりを正しくする
+		SFigure		s	= MakeFigure(201);		// 2 秒
+		s.caption.eAxis			= EHsWaveAxis::Clock;
+		s.caption.nStartMinute	= 23 * 60 + 59;
+		s.caption.dStartOfMinute	= 59.0;
+		CRecorder	sub;
+		s.Draw(sub);
+		HS_CHECK(sub.Find("23:59:59.0") && sub.Find("0:00:00.0") && !sub.Find(":60"));
+		// どの長さでも、大目盛は 4 ～ 12 本で重ならない
+		for (const EHsWaveAxis eAxis : { EHsWaveAxis::Elapsed, EHsWaveAxis::Clock })
 		{
-			SFigure		g	= MakeFigure(2001, 2000.0 / dSpan);
-			g.station.bEvent = false;
-			CRecorder	c;
-			g.Draw(c);
-			int	nTick	= 0;
-			for (const SText& t : c.aText)
+			for (const double dSpan : { 0.02, 0.5, 3.0, 17.0, 60.0, 130.0, 400.0, 1000.0, 3600.0, 9000.0, 36000.0,
+				86400.0, 200000.0, 2000000.0 })
 			{
-				nTick += t.nTop == 1010 && t.str != "秒" && t.str != "時:分" && t.str != "経過";
+				for (const double dP : { 0.0, dSpan / 2.0 })
+				{
+					SFigure		g	= MakeFigure(2001, 2000.0 / dSpan);
+					g.station.dPPos		= dP;
+					g.caption.eAxis		= eAxis;
+					CRecorder	c;
+					g.Draw(c);
+					const size_t	nTick	= TopLabels(c).size();
+					if (nTick < 4 || nTick > 12)
+					{
+						std::printf("axis %d span %g: %zu ticks\n", static_cast<int>(eAxis), dSpan, nTick);
+						HS_CHECK(false);
+					}
+					CheckOverlap(c, "time axis");
+				}
 			}
-			if (nTick < 4 || nTick > 15)
-			{
-				std::printf("span %g: %d ticks\n", dSpan, nTick);
-				HS_CHECK(false);
-			}
-			CheckOverlap(c, "time axis");
 		}
 		// 分の刻みは時:分
 		SFigure		m	= MakeFigure(2001, 2000.0 / 1800.0);		// 30 分
+		m.caption.eAxis = EHsWaveAxis::Clock;
 		CRecorder	c;
 		m.Draw(c);
-		HS_CHECK(c.Find("18:15") && c.Find("18:40") && c.Find("時:分"));
+		HS_CHECK(c.Find("18:15") && c.Find("18:40") && c.Find("時:分") && !c.Find("時:分:秒"));
+	}
+
+	// 波形は、時間軸の中の記録の位置に描く。記録のない所は空ける
+	void TestBlank()
+	{
+		SFigure		f	= MakeFigure(3000);		// 29.99 秒の記録
+		const auto	Range	= [&f](int& nMin, int& nMax)
+		{
+			CRecorder	canvas;
+			f.Draw(canvas);
+			nMin = 1 << 30;
+			nMax = 0;
+			for (const SLine& l : canvas.aLine)
+			{
+				if (!l.strSeries.empty() && (l.strSeries.find("加速度") == 0 || l.strSeries == "震度"))
+				{
+					nMin = std::min({ nMin, l.x1, l.x2 });
+					nMax = std::max({ nMax, l.x1, l.x2 });
+				}
+			}
+		};
+		int	nMin = 0, nMax = 0;
+		// 記録の前後が空白
+		f.result.dStartSec	= 100.0;
+		f.result.dAxisStart	= 90.0;
+		f.result.dAxisEnd	= 150.0;
+		Range(nMin, nMax);
+		HS_CHECK(std::abs(nMin - AxisX(10, 60)) <= 1 && std::abs(nMax - AxisX(39.99, 60)) <= 2);
+		// 軸より長い記録は、軸の中だけ
+		f.result.dAxisStart	= 105.0;
+		f.result.dAxisEnd	= 115.0;
+		Range(nMin, nMax);
+		HS_CHECK(nMin == 2100 && nMax >= 15690 && nMax <= 15701);
 	}
 
 	// 1点だけのスパイクは、どの大きさの用紙でも段の端まで描く
@@ -461,10 +609,10 @@ namespace
 		aCase.back().f.station.nClip		= 123456789;
 		aCase.back().f.result.bPartial	= true;
 		aCase.push_back({ "near PS", MakeFigure() });
-		aCase.back().f.station.dSSec		= 10.2;
+		aCase.back().f.station.dSPos		= 10.2;
 		aCase.push_back({ "edge PS", MakeFigure() });
-		aCase.back().f.station.dPSec		= 0.0;
-		aCase.back().f.station.dSSec		= 59.99;
+		aCase.back().f.station.dPPos		= 0.0;
+		aCase.back().f.station.dSPos		= 59.99;
 		aCase.push_back({ "large value", MakeFigure() });
 		for (int c = 0; c < HS_WAVE_COMP; ++c)
 		{
@@ -474,6 +622,18 @@ namespace
 		}
 		aCase.push_back({ "not rotated", MakeFigure() });
 		aCase.back().f.result.bRotated = false;
+		aCase.push_back({ "outside and origin", MakeFigure() });
+		aCase.back().f.station.dPPos		= -100.0;
+		aCase.back().f.station.dSPos		= 100.0;
+		aCase.back().f.station.eArrival		= EHsArrival::Origin;
+		aCase.back().f.station.dOriginShift	= -12345.6;
+		aCase.back().f.station.nClip		= 123456789;
+		aCase.back().f.result.bPartial	= true;
+		aCase.push_back({ "clock", MakeFigure() });
+		aCase.back().f.caption.eAxis		= EHsWaveAxis::Clock;
+		aCase.back().f.caption.strStart	= "2019/01/03 18:10:20.123456";
+		aCase.push_back({ "long date", MakeFigure() });
+		aCase.back().f.caption.strZero	= "2019/01/03 18:10:30.123456";
 		for (const SCase& item : aCase)
 		{
 			for (const int nWidth : { 29700, 1188, 890, 7016 })
@@ -563,8 +723,10 @@ int main(int argc, char** argv)
 	wxInitializer	wx(argc, argv);
 	HS_CHECK(wx.IsOk());
 	TestContent();
+	TestArrivalText();
 	TestMarks();
 	TestTimeAxis();
+	TestBlank();
 	TestSpike();
 	TestOdd();
 	TestLayout();

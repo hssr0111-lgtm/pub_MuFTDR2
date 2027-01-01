@@ -335,7 +335,7 @@ bool CMainFrame::LoadDataFile(const wxString& strPath, bool bReload)
 		// 旧版の文面に、理由を添える
 		const wxString	str	= !bExists ? U("開こうとしたファイルが存在しません") + "\n" + strFull
 			: eResult == EHsImportResult::OpenError ? U("ファイルが開けません") + "\n" + strFull
-			: strFull + U("\nの読み込みに失敗しました") + "\n" + HsLoadErrorText(eResult);
+			: wxString::Format(U("%s\nの読み込みに失敗しました"), strFull) + "\n" + HsLoadErrorText(eResult);
 		if (!m_bOfferTextCfg || eResult != EHsImportResult::Unsupported || !CanMakeTextCfg(strFull))
 		{
 			HsUi().Message(this, str, wxICON_EXCLAMATION);
@@ -356,7 +356,7 @@ bool CMainFrame::LoadDataFile(const wxString& strPath, bool bReload)
 	const CHsDataMF&	data	= m_doc.GetData();
 	SetTitle(name.GetFullName() + " - MuFTDR2");
 	const CHsString&	strFormat	= m_doc.GetFormatName();
-	SetStatusText(strFormat.IsEmpty() ? strFull : "[" + wxString::FromUTF8(strFormat.GetData()) + "] " + strFull,
+	SetStatusText(strFormat.IsEmpty() ? strFull : "[" + U(strFormat.GetData()) + "] " + strFull,
 		STATUS_MESSAGE);
 	ShowDataSize();
 	m_settings.m_strLastLoad = name.GetPath();

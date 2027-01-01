@@ -114,6 +114,8 @@ enum
 	// 履歴。種類ごとに HISTORY_MAX 個
 	ID_HISTORY_FIRST	= wxID_HIGHEST + 1000,									// 履歴の先頭のID
 	ID_HISTORY_LAST		= ID_HISTORY_FIRST + HISTORY_COUNT * HISTORY_MAX - 1,	// 履歴の最後のID
+	// 表示の言語。HS_LANG_MAX 個
+	ID_LANGUAGE_FIRST	= wxID_HIGHEST + 1400,									// 先頭のID(自動)
 };
 
 //	履歴の項目のメニューIDを返す。nIndex は履歴の中の番号(0から)

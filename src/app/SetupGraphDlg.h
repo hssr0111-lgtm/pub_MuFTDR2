@@ -89,7 +89,7 @@ public:
 	// 設定の写しを持って画面を組み立てる
 	CSetupGraphDlg(wxWindow* pParent, const CHsDataMF& data, const CHsLineChartCfgArray& cfg, IGraphCfgTarget& target);
 
-	//	試験用。タブがなければ nullptr
+	//	試験用。タブがないか、まだ作っていなければ nullptr
 	wxNotebook*				GetBook()			{ return m_pBook;		}
 	CSeismicLayoutPanel*	GetSeismicPanel()	{ return m_pSeismic;	}
 
@@ -98,11 +98,13 @@ public:
 	bool		SaveCfgFile(const wxString& strPath);	// 画面の設定をファイルに書き出す
 
 private:
+	void		CreateGraphPage();								// 線ごとの表と下の欄を作る
 	wxSizer*	CreateAxisControls();							// 時間軸の行を作る
 	wxSizer*	CreateStyleControls();							// 色と文字の大きさの行を作る
 	void		CreateGrid();									// 線ごとの表を作る
 	void		FitGrid();										// 表の列の幅を合わせる
-	void		ShowSeismicTab();								// 「地震」タブの一覧を用意する
+	void		ShowSeismicTab();								// 「地震」タブの中身を用意する
+	void		ShowTab(int nPage);								// 表示したタブの中身を用意する
 	bool		ApplySeismic();									// 「地震」タブの内容を反映する
 	void		LoadControls();									// m_cfg を画面に表示する
 	void		ShowAxisX();									// 時間軸の欄を表示する
@@ -141,7 +143,8 @@ private:
 	// 子ウィンドウはwxが破棄する
 	wxWindow*				m_pPage				= nullptr;		// グラフの設定を置く窓。タブがなければこの画面
 	wxNotebook*				m_pBook				= nullptr;		// 「グラフ」「地震」のタブ。地点のないデータはなし
-	CSeismicLayoutPanel*	m_pSeismic			= nullptr;		// 「地震」タブ
+	wxWindow*				m_pSeismicPage		= nullptr;		// 「地震」タブの窓
+	CSeismicLayoutPanel*	m_pSeismic			= nullptr;		// 「地震」タブの中身。初めて表示するときに作る
 	CHsDlgGrid*				m_pGrid				= nullptr;		// 線ごとの表
 	wxChoice*				m_pUnit				= nullptr;		// 時間軸の単位
 	CHsNumberText*			m_pFrom				= nullptr;		// 開始位置

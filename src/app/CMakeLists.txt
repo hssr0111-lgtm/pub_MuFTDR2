@@ -38,6 +38,8 @@ add_library(hs_gui STATIC
 	FilterListDlg.cpp
 	FilterListDlg.h
 	AppSettings.cpp
+	Language.cpp
+	Language.h
 	AppSettings.h
 	AutoLineDlgs.cpp
 	AutoLineDlgs.h
@@ -170,7 +172,23 @@ endif()
 # EXEの場所はルートの CMakeLists.txt の HS_BIN_DIR
 set_target_properties(MuFTDR2 PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${HS_BIN_DIR})
 
-# 利用者向けの説明(docs/01～06)を HTML にして、EXE と同じ場所の help に出す。Python がなければ作らない
+# 言語ファイルを、EXE と同じ場所の lang に置く
+file(GLOB HS_LANG_FILES CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/lang/*.po)
+set(HS_LANG_OUTPUTS)
+foreach(file ${HS_LANG_FILES})
+	get_filename_component(name ${file} NAME)
+	add_custom_command(
+		OUTPUT ${HS_BIN_DIR}/lang/${name}
+		COMMAND ${CMAKE_COMMAND} -E make_directory ${HS_BIN_DIR}/lang
+		COMMAND ${CMAKE_COMMAND} -E copy ${file} ${HS_BIN_DIR}/lang/${name}
+		DEPENDS ${file}
+		VERBATIM
+	)
+	list(APPEND HS_LANG_OUTPUTS ${HS_BIN_DIR}/lang/${name})
+endforeach()
+add_custom_target(hs_lang ALL DEPENDS ${HS_LANG_OUTPUTS})
+
+# 利用者向けの説明(docs/01～06 と、英語の docs/en)を HTML にして、EXE と同じ場所の help と help/en に出す。Python がなければ作らない
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_FOUND)
 	set(HS_HELP_SCRIPT ${PROJECT_SOURCE_DIR}/src/cmake/MakeHelp.py)
@@ -178,6 +196,7 @@ if(Python3_FOUND)
 	add_custom_command(
 		OUTPUT ${HS_BIN_DIR}/help/index.html
 		COMMAND ${Python3_EXECUTABLE} -B ${HS_HELP_SCRIPT} ${PROJECT_SOURCE_DIR}/docs ${HS_BIN_DIR}/help ${PROJECT_VERSION}
+		COMMAND ${Python3_EXECUTABLE} -B ${HS_HELP_SCRIPT} ${PROJECT_SOURCE_DIR}/docs/en ${HS_BIN_DIR}/help/en ${PROJECT_VERSION} en
 		DEPENDS ${HS_HELP_SCRIPT} ${HS_HELP_FILES}
 		VERBATIM
 	)

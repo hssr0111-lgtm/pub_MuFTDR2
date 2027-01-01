@@ -602,7 +602,7 @@ bool HsPrintPreview(wxWindow* pParent, const CHsPrintout& source, CHsPrintSettin
 		Warn(pParent, "プレビューを表示できません。プリンターの設定を確認してください。");
 		return false;
 	}
-	HsUi().ShowPreview(pParent, pPreview.release(), U("印刷プレビュー - ") + source.GetTitle());
+	HsUi().ShowPreview(pParent, pPreview.release(), wxString::Format(U("印刷プレビュー - %s"), source.GetTitle()));
 	return true;
 }
 

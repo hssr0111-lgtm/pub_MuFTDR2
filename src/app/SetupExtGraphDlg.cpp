@@ -787,7 +787,7 @@ void CSetupExtGraphDlg::CreateLayerGrid()
 		astrDecimal.Add(wxString::Format("%d", i));
 	}
 	m_pLayers->SetChoiceColumn(LAYER_DECIMAL, astrDecimal);
-	m_pLayers->SetRowLabelSize(FromDIP(30));
+	m_pLayers->SetRowLabelSize(HsFitWidth(m_pLayers, "X軸", FromDIP(30), FromDIP(8)));
 	m_pLayers->SetMinSize(ConvertDialogToPixels(wxSize(356, 98)));
 }
 
@@ -1412,7 +1412,7 @@ bool CSetupExtGraphDlg::ReadControls()
 	if (strFrom != m_strShownFrom && !(ParseDouble(strFrom, dFrom) && dFrom >= 0.0 && dFrom <= MaxFrom()))
 	{
 		m_pFrom->SetFocus();
-		return Fail(U("時間軸開始位置には 0～") + ToText(MaxFrom()) + U(" を指定してください。"));
+		return Fail(wxString::Format(U("時間軸開始位置には 0～%s を指定してください。"), ToText(MaxFrom())));
 	}
 	CHsExtGraph	graph	= m_graph;
 	wxString	strError;
@@ -1424,8 +1424,10 @@ bool CSetupExtGraphDlg::ReadControls()
 		{
 			m_pLayers->GoToCell(nRow, nCol);
 			m_pLayers->SetFocus();
-			return Fail(U("層の表の") + (nRow == 0 ? U("X軸の行") : wxString::Format(U("%d行目"), nRow)) + U("の「")
-				+ U(LAYER_TITLES[nCol]) + U("」には ") + strError + U(" を指定してください。"));
+			const wxString	strTitle	= U(LAYER_TITLES[nCol]);
+			return Fail(nRow == 0
+				? wxString::Format(U("層の表のX軸の行の「%s」には %s を指定してください。"), strTitle, strError)
+				: wxString::Format(U("層の表の%d行目の「%s」には %s を指定してください。"), nRow, strTitle, strError));
 		}
 	}
 	// データの表-----------------------------------------------------------------------------------
@@ -1438,8 +1440,8 @@ bool CSetupExtGraphDlg::ReadControls()
 			{
 				m_pSeries->GoToCell(nRow, nCol);
 				m_pSeries->SetFocus();
-				return Fail(wxString::Format(U("データの表の%d行目の「"), nRow + 1) + U(SERIES_TITLES[m_anColumn[i]])
-					+ U("」には ") + strError + U(" を指定してください。"));
+				return Fail(wxString::Format(U("データの表の%d行目の「%s」には %s を指定してください。"), nRow + 1,
+					U(SERIES_TITLES[m_anColumn[i]]), strError));
 			}
 		}
 	}

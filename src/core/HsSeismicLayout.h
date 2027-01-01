@@ -7,6 +7,8 @@
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 #include <cstdint>
 
+#include <limits>
+
 #include "lib/HsMeas/HsAnalResult.h"
 #include "lib/HsMeas/HsDataMF.h"
 #include "lib/HsMeas/HsLineChartCfg.h"
@@ -74,6 +76,8 @@ struct HsLayoutPoint
 	bool		bEvent		= false;		// true:震源と発生時刻が分かる
 	double		dEventPos	= 0.0;			// 発生時刻の位置(データの先頭からの秒)
 	double		dDepthKm	= 0.0;			// 震源の深さ
+	double		dPPos		= std::numeric_limits<double>::quiet_NaN();	// P波の到着(データの先頭からの秒)。NaN はなし
+	double		dSPos		= std::numeric_limits<double>::quiet_NaN();	// 同じくS波
 	// 項目ごとの最大値。単位はチャンネルのもの
 	bool		abPeak[HS_LAYOUT_ITEMS]		= {};	// true:有効な値がある
 	double		adCenter[HS_LAYOUT_ITEMS]	= {};	// 目盛りの中心。記録をそのまま使う項目は平均、計算した項目は 0

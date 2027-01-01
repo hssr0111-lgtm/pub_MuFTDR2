@@ -412,7 +412,7 @@ namespace
 // [備考]	なし
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 CExtInfoDlg::CExtInfoDlg(wxWindow* pParent, const wxString& strTag, const CHsExtInfo& ext)
-	: wxDialog(pParent, wxID_ANY, U("拡張情報") + " - " + strTag, wxDefaultPosition, wxDefaultSize,
+	: wxDialog(pParent, wxID_ANY, wxString::Format(U("拡張情報 - %s"), strTag), wxDefaultPosition, wxDefaultSize,
 		wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER)
 	, m_source(ext)
 	, m_result(ext)
@@ -542,7 +542,7 @@ void CExtInfoDlg::OnDelete()
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 bool CExtInfoDlg::Reject(int nRow, int nCol, const char* pszMessage)
 {
-	HsUi().Message(this, wxString::Format(U("%d 行目: "), nRow + 1) + U(pszMessage), wxICON_EXCLAMATION);
+	HsUi().Message(this, wxString::Format(U("%d 行目: %s"), nRow + 1, U(pszMessage)), wxICON_EXCLAMATION);
 	m_pGrid->SetGridCursor(nRow, nCol);
 	m_pGrid->MakeCellVisible(nRow, nCol);
 	m_pGrid->SetFocus();

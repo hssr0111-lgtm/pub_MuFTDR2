@@ -1,5 +1,7 @@
 # MuFTDR2
 
+[English](README.en.md)
+
 計測器やセンサーの時系列データを、グラフと表で見て、計算、フィルター、統計で解析するアプリケーション。Windows と Linux で動く。
 
 ![グラフ](docs/img/graph.png)

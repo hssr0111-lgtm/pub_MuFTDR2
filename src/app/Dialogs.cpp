@@ -158,7 +158,7 @@ wxString HsAskFile(wxWindow* pParent, const char* pszTitle, const char* pszFilte
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 void HsInitDialog(wxDialog& dlg)
 {
-	dlg.SetFont(wxFont(wxFontInfo(9).FaceName(HsPlatformFontFace(U("ＭＳ Ｐゴシック")))));
+	dlg.SetFont(wxFont(wxFontInfo(9).FaceName(HsPlatformFontFace(wxString::FromUTF8("ＭＳ Ｐゴシック")))));
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -176,6 +176,21 @@ wxSize HsDlu(const wxWindow* pWnd, int nWidth, int nHeight)
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	HsFitWidth
+// [機能]	文字が入る幅を返す
+// [引数]	pWnd		: 文字の大きさの基準のウィンドウ
+//			pszLabel	: 文字(UTF-8)。訳してから測る
+//			nWidth		: もとの幅(ピクセル)
+//			nMargin		: 文字のほかに要る幅(ピクセル)
+// [戻値]	幅。もとの幅に入れば、もとの幅
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+int HsFitWidth(const wxWindow* pWnd, const char* pszLabel, int nWidth, int nMargin)
+{
+	return std::max(nWidth, pWnd->GetTextExtent(wxControl::RemoveMnemonics(U(pszLabel))).x + nMargin);
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 // [関数]	HsNewDluButton
 // [機能]	旧版の大きさのボタンを作る
 // [引数]	pParent		: 親のウィンドウ
@@ -190,8 +205,11 @@ wxButton* HsNewDluButton(wxWindow* pParent, int nId, const char* pszLabel, int n
 	wxButton*	pButton	= new wxButton(pParent, nId, U(pszLabel), wxDefaultPosition, HsDlu(pParent, nWidth, 14));
 	wxSize		size	= HsDlu(pParent, nWidth, 14);
 #ifdef __WXGTK__
-	size.x = std::max(size.x, pButton->GetTextExtent(U(pszLabel)).x + pParent->FromDIP(36));		// 左右の余白が広く、狭いと文字が消える
+	constexpr int	MARGIN	= 36;		// 左右の余白が広く、狭いと文字が消える
+#else
+	constexpr int	MARGIN	= 8;
 #endif
+	size.x = HsFitWidth(pButton, pszLabel, size.x, pParent->FromDIP(MARGIN));
 	pButton->SetMinSize(size);
 	return pButton;
 }

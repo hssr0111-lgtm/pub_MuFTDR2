@@ -5,6 +5,7 @@
 //	作成		:	2026/12/28	渡辺　裕朗
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 #include "ImportPlugins.h"
+#include "WxText.h"
 
 #include <wx/dir.h>
 #include <wx/dynlib.h>
@@ -29,18 +30,18 @@ namespace
 		wxDynamicLibrary	library;
 		if (!library.Load(strPath, wxDL_NOW | wxDL_VERBATIM))
 		{
-			return wxString::FromUTF8("読み込めません");
+			return U("読み込めません");
 		}
 		bool		bFound	= false;
 		void*		pSymbol	= library.GetSymbol(HS_IMPORT_PLUGIN_ENTRY, &bFound);
 		if (!bFound || !pSymbol)
 		{
-			return wxString::FromUTF8("取込みのプラグインではありません");
+			return U("取込みのプラグインではありません");
 		}
 		// 登録-------------------------------------------------------------------------------------
 		if (!HsImportAddPlugin(reinterpret_cast<FuncHsImportGetPlugin>(pSymbol)()))
 		{
-			return wxString::FromUTF8("登録できません(版か内容が合わないか、数が上限を超えます)");
+			return U("登録できません(版か内容が合わないか、数が上限を超えます)");
 		}
 		library.Detach();		// 登録した情報と関数を使い続けるので、解放しない
 		return wxString();

@@ -100,6 +100,7 @@ public:
 	bool					m_bSaveWindow	= true;			// true:ウィンドウの位置と大きさを保存する設定
 	int						m_nLoadFilter	= 0;			// 開くときのフィルター番号(1から)。0 は未設定
 	bool					m_bSingle		= true;			// 単一起動
+	wxString				m_strLanguage	= "auto";		// 表示の言語(Language.h)。次の起動から使う
 	bool					m_bForceReload	= false;		// 2つ目の起動から同じファイルが来たら読み直す
 	bool					m_bDebug		= false;		// 開始と終了を記録する(読むだけ)
 	int						m_nPreviewPages	= 1;			// 印刷プレビューに並べるページ数(1か2)
@@ -118,6 +119,7 @@ public:
 	HsSeismicLayoutOption	m_seismicLayout;				// 地震用の横分割の指定(ページと外した地点は残さない)
 	SSpectrumPictureStyle	m_spectrumPic;					// スペクトルの図の書式
 	HsWaveSetting			m_seismic;						// 地震波形の画面の条件
+	EHsWaveAxis				m_eWaveAxis	= EHsWaveAxis::Elapsed;	// 同じく、図の横軸の種類
 
 private:
 	void					Load();	// INIから設定と履歴を読む

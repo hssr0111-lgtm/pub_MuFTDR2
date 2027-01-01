@@ -22,7 +22,7 @@
 | 項目 | 決まり |
 |---|---|
 | 文字列、配列 | `CHsString`、`CHsArray`。`std::string`、`std::vector` などを使わない |
-| 画面の文字列 | `wxString`。日本語は `U("…")`（中身は `wxString::FromUTF8`）。文は `+` でつながず、書式で作る。`_T()` と `wxT()` は使わない |
+| 画面の文字列 | `wxString`。日本語は `U("…")`（今の言語の訳に置き換える。計算側は `HsTr("…")`）。文は `+` でつながず、書式で作る。`_T()` と `wxT()` は使わない |
 | 配置 | `wxBoxSizer`、`wxFlexGridSizer`、`wxGridBagSizer`。座標を直に書かない |
 | イベント | `Bind()`。イベントテーブルは使わない |
 | `wxWindow` の派生 | スマートポインタで持たない。親が破棄する |
@@ -107,6 +107,7 @@ make test-linux-dbg
 | 距離順の配置、地震の横分割 | `hs_layout`、`hs_seismic_layout`、`hs_ui_columns` |
 | グラフの描画 | `hs_render`、`hs_extgraph_golden`、`hs_print_test` |
 | 画面 | `hs_ui_*` |
+| 画面の文、言語 | `hs_translate`、`hs_language`。環境変数 `HS_TEST_LANG` に `lang/en.po` のパスを入れて `hs_ui_* --png <フォルダー>` を動かすと、英語の画像と、収まらない文字（`CLIP`）が出る（日本語を調べる試験は失敗する） |
 
 最後に、4つの構成で全部を動かします。
 
@@ -128,6 +129,8 @@ make test-linux-dbg
 | 拡張情報の項目を加える | 付ける所（miniSEED なら `HsReadMSEED.cpp`）。名前は `docs/01_user_guide.md` の表に加える |
 | プラグインの境界を変える | `HsImportPlugin.h` の版を上げ、項目は後ろに足す。前の版のプラグインも読めるようにする |
 | 保存の形式を変える | `HsTmdFormat.h`、`HsSaveTmd.cpp`、`HsDataMF.cpp`。古い版で読めなくなる変更では、版の番号を上げる。`docs/08_data_structure.md` |
+| 画面の文を加える、変える | `lang` の全部の `.po` に訳を加える。`hs_translate_test --missing` が、訳のない文を `.po` の形で出す。訳さない文は `lang/keep.txt` |
+| 利用者向けの説明を変える | `docs` と、英語の `docs/en`（`README.md` は `README.en.md`）の両方を直す |
 | ファイルを加える | そのフォルダーの `CMakeLists.txt`（一覧は手で書く）と `src/README.md` |
 
 ### つまずきやすい所

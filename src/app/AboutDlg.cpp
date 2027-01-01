@@ -25,7 +25,7 @@
 
 namespace
 {
-	constexpr char	APP_VERSION[]	= "0.4.4";		// MuFTDR2.rc の VERSIONINFO と合わせる
+	constexpr char	APP_VERSION[]	= "0.5.0";		// MuFTDR2.rc の VERSIONINFO と合わせる
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	// [関数]	KiloBytes
@@ -101,8 +101,8 @@ CAboutDlg::CAboutDlg(wxWindow* pParent)
 	const wxSize	screen	= wxGetDisplaySize();
 	Row(U("ディスプレイ:"), wxString::Format("%d x %d pixels  %d Bit", screen.x, screen.y, wxDisplayDepth()));
 	const SHsMemoryInfo	memory	= HsPlatformMemoryInfo();
-	Row(U("物理メモリ:"), KiloBytes(memory.nPhysTotal) + U(" 中 ") + KiloBytes(memory.nPhysFree) + U(" 使用可能"));
-	Row(U("仮想メモリ:"), KiloBytes(memory.nPageUsed) + U(" 使用中"));
+	Row(U("物理メモリ:"), wxString::Format(U("%s 中 %s 使用可能"), KiloBytes(memory.nPhysTotal), KiloBytes(memory.nPhysFree)));
+	Row(U("仮想メモリ:"), wxString::Format(U("%s 使用中"), KiloBytes(memory.nPageUsed)));
 	// ディスクの空き容量と wxWidgets の版----------------------------------------------------------
 	// 旧版と同じく、現在のドライブ
 	const wxString	strDir	= wxGetCwd();
@@ -110,8 +110,8 @@ CAboutDlg::CAboutDlg(wxWindow* pParent)
 	wxString		strDisk;
 	if (wxGetDiskSpace(strDir, nullptr, &nFree))
 	{
-		strDisk = KiloBytes(static_cast<uint64_t>(nFree.GetValue())) + U(" (ﾄﾞﾗｲﾌﾞ") + wxFileName(strDir).GetVolume()
-			+ U(":)使用可能");
+		strDisk = wxString::Format(U("%s (ﾄﾞﾗｲﾌﾞ%s:)使用可能"), KiloBytes(static_cast<uint64_t>(nFree.GetValue())),
+			wxFileName(strDir).GetVolume());
 	}
 	Row(U("空ディスク容量:"), strDisk);
 	Row("wxWidgets:", wxString::Format("%d.%d.%d", wxMAJOR_VERSION, wxMINOR_VERSION, wxRELEASE_NUMBER));
@@ -230,10 +230,10 @@ void CPluginInfoDlg::ShowInfo()
 	if (pFormat)
 	{
 		str = wxString::FromUTF8(pFormat->pszId) + "\n"
-			+ U("名称：") + wxString::FromUTF8(pFormat->pszName) + "\n"
-			+ U("ファイルタイプ：") + U(pFormat->nText != 0 ? "テキスト" : "バイナリ") + "\n"
-			+ U("拡張子：") + wxString::FromUTF8(pFormat->pszWild) + "\n"
-			+ U("バージョン：") + wxString::FromUTF8(pFormat->pszVersion) + "\n";
+			+ wxString::Format(U("名称：%s"), U(pFormat->pszName)) + "\n"
+			+ wxString::Format(U("ファイルタイプ：%s"), U(pFormat->nText != 0 ? "テキスト" : "バイナリ")) + "\n"
+			+ wxString::Format(U("拡張子：%s"), wxString::FromUTF8(pFormat->pszWild)) + "\n"
+			+ wxString::Format(U("バージョン：%s"), wxString::FromUTF8(pFormat->pszVersion)) + "\n";
 	}
 	m_pInfo->ChangeValue(str);
 }

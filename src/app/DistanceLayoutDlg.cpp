@@ -135,7 +135,7 @@ CDistanceLayoutDlg::CDistanceLayoutDlg(wxWindow* pParent, const CHsDataMF& data,
 	if (!strEvent.empty())
 	{
 		// 名前の中の & は、そのまま表示する
-		pBody->Add(new wxStaticText(this, wxID_ANY, wxControl::EscapeMnemonics(U("震源: ") + strEvent)), 0,
+		pBody->Add(new wxStaticText(this, wxID_ANY, wxControl::EscapeMnemonics(wxString::Format(U("震源: %s"), strEvent))), 0,
 			wxBOTTOM, FromDIP(8));
 	}
 	pBody->Add(pGrid);

@@ -13,6 +13,7 @@
 
 #include "lib/HsFuncParser/HsFuncParserTables.h"
 #include "lib/HsMath/HsMathVC6.h"
+#include "lib/base/HsTranslate.h"
 
 namespace
 {
@@ -317,14 +318,14 @@ CHsString CHsFuncParser::GetErrorText(int nError)
 {
 	switch (nError)
 	{
-	case STATEMENT_OK:			return "正常";
-	case SYNTAX_ERROR:			return "構文エラー";
-	case VARIABLE_NOT_FOUND:	return "未定義の変数";
-	case VARIABLE_BUFFER_FULL:	return "変数が多すぎます";
-	case DEVIDE_BY_ZERO:		return "0で割りました";
-	case FUNCTION_NOT_FOUND:	return "未定義の関数";
+	case STATEMENT_OK:			return HsTr("正常");
+	case SYNTAX_ERROR:			return HsTr("構文エラー");
+	case VARIABLE_NOT_FOUND:	return HsTr("未定義の変数");
+	case VARIABLE_BUFFER_FULL:	return HsTr("変数が多すぎます");
+	case DEVIDE_BY_ZERO:		return HsTr("0で割りました");
+	case FUNCTION_NOT_FOUND:	return HsTr("未定義の関数");
 	}
-	return "不明なエラー";
+	return HsTr("不明なエラー");
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++

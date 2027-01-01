@@ -13,6 +13,7 @@
 #include "lib/base/HsConv.h"
 #include "lib/HsMisc/HsProfile.h"
 #include "lib/base/HsNumText.h"
+#include "lib/base/HsTranslate.h"
 
 namespace
 {
@@ -127,9 +128,9 @@ namespace
 	{
 		switch (eResult)
 		{
-		case EHsAnalResult::NoMemory:	return "メモリが足りません";
-		case EHsAnalResult::NoData:		return "データがありません";
-		default:						return "この条件ではフィルターをかけられません";
+		case EHsAnalResult::NoMemory:	return HsTr("メモリが足りません");
+		case EHsAnalResult::NoData:		return HsTr("データがありません");
+		default:						return HsTr("この条件ではフィルターをかけられません");
 		}
 	}
 }
@@ -143,7 +144,7 @@ namespace
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 const char* HsFilterTypeName(EHsFilterType eType)
 {
-	return TYPE_NAMES[static_cast<int>(eType)].pszName;
+	return HsTr(TYPE_NAMES[static_cast<int>(eType)].pszName);
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -159,7 +160,7 @@ CHsString HsFilterCondText(const HsFilterCond& cond)
 	switch (cond.eType)
 	{
 	case EHsFilterType::MovingAvg:
-	case EHsFilterType::Median:			str.AppendFormat("%d点", cond.nAvgCount);						break;
+	case EHsFilterType::Median:			str.AppendFormat(HsTr("%d点"), cond.nAvgCount);						break;
 	case EHsFilterType::LowPass:
 	case EHsFilterType::HighPass:		str.AppendFormat("%gHz", cond.dValue1);							break;
 	case EHsFilterType::BandPass:		str.AppendFormat("%gHz, %gHz", cond.dValue1, cond.dValue2);		break;
@@ -214,7 +215,7 @@ bool HsLoadFilterList(const char* pszUtf8Path, CHsFilterCondArray& aCond, CHsStr
 		{
 			if (pstrReason)
 			{
-				pstrReason->Format("条件が%d件を超えています。", HS_FILTER_CONDS_MAX);
+				pstrReason->Format(HsTr("条件が%d件を超えています。"), HS_FILTER_CONDS_MAX);
 			}
 			return false;
 		}
@@ -310,17 +311,17 @@ EHsAnalResult HsRunFilterList(CHsDataMF& data, const CHsFilterCondArray& aCond, 
 		param.dValue2	= cond.dValue2;
 		if (param.nChannel < 0)
 		{
-			Fail(cond, EHsAnalResult::BadArgument, "対象のチャンネルがありません");
+			Fail(cond, EHsAnalResult::BadArgument, HsTr("対象のチャンネルがありません"));
 			continue;
 		}
 		if (data.GetChannel(param.nChannel).IsBitData())
 		{
-			Fail(cond, EHsAnalResult::BadArgument, "接点のデータにはかけられません");
+			Fail(cond, EHsAnalResult::BadArgument, HsTr("接点のデータにはかけられません"));
 			continue;
 		}
 		if (data.Tag2Index(cond.strTag) < 0 && !HsIsFilterTagLength(cond.strTag))
 		{
-			Fail(cond, EHsAnalResult::BadArgument, "タグは、Shift_JISで31byteまでにしてください");
+			Fail(cond, EHsAnalResult::BadArgument, HsTr("タグは、Shift_JISで31byteまでにしてください"));
 			continue;
 		}
 		// 実行------------------------------------------------------------------------------------

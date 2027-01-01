@@ -11,6 +11,7 @@
 #include <wx/utils.h>
 
 #include "CommandBar.h"
+#include "Language.h"
 #include "StatusBar.h"
 #include "UiHost.h"
 #include "WxText.h"
@@ -134,6 +135,8 @@ void CMainFrame::CreateMenu()
 	pView->AppendSubMenu(m_apHistoryMenu[HISTORY_DVC], U("数値表示データ設定"));
 	pView->AppendSeparator();
 	pView->AppendCheckItem(ID_VIEW_IGNORE_DELAY, U("遅れ時間を無視"));
+	pView->AppendSeparator();
+	pView->AppendSubMenu(CreateLanguageMenu(), U("言語 (Language)"));
 
 	// ヘルプ=======================================================================================
 	wxMenu*	pHelp	= new wxMenu;
@@ -153,6 +156,40 @@ void CMainFrame::CreateMenu()
 	pBar->Append(pView, U("表示(&V)"));
 	pBar->Append(pHelp, U("ﾍﾙﾌﾟ(&H)"));
 	SetMenuBar(pBar);
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMainFrame::CreateLanguageMenu
+// [機能]	表示の言語を選ぶメニューを作る
+// [引数]	なし
+// [戻値]	作ったメニュー(呼び出し元が持つ)
+// [備考]	選んだ言語は設定に残し、次の起動から使う。開いている画面の文は変わらない
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+wxMenu* CMainFrame::CreateLanguageMenu()
+{
+	wxArrayString	astrCode;
+	wxArrayString	astrName;
+	HsListLanguages(HsLanguageDir(), astrCode, astrName);
+	wxMenu*			pMenu	= new wxMenu;
+	const int		nFound	= astrCode.Index(m_settings.m_strLanguage);
+	const int		nNow	= nFound == wxNOT_FOUND ? 0 : nFound;
+	for (size_t i = 0; i < astrName.size(); ++i)
+	{
+		pMenu->AppendRadioItem(ID_LANGUAGE_FIRST + static_cast<int>(i), astrName[i]);
+	}
+	pMenu->Check(ID_LANGUAGE_FIRST + nNow, true);
+	pMenu->Bind(wxEVT_MENU, [this, astrCode](wxCommandEvent& event)
+	{
+		const wxString&	strCode	= astrCode[static_cast<size_t>(event.GetId() - ID_LANGUAGE_FIRST)];
+		if (strCode != m_settings.m_strLanguage)
+		{
+			m_settings.m_strLanguage = strCode;
+			m_settings.Save();
+			HsUi().Message(this, U("言語は、次に起動したときから変わります。\n(The language changes the next time you start MuFTDR2.)"),
+				wxICON_INFORMATION);
+		}
+	}, ID_LANGUAGE_FIRST, ID_LANGUAGE_FIRST + static_cast<int>(astrCode.size()) - 1);
+	return pMenu;
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++

@@ -208,7 +208,7 @@ namespace
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 CTextCfgDlg::CTextCfgDlg(wxWindow* pParent, const wxString& strPath, const CHsTextSample& sample,
 	const wxString& strExeDir)
-	: wxDialog(pParent, wxID_ANY, U("読込設定の作成 - ") + wxFileName(strPath).GetFullName(), wxDefaultPosition,
+	: wxDialog(pParent, wxID_ANY, wxString::Format(U("読込設定の作成 - %s"), wxFileName(strPath).GetFullName()), wxDefaultPosition,
 		wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER | wxMAXIMIZE_BOX)
 	, m_strPath(strPath)
 	, m_strExeDir(strExeDir)
@@ -496,7 +496,7 @@ void CTextCfgDlg::ShowPeriod()
 	}
 	else if (m_cfg.dAutoFreqHz > 0.0)
 	{
-		str = U("推定した周期: ") + FreqText(m_cfg.dAutoFreqHz);
+		str = wxString::Format(U("推定した周期: %s"), FreqText(m_cfg.dAutoFreqHz));
 	}
 	else
 	{
@@ -749,11 +749,9 @@ bool CTextCfgDlg::Try()
 	}
 	// 結果-----------------------------------------------------------------------------------------
 	wxString	str	= m_cfg.bBadTime ? U("注意: 日時が読めていません。日時の形と行を確かめてください。\n") : wxString();
-	str += wxString::Format(U("読めました: %lld 点"), static_cast<long long>(data.GetAbsSteps()));
-	str += bPartial ? U("（先頭の部分だけ）") : wxString();
-	str += U("、周期 ") + FreqText(data.GetSmpRateHz());
-	str += U("、開始 ") + ToWx(data.GetStartTimeText());
-	str += wxString::Format(U("、%d チャンネル\n"), data.GetChannels());
+	str += wxString::Format(bPartial ? U("読めました: %lld 点（先頭の部分だけ）、周期 %s、開始 %s、%d チャンネル\n")
+		: U("読めました: %lld 点、周期 %s、開始 %s、%d チャンネル\n"), static_cast<long long>(data.GetAbsSteps()),
+		FreqText(data.GetSmpRateHz()), ToWx(data.GetStartTimeText()), data.GetChannels());
 	if (data.IsTruncated())
 	{
 		str += U("途中に空の行があり、その後ろは読みません。\n");
@@ -816,7 +814,7 @@ bool CTextCfgDlg::Save()
 		HsUi().Message(this, str, wxICON_EXCLAMATION);
 		return false;
 	};
-	const wxString	strWrite	= strCfg + U("\nに書けません。") + (bPlugin
+	const wxString	strWrite	= wxString::Format(U("%s\nに書けません。"), strCfg) + (bPlugin
 		? U("\n保存先に「データと同じフォルダー」を選んでください。") : wxString());
 	if (m_cfg.bBadTime && !HsUi().Confirm(this,
 		U("データの始まる行の日時が読めません。開始時刻と周期が正しくならないことがあります。\nこのまま保存しますか？")))
@@ -833,7 +831,7 @@ bool CTextCfgDlg::Save()
 			|| !abOld.SetSize(file.GetSize())
 			|| (!abOld.IsEmpty() && file.Read(abOld.GetData(), abOld.GetSize()) != abOld.GetSize()))
 		{
-			return Fail(strCfg + U("\nを読めないか、大きすぎます。"));
+			return Fail(wxString::Format(U("%s\nを読めないか、大きすぎます。"), strCfg));
 		}
 	}
 	// 区分を加える---------------------------------------------------------------------------------
@@ -842,7 +840,7 @@ bool CTextCfgDlg::Save()
 	EHsTextEdit		eEdit		= HsTextEditCfg(abOld, bExists, strSection, false, abNew);
 	if (eEdit == EHsTextEdit::Exists)
 	{
-		if (!HsUi().Confirm(this, U("同じ名前の設定があります。置き換えますか？\n[") + ToWx(m_cfg.strName) + "]"))
+		if (!HsUi().Confirm(this, wxString::Format(U("同じ名前の設定があります。置き換えますか？\n[%s]"), ToWx(m_cfg.strName))))
 		{
 			return false;
 		}
@@ -858,7 +856,7 @@ bool CTextCfgDlg::Save()
 		return Fail(U("今の MF_TXT.cfg は Shift_JIS で、書けない文字があるため保存できません。\n"
 			"名前や見出しを直すか、MF_TXT.cfg を UTF-8 にしてください。"));
 	case EHsTextEdit::BadFile:
-		return Fail(strCfg + U("\nはテキストではないので、変えません。"));
+		return Fail(wxString::Format(U("%s\nはテキストではないので、変えません。"), strCfg));
 	default:
 		return Fail(U("メモリが足りません。"));
 	}

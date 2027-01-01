@@ -16,6 +16,7 @@
 #include "core/HsSeismicFigure.h"
 #include "doc/MuFTDRDoc.h"
 
+class CHsNumberText;
 class wxCheckBox;
 class wxChoice;
 class wxListCtrl;
@@ -33,6 +34,9 @@ enum
 	ID_SEISMIC_SMOOTH,							// 平滑化
 	ID_SEISMIC_ROTATE,							// 向きを直す
 	ID_SEISMIC_LIST,							// 観測点の一覧
+	ID_SEISMIC_PRE,								// P波の前の長さ
+	ID_SEISMIC_POST,							// P波の後の長さ
+	ID_SEISMIC_AXIS,							// 横軸の種類
 };
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -107,7 +111,7 @@ private:
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 // [機能]	CSeismicViewクラスの宣言、地震波形の画面
-// [備考]	観測点の検索は、データが変わった後に1度だけする。計算は、表示するときにする
+// [備考]	観測点の検索は、データが変わった後に1度だけする。P波の到着の検出と計算は、表示するときにする
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 class CSeismicView : public wxPanel
 {
@@ -147,11 +151,15 @@ private:
 	// 選んでいる観測点を計算して、図を表示する
 	void			Calculate();
 	// 図に書く日時を作る
-	void			MakeCaption(HsSeismicCaption& caption, double dStartSec) const;
+	void			MakeCaption(HsSeismicCaption& caption, const HsWaveStation& station, const HsWaveResult& result) const;
 	// 条件のコントロールに、今の設定を表示する
 	void			ShowSetting();
 
+	// P波の前後の欄の値を設定にして、変わっていれば計算し直す
+	void			CommitWindow();
+
 	void			OnSetting(wxCommandEvent& event);
+	void			OnAxis(wxCommandEvent& event);
 	void			OnSelect(wxListEvent& event);
 	void			OnColumn(wxListEvent& event);
 
@@ -163,6 +171,9 @@ private:
 	wxChoice*				m_pLowCut	= nullptr;
 	wxChoice*				m_pSmooth	= nullptr;
 	wxCheckBox*				m_pRotate	= nullptr;
+	CHsNumberText*			m_pPre		= nullptr;		// P波の前の長さ
+	CHsNumberText*			m_pPost		= nullptr;		// P波の後の長さ
+	wxChoice*				m_pAxis		= nullptr;		// 横軸の種類
 	CSeismicFigureWindow*	m_pFigure	= nullptr;		// 図
 
 	CHsWaveStationArray		m_aStation;					// 観測点
@@ -171,6 +182,7 @@ private:
 	bool					m_bAscending	= true;
 	CHsString				m_strSelected;				// 選んでいる観測点のコード
 	bool					m_bSearch	= true;			// true:観測点を探し直す
+	bool					m_bPick		= false;		// true:P波の到着を波形から見つける
 	bool					m_bList		= true;			// true:一覧を作り直す
 	bool					m_bCalc		= true;			// true:計算し直す
 	bool					m_bFilling	= false;		// true:一覧を作っている(選択のイベントを無視する)

@@ -91,6 +91,23 @@ namespace
 	}
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	LabelWidth
+	// [機能]	左の見出しの幅を返す
+	// [引数]	pParent	: 親のウィンドウ
+	// [戻値]	幅(ピクセル)
+	// [備考]	見出しの幅をそろえるため、どの見出しも入る幅にする
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	int LabelWidth(const wxWindow* pParent)
+	{
+		int	nWidth	= HsDlu(pParent, 35).x;
+		for (const char* psz : { "保存先", "保存形式", "保存範囲" })
+		{
+			nWidth = HsFitWidth(pParent, psz, nWidth, pParent->FromDIP(4));
+		}
+		return nWidth;
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	// [関数]	Row
 	// [機能]	左詰めの見出しと部品の1行を作る
 	// [引数]	pParent		: 親のウィンドウ
@@ -103,7 +120,7 @@ namespace
 	wxBoxSizer* Row(wxWindow* pParent, const char* pszLabel, wxWindow* pControl, int nProportion = 0)
 	{
 		wxBoxSizer*	pRow	= new wxBoxSizer(wxHORIZONTAL);
-		pRow->Add(new wxStaticText(pParent, wxID_ANY, U(pszLabel), wxDefaultPosition, HsDlu(pParent, 35),
+		pRow->Add(new wxStaticText(pParent, wxID_ANY, U(pszLabel), wxDefaultPosition, wxSize(LabelWidth(pParent), -1),
 			wxST_NO_AUTORESIZE), 0, wxALIGN_CENTRE_VERTICAL);
 		pRow->Add(pControl, nProportion, wxALIGN_CENTRE_VERTICAL);
 		return pRow;
@@ -381,7 +398,7 @@ CCutDlg::CCutDlg(wxWindow* pParent, const wxString& strDir, const wxString& strS
 	wxFlexGridSizer*	pRange	= new wxFlexGridSizer(5, FromDIP(2), 0);
 	const auto	Head	= [this](const char* psz)
 	{
-		return new wxStaticText(this, wxID_ANY, U(psz), wxDefaultPosition, HsDlu(this, 39),
+		return new wxStaticText(this, wxID_ANY, U(psz), wxDefaultPosition, wxSize(HsFitWidth(this, psz, HsDlu(this, 39).x, FromDIP(4)), -1),
 			wxALIGN_CENTRE_HORIZONTAL | wxST_NO_AUTORESIZE);
 	};
 	pRange->AddSpacer(0);
@@ -389,7 +406,7 @@ CCutDlg::CCutDlg(wxWindow* pParent, const wxString& strDir, const wxString& strS
 	pRange->AddSpacer(0);
 	pRange->Add(Head("終了位置"));
 	pRange->AddSpacer(0);
-	pRange->Add(new wxStaticText(this, wxID_ANY, U("保存範囲"), wxDefaultPosition, HsDlu(this, 35),
+	pRange->Add(new wxStaticText(this, wxID_ANY, U("保存範囲"), wxDefaultPosition, wxSize(LabelWidth(this), -1),
 		wxST_NO_AUTORESIZE), 0, wxALIGN_CENTRE_VERTICAL);
 	// 範囲の初期値は 0 から 3600
 	m_pFrom	= new CHsNumberText(this, ID_FROM, 0, HsDlu(this, 39));

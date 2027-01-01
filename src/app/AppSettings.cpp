@@ -38,6 +38,7 @@ namespace
 	constexpr char	KEY_SAVE_WINDOW[]	= "Save Window Size";
 	constexpr char	KEY_WINDOW_POS[]	= "Window Position";
 	constexpr char	KEY_SINGLE[]		= "Single";
+	constexpr char	KEY_LANGUAGE[]		= "Language";		// auto、ja、言語ファイルの名前(en など)
 	constexpr char	KEY_FORCE_RELOAD[]	= "Force Reload";
 	constexpr char	KEY_DEBUG[]			= "Debug";
 	constexpr char	KEY_LOAD_FILTER[]	= "Last Load Filter Index";
@@ -92,6 +93,9 @@ namespace
 	constexpr char	KEY_WAVE_INTEG[]	= "IntegralSec";
 	constexpr char	KEY_WAVE_SMOOTH[]	= "SmoothHz";
 	constexpr char	KEY_WAVE_ROTATE[]	= "Rotate";
+	constexpr char	KEY_WAVE_PRE[]		= "PreSec";			// 範囲が「P波の前後」のときの長さ [s]
+	constexpr char	KEY_WAVE_POST[]		= "PostSec";
+	constexpr char	KEY_WAVE_AXIS[]		= "TimeAxis";		// 0:P波からの秒、1:時刻
 	// 日時の表示(旧版にはない)。利用者が INI を書き換えて使うので、ないキーだけを既定値で書く
 	constexpr char	SEC_PLUGIN[]		= "Plugin";
 	constexpr char	KEY_PLUGIN_ORDER[]	= "Order";
@@ -227,6 +231,10 @@ void CAppSettings::Load()
 	// 一般の設定とフォルダー=======================================================================
 	profile.GetB(SEC_SETTINGS, KEY_SAVE_WINDOW, m_bSaveWindow);
 	profile.GetB(SEC_SETTINGS, KEY_SINGLE, m_bSingle);
+	if (const wxString strLanguage = Read(profile, SEC_SETTINGS, KEY_LANGUAGE); !strLanguage.empty())
+	{
+		m_strLanguage = strLanguage;
+	}
 	profile.GetB(SEC_SETTINGS, KEY_FORCE_RELOAD, m_bForceReload);
 	profile.GetB(SEC_SETTINGS, KEY_DEBUG, m_bDebug);
 	m_nLoadFilter	= profile.GetInt(SEC_PATH, KEY_LOAD_FILTER, m_nLoadFilter);
@@ -335,7 +343,7 @@ void CAppSettings::Load()
 	ReadWidth(KEY_GRID_WIDTH, m_spectrumPic.dGridWidth);
 	// 地震波形の画面の条件。使えない値は既定のまま=================================================
 	const int	nRange	= profile.GetInt(SEC_SEISMIC, KEY_WAVE_RANGE, static_cast<int>(m_seismic.eRange));
-	if (nRange >= 0 && nRange <= static_cast<int>(EHsWaveRange::All))
+	if (nRange >= 0 && nRange <= static_cast<int>(EHsWaveRange::PWave))
 	{
 		m_seismic.eRange = static_cast<EHsWaveRange>(nRange);
 	}
@@ -357,6 +365,23 @@ void CAppSettings::Load()
 		m_seismic.dSmoothHz = dValue;
 	}
 	profile.GetB(SEC_SEISMIC, KEY_WAVE_ROTATE, m_seismic.bRotate);
+	dValue	= m_seismic.dPreSec;
+	profile.Get(SEC_SEISMIC, KEY_WAVE_PRE, dValue);
+	if (dValue >= 0.0 && dValue <= HS_WAVE_PRE_MAX)
+	{
+		m_seismic.dPreSec = dValue;
+	}
+	dValue	= m_seismic.dPostSec;
+	profile.Get(SEC_SEISMIC, KEY_WAVE_POST, dValue);
+	if (dValue >= 0.1 && dValue <= HS_WAVE_POST_MAX)
+	{
+		m_seismic.dPostSec = dValue;
+	}
+	const int	nAxis	= profile.GetInt(SEC_SEISMIC, KEY_WAVE_AXIS, static_cast<int>(m_eWaveAxis));
+	if (nAxis >= 0 && nAxis <= static_cast<int>(EHsWaveAxis::Clock))
+	{
+		m_eWaveAxis = static_cast<EHsWaveAxis>(nAxis);
+	}
 	// 日時の表示。使えない値は既定のまま===========================================================
 	wxString	strZone	= Read(profile, SEC_DATETIME, KEY_TIME_ZONE);
 	strZone.Trim().Trim(false);
@@ -452,6 +477,7 @@ bool CAppSettings::Save() const
 	};
 	// 一般の設定とフォルダー=======================================================================
 	profile.SetB(SEC_SETTINGS, KEY_SINGLE, m_bSingle);
+	Write(SEC_SETTINGS, KEY_LANGUAGE, m_strLanguage);
 	profile.SetB(SEC_SETTINGS, KEY_FORCE_RELOAD, m_bForceReload);
 	if (!m_strPluginOrder.empty() || profile.HasKey(SEC_PLUGIN, KEY_PLUGIN_ORDER))
 	{
@@ -524,6 +550,9 @@ bool CAppSettings::Save() const
 		: m_seismic.eInteg == EHsWaveInteg::Jma ? -1.0 : 0.0);
 	profile.Set(SEC_SEISMIC, KEY_WAVE_SMOOTH, m_seismic.dSmoothHz);
 	profile.SetB(SEC_SEISMIC, KEY_WAVE_ROTATE, m_seismic.bRotate);
+	profile.Set(SEC_SEISMIC, KEY_WAVE_PRE, m_seismic.dPreSec);
+	profile.Set(SEC_SEISMIC, KEY_WAVE_POST, m_seismic.dPostSec);
+	profile.Set(SEC_SEISMIC, KEY_WAVE_AXIS, static_cast<int>(m_eWaveAxis));
 	// 日時の表示。利用者の書いた値は変えない-------------------------------------------------------
 	// ないキーだけを書く
 	const auto	WriteDefault	= [&profile](const char* pszKey, const char* pszValue)

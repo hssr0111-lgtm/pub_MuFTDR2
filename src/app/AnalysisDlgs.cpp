@@ -1243,7 +1243,7 @@ void CFilterDlg::UseForList(const CHsFilterCondArray& aCond, int64_t nCount, con
 		const int	nExtra	= m_astrExtra.Index(ToWx(cond.strSource));
 		m_anExtra.Add(nExtra != wxNOT_FOUND ? m_anExtra[static_cast<size_t>(nExtra)] : m_data.Tag2Index(cond.strSource));
 		m_astrExtra.Add(strTag);
-		m_pItem->Append(U("前の条件の結果") + "(" + strTag + ")");
+		m_pItem->Append(wxString::Format(U("前の条件の結果(%s)"), strTag));
 	}
 	// 条件の内容を表示する-------------------------------------------------------------------------
 	if (pEdit)

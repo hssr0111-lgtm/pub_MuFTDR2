@@ -13,6 +13,7 @@
 #include <algorithm>
 
 #include "InfoPages.h"
+#include "WxText.h"
 #include "core/HsAnalTable.h"
 #include "lib/HsControl/TabBook.h"
 #include "lib/HsMeas/HsValueText.h"
@@ -141,7 +142,7 @@ void CTableView::AddPage(const char* pszTitle, unsigned nStyle)
 	{
 		CTableGrid*	pGrid	= new CTableGrid(m_pBook->GetPageParent());
 		pGrid->SetStyle(nStyle);
-		m_pBook->AddPage(pGrid, wxString::FromUTF8(pszTitle));
+		m_pBook->AddPage(pGrid, U(pszTitle));
 		m_apGrid[m_nPages++] = pGrid;
 	}
 }
@@ -171,7 +172,7 @@ void CTableView::AddPanel(wxWindow* pPage, const char* pszTitle)
 {
 	if (m_nPages < MAX_PAGES)
 	{
-		m_pBook->AddPage(pPage, wxString::FromUTF8(pszTitle));
+		m_pBook->AddPage(pPage, U(pszTitle));
 		m_apGrid[m_nPages++] = nullptr;
 	}
 }

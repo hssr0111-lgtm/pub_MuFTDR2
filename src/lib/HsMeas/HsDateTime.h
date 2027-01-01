@@ -56,6 +56,9 @@ bool		HsElapsedNs(float fRate, int nRateType, int64_t nPos, int64_t& nNs);
 bool		HsHasDateTime(const CHsDataMF& data);
 //	位置の日時の文字列。開始日時が正しくなければ空
 CHsString	HsFormatDateTime(const CHsDataMF& data, int64_t nPos, const CHsDateTimeStyle& style);
+//	開始日時から nElapsedNs [ns] の日時の文字列。開始より前(負)も扱う。開始日時が正しくないか、
+//	1970年より前になれば空
+CHsString	HsFormatElapsedDateTime(const CHsDataMF& data, int64_t nElapsedNs, const CHsDateTimeStyle& style);
 
 //	位置の経過時間(サンプリングの単位)。周波数が正でないか nPos が負なら 0
 double		HsTimeValue(const CHsDataMF& data, int64_t nPos);

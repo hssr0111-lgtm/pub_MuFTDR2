@@ -2,11 +2,13 @@
 #	装置		:	MuFTDR2 時系列データ表示・解析（ビルド定義）
 #	ファイル名	:	MakeHelp.py
 #	目的		:	利用者向けの説明(docs/01～06)を HTML にして、実行ファイルに添える。
-#					使い方: python MakeHelp.py <docsのフォルダー> <出力先> <版>
+#					使い方: python MakeHelp.py <docsのフォルダー> <出力先> <版> [en]
+#					en を付けると英語の説明(docs/en)。日本語の説明と同じ場所の en に出す
 #	備考		:	標準ライブラリだけを使う。扱う Markdown は、docs で使っている書き方だけ
 #	作成		:	2026/12/31	渡辺　裕朗
 #++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 import html
+import os
 import pathlib
 import re
 import shutil
@@ -44,6 +46,12 @@ blockquote { margin:1rem 0; padding:0 1rem; color:var(--sub); border-left:4px so
 @media print { nav { display:none; } }
 """
 
+# 言語で変わるもの: 目次の題、版の書き方、載せる節、目次の名前、もう1つの言語の説明
+TEXTS = {
+	"ja": ("MuFTDR2 の説明", "版 {}", r"### (使う人へ|見本)", "目次", ("English", "en/index.html")),
+	"en": ("MuFTDR2 Help", "Version {}", r"### (For users|Samples)", "Contents", ("日本語", "../index.html")),
+}
+
 ITEM = re.compile(r"( *)([-*]|\d+\.) +(.*)")
 
 
@@ -75,10 +83,11 @@ class Converter:
 		if path.endswith(".md"):
 			return path[:-3] + ".html" + mark + anchor if path[:-3] in self.pages else None
 		source = self.folder / path
-		if path.startswith("..") or not source.exists():
+		# 英語の説明は、画像と見本の一部を日本語の説明と共に使う
+		if (path.startswith("..") and not re.match(r"\.\./(img|sample)(/|$)", path)) or not source.exists():
 			return None
 		names = [source] if source.is_file() else [p for p in source.rglob("*") if p.is_file()]
-		self.files.update(p.relative_to(self.folder).as_posix() for p in names)
+		self.files.update(pathlib.Path(os.path.relpath(p, self.folder)).as_posix() for p in names)
 		return path
 
 	# 行の中の書式
@@ -183,22 +192,24 @@ def read(path):
 	# 開発用の説明(dev の印の間)は載せない
 	text = re.sub(r"<!-- dev -->.*?<!-- /dev -->", "", path.read_text(encoding="utf-8-sig"), flags=re.S)
 	# 見本は、説明と同じフォルダーに添える
-	return re.sub(r"<!--.*?-->", "", text, flags=re.S).replace("docs/sample", "help/sample").expandtabs(4)
+	return re.sub(r"<!--.*?-->", "", text, flags=re.S).replace("docs/en/sample", "help/en/sample").replace("docs/sample", "help/sample").expandtabs(4)
 
 
 def main():
 	folder, target, version = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), sys.argv[3]
+	lang = sys.argv[4] if len(sys.argv) > 4 else "ja"
+	heading, edition, sections, contents, other = TEXTS[lang]
 	names = sorted(p.stem for p in folder.glob("0[1-6]_*.md"))
-	# 目次は README の「使う人へ」と「見本」
+	# 目次は README の、使う人への節と見本の節
 	parts = re.split(r"(?m)^(?=### )", read(folder / "README.md"))
-	index = "# MuFTDR2 の説明\n\n" + f"版 {version}\n\n" + "".join(p for p in parts if re.match(r"### (使う人へ|見本)", p))
+	index = f"# {heading}\n\n{edition.format(version)}\n\n" + "".join(p for p in parts if re.match(sections, p))
 	texts = {"index": index} | {name: read(folder / f"{name}.md") for name in names}
 	done, titles, files = {}, {}, set()
 	for name, text in texts.items():
 		converter = Converter(folder, names)
 		body = converter.blocks(text.splitlines())
 		done[name] = (body, converter.heads)
-		titles[name] = "目次" if name == "index" else converter.heads[0][2]
+		titles[name] = contents if name == "index" else converter.heads[0][2]
 		files |= converter.files
 	# リンク先の見出しがあるかを確かめる
 	for name, (body, _) in done.items():
@@ -219,8 +230,9 @@ def main():
 				menu += "<ul>" + "".join(f'<li><a href="#{h[1]}">{re.sub("<.*?>", "", h[2])}</a></li>'
 					for h in heads if h[0] == 2) + "</ul>"
 			menu += "</li>"
+		menu += f'<li><a href="{other[1]}">{other[0]}</a></li>'
 		(target / f"{name}.html").write_text(f"""<!DOCTYPE html>
-<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<html lang="{lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{re.sub("<.*?>", "", titles[name])} - MuFTDR2 {version}</title><style>{STYLE}</style></head>
 <body><div class="page"><nav><ul>{menu}</ul></nav><main>
 {body}

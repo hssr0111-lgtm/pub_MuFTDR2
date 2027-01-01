@@ -17,6 +17,7 @@
 #include "ExtGraphRenderer.h"
 #include "SetupExtGraphDlg.h"
 #include "UiHost.h"
+#include "WxText.h"
 
 namespace
 {
@@ -162,7 +163,7 @@ int CExtGraphView::ShowSetupDialog(IExtGraphCfgTarget& target)
 	UpdateView(true);
 	if (!SaveDefault())
 	{
-		HsUi().Message(this, wxString::FromUTF8("既定の設定を保存できません。") + "\n"
+		HsUi().Message(this, U("既定の設定を保存できません。") + "\n"
 			+ JoinPath(m_strIniDir, DefaultName()), wxICON_EXCLAMATION);
 	}
 	return wxID_OK;

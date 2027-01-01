@@ -13,6 +13,7 @@
 #include "lib/HsMeas/HsTmdFormat.h"
 #include "lib/HsMisc/HsProfile.h"
 #include "lib/base/HsNumText.h"
+#include "lib/base/HsTranslate.h"
 
 namespace
 {
@@ -325,7 +326,7 @@ bool CHsIntegralDataArray::Load(const char* pszUtf8Path)
 	}
 
 	// 区分の名前の読み込み=========================================================================
-	m_straStep.Add("総計");
+	m_straStep.Add(HsTr("総計"));
 	for (int n = 1; n <= MAX_STEPS; ++n)
 	{
 		CHsString	str;

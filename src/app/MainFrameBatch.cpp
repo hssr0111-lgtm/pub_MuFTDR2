@@ -272,7 +272,7 @@ namespace
 		{
 			return U("周波数ごとの表を引き伸ばさないため、保存していません。");
 		}
-		progress.SetStep(strOutput + U(" へ保存中"));
+		progress.SetStep(wxString::Format(U("%s へ保存中"), strOutput));
 		const EHsSaveResult	e	= HsSaveTmd(data, strOutput.utf8_str(), option, &progress);
 		if (e != EHsSaveResult::Ok)
 		{
@@ -564,8 +564,8 @@ namespace
 		Pair("GetFull", a.GetFull(), b.GetFull());
 		Pair("A", check.adA[0], check.adA[1]);
 		Pair("B", check.adB[0], check.adB[1]);
-		str += U("A比= ") + wxString::Format("%g\n", check.adA[0] / check.adA[1]);
-		str += U("B比= ") + wxString::Format("%g\n", check.adB[0] / check.adB[1]);
+		str += wxString::Format(U("A比= %g\n"), check.adA[0] / check.adA[1]);
+		str += wxString::Format(U("B比= %g\n"), check.adB[0] / check.adB[1]);
 		return str;
 	}
 }
@@ -621,7 +621,7 @@ void CMainFrame::OnAppendFile()
 	{
 		nGap = 0;
 	}
-	if (!HsUi().ConfirmNo(this, U("現在のファイルに\n[") + strPath + U("]\nを追加します\nよろしいですか？"))
+	if (!HsUi().ConfirmNo(this, wxString::Format(U("現在のファイルに\n[%s]\nを追加します\nよろしいですか？"), strPath))
 		|| !ConfirmAppendExpand(add))
 	{
 		return;

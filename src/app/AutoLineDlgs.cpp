@@ -99,7 +99,8 @@ namespace
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	wxCheckBox* NewCheck(wxWindow* pParent, wxWindowID nId, const char* pszLabel, int nWidth)
 	{
-		return new wxCheckBox(pParent, nId, U(pszLabel), wxDefaultPosition, HsDlu(pParent, nWidth), wxALIGN_RIGHT);
+		return new wxCheckBox(pParent, nId, U(pszLabel), wxDefaultPosition,
+			wxSize(HsFitWidth(pParent, pszLabel, HsDlu(pParent, nWidth).x, pParent->FromDIP(16)), -1), wxALIGN_RIGHT);
 	}
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -183,10 +184,10 @@ CAutoLineDlg::CAutoLineDlg(wxWindow* pParent, const CHsDataMF& data, const HsAut
 		astrCond.Add(U(bValue ? GAP_CONDS[i] : CONDS[i]));
 	}
 	m_pCond			= new wxChoice(this, ID_COND, wxDefaultPosition, HsDlu(this, 74), astrCond);
+	m_pCond->SetMinSize(wxSize(std::max(HsDlu(this, 74).x, m_pCond->GetBestSize().x), -1));
 	if (bValue)
 	{
 		// 長い方の選択肢が入る幅にしてから、指定値の選択肢にする
-		m_pCond->SetMinSize(wxSize(std::max(HsDlu(this, 74).x, m_pCond->GetBestSize().x), -1));
 		for (int i = 0; i < 3; ++i)
 		{
 			m_pCond->SetString(static_cast<unsigned>(i), U(VALUE_CONDS[i]));

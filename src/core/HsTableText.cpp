@@ -13,6 +13,7 @@
 #include "lib/HsMeas/HsTmdFormat.h"
 #include "lib/HsMeas/HsValueText.h"
 #include "lib/HsMisc/HsProfile.h"
+#include "lib/base/HsTranslate.h"
 
 namespace
 {
@@ -139,8 +140,8 @@ CHsString HsRateSummary(const CHsDataMF& data)
 		{
 			nTop = adRate[n] > adRate[nTop] ? n : nTop;
 		}
-		strResult += i > 0 ? "、" : "";
-		strResult += aRate[nTop] + "Hz：" + Number(anCount[nTop]) + "ch";
+		strResult += i > 0 ? HsTr("、") : "";
+		strResult += aRate[nTop] + HsTr("Hz：") + Number(anCount[nTop]) + "ch";
 		adRate[nTop] = -1.0;		// 使った印
 	}
 	return strResult;
@@ -380,7 +381,7 @@ CHsString CHsTrendTable::GetText(int64_t nRow, int nCol) const
 	if (nCol < m_nDate)
 	{
 		if (nRow == 0)		return "DATE TIME";
-		if (nRow == 1)		return "日時";
+		if (nRow == 1)		return HsTr("日時");
 		if (nRow == 2)		return CHsString();
 		return HsFormatDateTime(m_data, DataPos(nRow - 3), m_style);
 	}
@@ -389,7 +390,7 @@ CHsString CHsTrendTable::GetText(int64_t nRow, int nCol) const
 	if (nCol == 0)
 	{
 		if (nRow == 0)		return "TIME";
-		if (nRow == 1)		return "時間";
+		if (nRow == 1)		return HsTr("時間");
 		if (nRow == 2)		return HsSampleRateUnit(m_data);
 		if (m_data.GetChannels() <= 0)
 		{
@@ -407,7 +408,7 @@ CHsString CHsTrendTable::GetText(int64_t nRow, int nCol) const
 	if (nRow == 0)		return channel.GetTagName();
 	if (nRow == 1)		return channel.GetDataName();
 	if (nRow == 2)		return channel.GetUnit();
-	return HsFormatData(m_data, nCh, DataPos(nRow - 3), m_bDelay, NO_DATA);
+	return HsFormatData(m_data, nCh, DataPos(nRow - 3), m_bDelay, HsTr(NO_DATA));
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -503,15 +504,15 @@ CHsString CHsReadLineTable::Cell(int64_t nRow, int64_t nCol) const
 	// 見出し。番号=================================================================================
 	if (nRow == 0)
 	{
-		if (nCol == 0)		return "タグ";
-		if (nCol == 1)		return "名称";
-		if (nCol == 2)		return "単位";
+		if (nCol == 0)		return HsTr("タグ");
+		if (nCol == 1)		return HsTr("名称");
+		if (nCol == 2)		return HsTr("単位");
 		return Number(nLine + 1);
 	}
 	// 線の位置の日時===============================================================================
 	if (m_nDate > 0 && nRow == 2)
 	{
-		if (nCol == 1)		return "位置(日時)";
+		if (nCol == 1)		return HsTr("位置(日時)");
 		return nLine < 0 ? CHsString() : HsFormatDateTime(m_data, m_lines.GetAt(nLine), m_style);
 	}
 	// 日時の行より後ろは、日時がないときの行にする
@@ -519,7 +520,7 @@ CHsString CHsReadLineTable::Cell(int64_t nRow, int64_t nCol) const
 	// 線の位置(番号と時間)=========================================================================
 	if (nRow == 1 || nRow == 2)
 	{
-		if (nCol == 1)		return nRow == 1 ? "位置(No.)" : "位置(時間)";
+		if (nCol == 1)		return nRow == 1 ? HsTr("位置(No.)") : HsTr("位置(時間)");
 		if (nCol == 2)		return nRow == 2 ? HsSampleRateUnit(m_data) : CHsString();
 		if (nLine < 0)		return CHsString();
 		const int64_t	nPos	= m_lines.GetAt(nLine);
@@ -540,7 +541,7 @@ CHsString CHsReadLineTable::Cell(int64_t nRow, int64_t nCol) const
 	if (nCol == 0)		return channel.GetTagName();
 	if (nCol == 1)		return channel.GetDataName();
 	if (nCol == 2)		return channel.GetUnit();
-	return HsFormatData(m_data, nCh, m_lines.GetAt(nLine), m_bDelay, NO_DATA);
+	return HsFormatData(m_data, nCh, m_lines.GetAt(nLine), m_bDelay, HsTr(NO_DATA));
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -590,12 +591,12 @@ CHsString CHsFileInfoTable::GetText(int64_t nRow, int nCol) const
 	// 項目名と見出し===============================================================================
 	if (nCol == 0)
 	{
-		return ITEM[nRow];
+		return HsTr(ITEM[nRow]);
 	}
 	const EHsFileItem	eItem	= static_cast<EHsFileItem>(nRow);
 	if (eItem == EHsFileItem::Header)
 	{
-		return "データ";
+		return HsTr("データ");
 	}
 	// 項目ごとの値=================================================================================
 	if (m_data.GetChannels() <= 0)
@@ -623,7 +624,9 @@ CHsString CHsFileInfoTable::GetText(int64_t nRow, int nCol) const
 		// 周波数の違うチャンネルがあれば、内訳を付ける。前の値は共通の時間軸のもの
 		if (const CHsString strSummary = HsRateSummary(m_data); !strSummary.IsEmpty())
 		{
-			str += "（" + strSummary + "）";
+			CHsString	strNote;
+			strNote.Format(HsTr("（%s）"), strSummary.GetData());
+			str += strNote;
 		}
 		return str;
 	case EHsFileItem::StartTime:	return m_data.GetStartTimeText();
@@ -670,7 +673,7 @@ CHsString CHsChannelInfoTable::GetText(int64_t nRow, int nCol) const
 	const EHsChannelItem	eItem	= static_cast<EHsChannelItem>(nCol);
 	if (nRow == 0)
 	{
-		CHsString	str	= HEADER[nCol];
+		CHsString	str	= HsTr(HEADER[nCol]);
 		if (eItem == EHsChannelItem::Delay || eItem == EHsChannelItem::Rate)
 		{
 			str += HsSampleRateUnit(m_data);

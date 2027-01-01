@@ -250,7 +250,7 @@ CMainFrame::LoadDataFile        画面。履歴、失敗の知らせ
 | イベント一覧 | `HsFindEvents`。欠測の区切りは `HsScanMissing`（自動の読み取り線と共用） | `core/HsEventList` |
 | スペクトル | `HsCalcSpectrum`。区切りごとの FFT（PocketFFT）を並列で行い、決まった順に足す | `core/HsSpectrum` |
 | 時刻を合わせて一括追加 | `CMainFrame::OnAppendByTime` → `CHsTimeMerge`（`lib/HsMeas`）。引数 `-convert` は `app/FolderConvert` が同じものを使う |
-| 地震波形表示 | `HsFindWaveStations` で観測点を探し、`HsCalcWave` で計算し、`HsDrawSeismicFigure` で描く | `core/HsSeismicWave`、`core/HsSeismicFigure`、`app/SeismicView` |
+| 地震波形表示 | `HsFindWaveStations` で観測点を探し、`HsPickArrivals` で P波の到着を見つけ、`HsCalcWave` で計算し、`HsDrawSeismicFigure` で描く | `core/HsSeismicWave`、`core/HsPArrival`、`core/HsSeismicFigure`、`app/SeismicView` |
 | グラフ横分割（地震） | `HsFindLayoutPoints` で観測点をまとめ、`HsCalcLayoutPeaks` で最大値を求め、`HsBuildSeismicLayout` で列に並べる | `core/HsSeismicLayout`、`app/SeismicLayoutPanel` |
 | 編集 | `HsDataEdit`。グループがあれば `CHsGroupEdit` | `lib/HsMeas` |
 | 一括処理 | `core/HsBatch.h` | `core/HsBatch`、`app/MainFrameBatch` |
@@ -312,6 +312,16 @@ CMainFrame::LoadDataFile        画面。履歴、失敗の知らせ
 
 `CAppSettings` が INI ファイルに読み書きします。窓の位置、保存の条件、10種類のファイルの履歴（それぞれ16件まで）などです。
 
+### 10.4 表示の言語
+
+日本語の文そのものを見出しにして、言語ファイル（`lang/*.po`）の訳に置き換えます。
+
+- 画面は `U("…")`、計算側は `HsTr("…")`（`lib/base/HsTranslate`）を通します。訳がないか、書式（`%d` など）の並びが日本語と違う訳は使わず、日本語を出します。
+- 起動時に、画面を作る前に1回だけ読みます（`app/Language`）。動いている間は変えません。表（static な配列）には日本語を置き、使う所で訳します。
+- TMD、`.cfg`、INI に保存する名前と値、照合に使う文字は訳しません。
+- `hs_translate` が、ソースの日本語の文と言語ファイルを比べます。訳していない文、使わない訳、書式の違いがあれば失敗します。訳さない文は `lang/keep.txt` に書きます。
+- 説明は日本語（`docs`）と英語（`docs/en`）があります。画面が日本語でなければ、F1 は英語を開きます（`HsHelpFile`）。
+
 ## 11. ビルド
 
 Git Bash で、ルートのフォルダーから実行します。
@@ -352,13 +362,13 @@ cd C:\vcpkg
 ```
 
 - vcpkg と clang-cl の場所が違うときは、`CMakePresets.json` のパスを直します。
-- Python 3 は、利用者向けの説明（`docs/01`～`06`）を HTML にするのに使います（`src/cmake/MakeHelp.py`）。なければ `help` を作らないだけで、ビルドはできます。
+- Python 3 は、利用者向けの説明（`docs/01`～`06` と、英語の `docs/en`）を HTML にするのに使います（`src/cmake/MakeHelp.py`）。なければ `help` を作らないだけで、ビルドはできます。
 - `make` は `winget install ezwinports.make` で入ります。
 - Linux の wxWidgets は、`-DwxBUILD_SHARED=OFF` で作って `~/opt/wx-3.3.1` に入れます。
 
 ## 12. 試験
 
-Windows で44本、Linux で40本です。1本だけ動かすときは、次のようにします。
+Windows で54本、Linux で50本です。1本だけ動かすときは、次のようにします。
 
 ```bash
 ctest --test-dir build/release -R hs_mseed_calc --output-on-failure
@@ -373,6 +383,7 @@ ctest --test-dir build/release -R hs_mseed_calc --output-on-failure
 | `hs_jma`、`hs_timemerge`、`hs_ui_merge` | 気象庁の強震データ、時刻を合わせたまとめ、その画面と `-convert`、プラグインの順 |
 | `hs_groups_test0`～`3` | 周波数の違うチャンネル |
 | `hs_sparse_test0`～`3` | 長い欠測を省いた表 |
+| `hs_translate`、`hs_language` | 言語ファイルの読込みと訳の漏れ、言語の選び方 |
 | `hs_doc_test`、`hs_layout`、`hs_event_test`、`hs_spectrum_test` | 文書、距離順の配置、イベント一覧、スペクトル |
 | `hs_render`、`hs_extgraph_test`、`hs_extgraph_golden`、`hs_print_test` | 描いた画像、詳細グラフ、印刷 |
 | `hs_ui`、`hs_ui_analysis`、`hs_ui_save`、`hs_ui_edit`、`hs_ui_marge`、`hs_ui_dual`、`hs_ui_extgraph`、`hs_ui_m8`、`hs_ui_paste`、`hs_ui_textcfg` | 画面の操作 |

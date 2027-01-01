@@ -37,6 +37,8 @@ namespace
 	constexpr double	AUTO_MIN_SEC		= 60.0;			// 自動の範囲の、P波の後の長さの下限 [s]
 	constexpr double	AUTO_PRE_MIN_SEC	= 10.0;			// 同じく、P波の前の長さの下限 [s]
 	constexpr double	AUTO_NO_S_SEC		= 2400.0;		// S波が分からないときの、P波の後の長さ [s]
+	constexpr double	AUTO_BLANK_SEC		= 60.0;			// 自動の範囲で、記録の前の P波まで時間軸を広げる長さの上限 [s]
+	constexpr double	AUTO_BLANK_PRE_SEC	= 2.0;			// そのときの、P波の前の長さ [s]
 	constexpr double	EXTEND_MIN_SEC		= 10.0;			// 計算で広げる長さの下限 [s]
 	constexpr double	TAPER_RATIO			= 0.05;			// テーパーの割合と上限。HsSeismicCalc と同じ
 	constexpr double	TAPER_MAX_SEC		= 10.0;
@@ -263,6 +265,8 @@ namespace
 		ext.GetText("ev_name", station.strEvent);
 		station.dPSec		= HsTravelTimeP(station.dDistDeg, station.dDepthKm);
 		station.dSSec		= HsTravelTimeS(station.dDistDeg, station.dDepthKm);
+		station.bOriginMinute	= std::fmod(dEvent, 60.0) == 0.0;
+		HsSetTheoryArrival(station);
 	}
 
 	// 3成分の azimuth と dip が分かれば true
@@ -693,6 +697,20 @@ void HsSetWaveEvent(const CHsDataMF& data, int nCh, HsWaveStation& station)
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	HsSetTheoryArrival
+// [機能]	発生時刻と走時から、P波とS波の到着の位置を求める
+// [引数]	station	: 観測点。bEvent、dEventPos、dPSec、dSSec を使う
+// [戻値]	なし
+// [備考]	求められない到着は NaN
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void HsSetTheoryArrival(HsWaveStation& station)
+{
+	station.dPPos		= station.bEvent && station.dPSec >= 0.0 ? station.dEventPos + station.dPSec : NaN;
+	station.dSPos		= station.bEvent && station.dSSec >= 0.0 ? station.dEventPos + station.dSSec : NaN;
+	station.eArrival	= std::isnan(station.dPPos) ? EHsArrival::None : EHsArrival::Theory;
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 // [関数]	HsFindWaveStations
 // [機能]	3成分のそろう観測点を探し、震央距離の近い順に並べる
 // [引数]	data		: 対象のデータ
@@ -980,6 +998,12 @@ EHsAnalResult HsCalcWave(const CHsDataMF& data, const HsWaveStation& station, co
 	const bool		bJma		= setting.eInteg == EHsWaveInteg::Jma || (setting.eInteg == EHsWaveInteg::Auto
 		&& station.strCode.Left(static_cast<int>(std::strlen(JMA_NETWORK))) == JMA_NETWORK);
 	const double	dLowCutSec	= setting.eInteg == EHsWaveInteg::Auto ? HS_WAVE_AUTO_LOWCUT_SEC : setting.dLowCutSec;
+	const bool		bPWave		= setting.eRange == EHsWaveRange::PWave && !std::isnan(station.dPPos);
+	if (bPWave && (!(setting.dPreSec >= 0.0 && setting.dPreSec <= HS_WAVE_PRE_MAX)
+		|| !(setting.dPostSec > 0.0 && setting.dPostSec <= HS_WAVE_POST_MAX)))
+	{
+		return EHsAnalResult::BadArgument;
+	}
 	if (!(dLowCutSec > 0.0) || !std::isfinite(dLowCutSec) || !(setting.dSmoothHz >= 0.0)
 		|| !std::isfinite(setting.dSmoothHz))
 	{
@@ -1033,17 +1057,17 @@ EHsAnalResult HsCalcWave(const CHsDataMF& data, const HsWaveStation& station, co
 		nTop	= RowOf(std::min(nViewStart, nViewEnd));
 		nEnd	= RowOf(std::min(std::max(nViewStart, nViewEnd), nSteps) + 1);
 	}
-	else if (setting.eRange == EHsWaveRange::Auto && station.bEvent && station.dPSec >= 0.0)
+	else if (bPWave || (setting.eRange == EHsWaveRange::Auto && !std::isnan(station.dPPos)))
 	{
-		const double	dP		= station.dEventPos + station.dPSec;
-		const double	dLength	= station.dSSec >= 0.0 ? std::max(AUTO_MIN_SEC, 4.0 * (station.dSSec - station.dPSec))
-			: AUTO_NO_S_SEC;
+		const double	dP		= station.dPPos;
+		const double	dLength	= bPWave ? setting.dPostSec
+			: station.dSSec >= 0.0 ? std::max(AUTO_MIN_SEC, 4.0 * (station.dSSec - station.dPSec)) : AUTO_NO_S_SEC;
+		const double	dBefore	= bPWave ? setting.dPreSec : std::max(AUTO_PRE_MIN_SEC, 0.1 * dLength);
 		const auto		PosOf	= [&](double dSec)
 		{
 			return std::clamp(dSec * dTopRate, -1.0e15, 1.0e15);
 		};
-		const int64_t	a		= RowOf(static_cast<int64_t>(std::ceil(PosOf(dP - std::max(AUTO_PRE_MIN_SEC,
-			0.1 * dLength)))));
+		const int64_t	a		= RowOf(static_cast<int64_t>(std::ceil(PosOf(dP - dBefore))));
 		const double	dLast	= std::floor(PosOf(dP + dLength));
 		const int64_t	b		= dLast < 0.0 ? 0 : RowOf(static_cast<int64_t>(dLast) + 1);
 		// 記録のある所に重ならなければ、記録の全体
@@ -1051,6 +1075,10 @@ EHsAnalResult HsCalcWave(const CHsDataMF& data, const HsWaveStation& station, co
 		{
 			nTop	= a;
 			nEnd	= b;
+		}
+		else if (bPWave)
+		{
+			return EHsAnalResult::NoData;		// 指定の範囲に記録がない
 		}
 	}
 	nTop	= std::max(nTop, nExtentTop);
@@ -1136,6 +1164,14 @@ EHsAnalResult HsCalcWave(const CHsDataMF& data, const HsWaveStation& station, co
 		? data.GetGroup(data.GetChannelGroup(nFirst)).RowStart(nReadTop + nRunTop + nFrom)
 		: nReadTop + nRunTop + nFrom) / dTopRate;
 	work.bPartial	= nUse < nWant;
+	// 時間軸。自動で P波が記録の少し前なら、そこから始めて P波を図に入れる
+	work.dAxisStart	= bPWave ? station.dPPos - setting.dPreSec : work.dStartSec;
+	work.dAxisEnd	= bPWave ? station.dPPos + setting.dPostSec : work.dStartSec + static_cast<double>(nUse - 1) / dRate;
+	if (setting.eRange == EHsWaveRange::Auto && station.dPPos < work.dAxisStart
+		&& work.dAxisStart - station.dPPos <= AUTO_BLANK_SEC)
+	{
+		work.dAxisStart = station.dPPos - AUTO_BLANK_PRE_SEC;
+	}
 	work.bJma		= bJma;
 	// 向きを直す===================================================================================
 	double	adAzimuth[3];

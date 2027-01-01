@@ -27,6 +27,7 @@
 #include "AboutDlg.h"
 #include "CommandBar.h"
 #include "Dialogs.h"
+#include "Language.h"
 #include "PrintPreview.h"
 #include "Progress.h"
 #include "StatusBar.h"
@@ -480,8 +481,8 @@ void CMainFrame::SwitchView(EViewType eView)
 void CMainFrame::ShowDataSize()
 {
 	const CHsDataMF&	data	= m_doc.GetData();
-	SetStatusText(wxString::Format("%d ch x %lld ", data.GetChannels(), static_cast<long long>(data.GetSteps()))
-		+ U("ステップ"), STATUS_DATA_SIZE);
+	SetStatusText(wxString::Format(U("%d ch x %lld ステップ"), data.GetChannels(),
+		static_cast<long long>(data.GetSteps())), STATUS_DATA_SIZE);
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -1111,7 +1112,7 @@ void CMainFrame::OnPluginInfo()
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 // [関数]	CMainFrame::OnHelp
-// [機能]	説明(<EXEのフォルダー>\help\index.html)を開く。なければ旧版と同じ <EXE名>.pdf。どちらもなければ知らせる
+// [機能]	説明(<EXEのフォルダー>\help\index.html。日本語でなければ help\en)を開く。なければ旧版と同じ <EXE名>.pdf。どちらもなければ知らせる
 // [引数]	なし
 // [戻値]	なし
 // [備考]	なし
@@ -1119,11 +1120,10 @@ void CMainFrame::OnPluginInfo()
 void CMainFrame::OnHelp()
 {
 	const wxString	strExe	= wxStandardPaths::Get().GetExecutablePath();
-	wxFileName		help(wxFileName(strExe).GetPath(), "index.html");
-	help.AppendDir("help");
+	const wxString	strHelp	= HsHelpFile(wxFileName(strExe).GetPath());
 	wxFileName		pdf(strExe);
 	pdf.SetExt("pdf");
-	const wxString	strPath	= (help.FileExists() || !pdf.FileExists() ? help : pdf).GetFullPath();
+	const wxString	strPath	= wxFileExists(strHelp) || !pdf.FileExists() ? strHelp : pdf.GetFullPath();
 	if (!wxFileExists(strPath) || !HsUi().OpenDocument(strPath))
 	{
 		HsUi().Message(this, U("ヘルプのファイルがありません。") + "\n" + strPath, wxICON_EXCLAMATION);

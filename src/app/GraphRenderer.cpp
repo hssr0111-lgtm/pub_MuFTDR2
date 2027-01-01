@@ -73,7 +73,7 @@ namespace
 		default:					strName = ToWx(channel.GetDataName());											break;
 		}
 		strName += ToWx(channel.GetClipMark());
-		wxString	str	= " " + strName + "(" + FormatValue(cfg.m_dFrom, cfg.m_nDigit) + wxString::FromUTF8(" ～ ")
+		wxString	str	= " " + strName + "(" + FormatValue(cfg.m_dFrom, cfg.m_nDigit) + U(" ～ ")
 			+ FormatValue(cfg.m_dTo, cfg.m_nDigit) + " " + ToWx(channel.GetUnit());
 		str.Trim();
 		return str + ")";
