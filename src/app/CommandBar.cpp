@@ -89,6 +89,7 @@ namespace
 		{ wxID_ABOUT,				IMAGE_TOOLBAR, 34,	"ﾌﾟﾛｸﾞﾗﾑの情報、ﾊﾞｰｼﾞｮﾝそして著作権を表示", "ﾊﾞｰｼﾞｮﾝ情報" },
 		{ ID_EXT_SAVE_SVG,				IMAGE_TOOLBAR, 35,	"詳細グラフを SVG のファイルに保存する", "SVGとして保存" },
 		{ ID_VIEW_SEISMIC,			IMAGE_TOOLBAR, 36,	"地震波形の図を表示する", "地震波形表示" },
+		{ ID_VIEW_GRAPH_COLUMNS,	IMAGE_NONE, 0,		"地震の観測点を横に分けて表示する", "" },
 		{ ID_SAVE_TEXT,				IMAGE_MENU, 5,		"変換を実行しテキストファイルで保存する", "" },
 
 		{ ID_FORCE_COPY,			IMAGE_NONE, 0,		"コピーしてから開く", "" },

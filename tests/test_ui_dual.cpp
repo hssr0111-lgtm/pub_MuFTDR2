@@ -182,7 +182,7 @@ namespace
 	void Paint(CMainFrame& frame)
 	{
 		Pump();
-		for (int i = 0; i < GRAPH_COUNT; ++i)
+		for (int i = GRAPH_SINGLE; i <= GRAPH_LOWER; ++i)
 		{
 			if (frame.GetGraph(i).IsShownOnScreen())
 			{

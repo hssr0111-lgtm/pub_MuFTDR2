@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstring>
 
+#include "core/HsFilterSetting.h"
 #include "lib/HsMeas/HsEpicenter.h"
 #include "lib/base/HsArray.h"
 #include "lib/base/HsString.h"
@@ -19,29 +20,10 @@ namespace
 	//---------------------------------------------------------------------------------------------------------------------
 	//	目的:	並べる候補の1チャンネル
 	//---------------------------------------------------------------------------------------------------------------------
-	struct SCandidate
+	struct SCandidate : HsStationRank
 	{
-		CHsString	strStation;			// 観測点を区別する文字列(大文字)
-		CHsString	strLocation;		// 位置コード。"--" は空にする
-		CHsString	strTag;				// TAG
-		double		dRate		= 0.0;	// 周波数 [Hz]
 		double		dDist		= 0.0;	// 震央距離 [km]
-		int			nChannel	= 0;	// チャンネル番号
 	};
-
-	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-	// [関数]	EndsWith
-	// [機能]	文字列の末尾が、指定の文字列と一致するかを調べる
-	// [引数]	str		: 調べる文字列
-	//			pszTail	: 末尾の文字列
-	// [戻値]	true:一致する
-	// [備考]	大文字と小文字は区別しない
-	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-	bool EndsWith(const CHsString& str, const char* pszTail)
-	{
-		const int	nTail	= static_cast<int>(std::strlen(pszTail));
-		return str.GetLength() >= nTail && str.Right(nTail).CompareNoCase(pszTail) == 0;
-	}
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	// [関数]	IsTarget
@@ -56,19 +38,19 @@ namespace
 		const CHsString	strTag	= channel.GetTagName();
 		switch (eTarget)
 		{
-		case EHsLayoutTarget::CompZ:		return EndsWith(strTag, "Z");
-		case EHsLayoutTarget::CompN:		return EndsWith(strTag, "N");
-		case EHsLayoutTarget::CompE:		return EndsWith(strTag, "E");
-		case EHsLayoutTarget::Comp1:		return EndsWith(strTag, "1");
-		case EHsLayoutTarget::Comp2:		return EndsWith(strTag, "2");
-		case EHsLayoutTarget::Comp3:		return EndsWith(strTag, "3");
-		case EHsLayoutTarget::CompX:		return EndsWith(strTag, "X");
-		case EHsLayoutTarget::CompY:		return EndsWith(strTag, "Y");
+		case EHsLayoutTarget::CompZ:		return HsEndsWith(strTag, "Z");
+		case EHsLayoutTarget::CompN:		return HsEndsWith(strTag, "N");
+		case EHsLayoutTarget::CompE:		return HsEndsWith(strTag, "E");
+		case EHsLayoutTarget::Comp1:		return HsEndsWith(strTag, "1");
+		case EHsLayoutTarget::Comp2:		return HsEndsWith(strTag, "2");
+		case EHsLayoutTarget::Comp3:		return HsEndsWith(strTag, "3");
+		case EHsLayoutTarget::CompX:		return HsEndsWith(strTag, "X");
+		case EHsLayoutTarget::CompY:		return HsEndsWith(strTag, "Y");
 		case EHsLayoutTarget::Acc:
-			return EndsWith(strTag, "Z_ACC") || (EndsWith(strTag, "Z") && channel.GetUnit().CompareNoCase("m/s2") == 0);
-		case EHsLayoutTarget::Disp:			return EndsWith(strTag, "Z_DSP");
-		case EHsLayoutTarget::VectorAcc:	return EndsWith(strTag, "_VACC");
-		case EHsLayoutTarget::Intensity:	return EndsWith(strTag, "_INT");
+			return HsEndsWith(strTag, "Z_ACC") || (HsEndsWith(strTag, "Z") && channel.GetUnit().CompareNoCase("m/s2") == 0);
+		case EHsLayoutTarget::Disp:			return HsEndsWith(strTag, "Z_DSP");
+		case EHsLayoutTarget::VectorAcc:	return HsEndsWith(strTag, "_VACC");
+		case EHsLayoutTarget::Intensity:	return HsEndsWith(strTag, "_INT");
 		default:							return false;
 		}
 	}
@@ -94,66 +76,87 @@ namespace
 		return ext.GetReal("lat", dLat) && ext.GetReal("lon", dLon)
 			&& HsEpicenterDistance(pEpicenter->dLat, pEpicenter->dLon, dLat, dLon, dDist, dBaz);
 	}
+}
 
-	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-	// [関数]	SetStation
-	// [機能]	候補の観測点と位置コードを決める
-	// [引数]	candidate	: strTag と nChannel を設定した候補
-	//			ext			: チャンネルの拡張情報
-	// [戻値]	なし
-	// [備考]	TAG が network.station.location.channel の形(読込の後は、区切りが _ になる。計算したチャンネルは後ろに
-	//			_ACC などが付く)なら network と station、そうでなければ lat と lon の組。
-	//			どちらもなければ、チャンネルごとに別の観測点にする
-	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-	void SetStation(SCandidate& candidate, const CHsExtInfo& ext)
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	HsEndsWith
+// [機能]	文字列の末尾が、指定の文字列と一致するかを調べる
+// [引数]	str		: 調べる文字列
+//			pszTail	: 末尾の文字列
+// [戻値]	true:一致する
+// [備考]	大文字と小文字は区別しない
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+bool HsEndsWith(const CHsString& str, const char* pszTail)
+{
+	const int	nTail	= static_cast<int>(std::strlen(pszTail));
+	return str.GetLength() >= nTail && str.Right(nTail).CompareNoCase(pszTail) == 0;
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	HsSetStationKey
+// [機能]	候補の観測点と位置コードを決める
+// [引数]	rank	: nChannel を設定した順位。観測点と位置コードを設定する
+//			strTag	: 観測点を決める TAG
+//			ext		: チャンネルの拡張情報
+// [戻値]	なし
+// [備考]	TAG が network.station.location.channel の形(読込の後は、区切りが _ になる。計算したチャンネルは後ろに
+//			_ACC などが付く)なら network と station、そうでなければ lat と lon の組。
+//			どちらもなければ、チャンネルごとに別の観測点にする
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void HsSetStationKey(HsStationRank& rank, const CHsString& strTag, const CHsExtInfo& ext)
+{
+	const char			cDelim	= strTag.Find('.') >= 0 ? '.' : '_';
+	if (strTag.GetFieldCount(cDelim) >= 4)
 	{
-		const CHsString&	strTag	= candidate.strTag;
-		const char			cDelim	= strTag.Find('.') >= 0 ? '.' : '_';
-		if (strTag.GetFieldCount(cDelim) >= 4)
+		const CHsString	strNet		= strTag.GetField(cDelim, 0);
+		const CHsString	strStation	= strTag.GetField(cDelim, 1);
+		if (!strNet.IsEmpty() && !strStation.IsEmpty())
 		{
-			const CHsString	strNet		= strTag.GetField(cDelim, 0);
-			const CHsString	strStation	= strTag.GetField(cDelim, 1);
-			if (!strNet.IsEmpty() && !strStation.IsEmpty())
+			rank.strStation	= "N:" + strNet + "." + strStation;
+			rank.strStation.MakeUpper();
+			rank.strLocation	= strTag.GetField(cDelim, 2);
+			if (rank.strLocation == "--")
 			{
-				candidate.strStation	= "N:" + strNet + "." + strStation;
-				candidate.strStation.MakeUpper();
-				candidate.strLocation	= strTag.GetField(cDelim, 2);
-				if (candidate.strLocation == "--")
-				{
-					candidate.strLocation.Empty();
-				}
-				return;
+				rank.strLocation.Empty();
 			}
-		}
-		double	dLat	= 0.0;
-		double	dLon	= 0.0;
-		if (ext.GetReal("lat", dLat) && ext.GetReal("lon", dLon))
-		{
-			candidate.strStation.Format("L:%.9g,%.9g", dLat, dLon);
-		}
-		else
-		{
-			candidate.strStation.Format("C:%d", candidate.nChannel);
+			return;
 		}
 	}
-
-	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-	// [関数]	RateOf
-	// [機能]	チャンネルの周波数を求める
-	// [引数]	data	: データ
-	//			nCh		: チャンネル番号(範囲内)
-	// [戻値]	周波数 [Hz]
-	// [備考]	周波数の違うチャンネルがあるデータは、チャンネルのグループの周波数
-	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-	double RateOf(const CHsDataMF& data, int nCh)
+	double	dLat	= 0.0;
+	double	dLon	= 0.0;
+	if (ext.GetReal("lat", dLat) && ext.GetReal("lon", dLon))
 	{
-		if (!data.IsGrouped())
-		{
-			return data.GetSmpRateHz();
-		}
-		const CHsDataGroup&	group	= data.GetGroup(data.GetChannelGroup(nCh));
-		return HsSampleRateToHz(group.m_dSmpRate, group.m_nRateType);
+		rank.strStation.Format("L:%.9g,%.9g", dLat, dLon);
 	}
+	else
+	{
+		rank.strStation.Format("C:%d", rank.nChannel);
+	}
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	HsStationRankLess
+// [機能]	観測点の順に比べる。同じ観測点の中は、先頭が優先するチャンネルになる
+// [引数]	a, b	: 順位
+// [戻値]	true:a が先
+// [備考]	周波数の高いもの、位置コードの若いもの、TAG、チャンネル番号の順
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+bool HsStationRankLess(const HsStationRank& a, const HsStationRank& b)
+{
+	if (const int n = a.strStation.Compare(b.strStation))
+	{
+		return n < 0;
+	}
+	if (a.dRate != b.dRate)
+	{
+		return a.dRate > b.dRate;
+	}
+	if (const int n = a.strLocation.CompareNoCase(b.strLocation))
+	{
+		return n < 0;
+	}
+	const int	n	= a.strTag.CompareNoCase(b.strTag);
+	return n != 0 ? n < 0 : a.nChannel < b.nChannel;
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -187,8 +190,8 @@ int HsLayoutByDistance(const CHsDataMF& data, CHsLineChartCfgArray& cfg, const H
 		}
 		candidate.strTag	= channel.GetTagName();
 		candidate.nChannel	= i;
-		candidate.dRate		= RateOf(data, i);
-		SetStation(candidate, channel.GetExt());
+		candidate.dRate		= HsChannelRateHz(data, i);
+		HsSetStationKey(candidate, candidate.strTag, channel.GetExt());
 		if (aCandidate.Add(candidate) < 0)
 		{
 			return 0;
@@ -202,23 +205,7 @@ int HsLayoutByDistance(const CHsDataMF& data, CHsLineChartCfgArray& cfg, const H
 	// 観測点ごとに1つ選ぶ==========================================================================
 	SCandidate* const	pBegin	= aCandidate.GetData();
 	SCandidate*			pEnd	= pBegin + aCandidate.GetSize();
-	std::sort(pBegin, pEnd, [](const SCandidate& a, const SCandidate& b)
-	{
-		if (const int n = a.strStation.Compare(b.strStation))
-		{
-			return n < 0;
-		}
-		if (a.dRate != b.dRate)
-		{
-			return a.dRate > b.dRate;
-		}
-		if (const int n = a.strLocation.CompareNoCase(b.strLocation))
-		{
-			return n < 0;
-		}
-		const int	n	= a.strTag.CompareNoCase(b.strTag);
-		return n != 0 ? n < 0 : a.nChannel < b.nChannel;
-	});
+	std::sort(pBegin, pEnd, HsStationRankLess);
 	pEnd = std::unique(pBegin, pEnd, [](const SCandidate& a, const SCandidate& b) { return a.strStation == b.strStation; });
 
 	// 近い順に並べる-------------------------------------------------------------------------------
@@ -250,6 +237,9 @@ int HsLayoutByDistance(const CHsDataMF& data, CHsLineChartCfgArray& cfg, const H
 		// 位置はグラフの上端から数える。本数は 100 以下なので、高さは 1 以上になる
 		series.m_nDispST	= (i - 1) * 100 / nLines;
 		series.m_nDispRNG	= i * 100 / nLines - series.m_nDispST;
+		series.m_dDispST	= -1.0;
+		series.m_dDispRNG	= -1.0;
+		series.m_nShift		= 0;
 	}
 	return nLines;
 }

@@ -232,6 +232,8 @@ CMainFrame::LoadDataFile        画面。履歴、失敗の知らせ
 
 距離順の配置は `core/HsDistanceLayout` が、線の設定（`CHsLineChartCfgArray`）を並べ替えて作ります。描画は普通のグラフと同じです。
 
+地震の横分割は、文書の面 `GRAPH_COL1`～`GRAPH_COL4` を使います。`core/HsSeismicLayout` が観測点の一覧、最大値、列ごとの線の設定と、重ねて描く P波・S波の位置を作ります。範囲は4つの面で常に同じです。細かい位置（`m_dDispST`、`m_dDispRNG`）と、P波の到着にそろえるためのずらし量（`m_nShift`）は `.cfg` に書きません。ずらすのは描くときだけです。点数や開始日時が変わる編集をすると、配置し直します。
+
 ## 8. 計算の入口
 
 どれも、写しに計算して、成功したときだけ入れ替えます。中止やメモリ不足で、元のデータは変わりません。
@@ -249,6 +251,7 @@ CMainFrame::LoadDataFile        画面。履歴、失敗の知らせ
 | スペクトル | `HsCalcSpectrum`。区切りごとの FFT（PocketFFT）を並列で行い、決まった順に足す | `core/HsSpectrum` |
 | 時刻を合わせて一括追加 | `CMainFrame::OnAppendByTime` → `CHsTimeMerge`（`lib/HsMeas`）。引数 `-convert` は `app/FolderConvert` が同じものを使う |
 | 地震波形表示 | `HsFindWaveStations` で観測点を探し、`HsCalcWave` で計算し、`HsDrawSeismicFigure` で描く | `core/HsSeismicWave`、`core/HsSeismicFigure`、`app/SeismicView` |
+| グラフ横分割（地震） | `HsFindLayoutPoints` で観測点をまとめ、`HsCalcLayoutPeaks` で最大値を求め、`HsBuildSeismicLayout` で列に並べる | `core/HsSeismicLayout`、`app/SeismicLayoutPanel` |
 | 編集 | `HsDataEdit`。グループがあれば `CHsGroupEdit` | `lib/HsMeas` |
 | 一括処理 | `core/HsBatch.h` | `core/HsBatch`、`app/MainFrameBatch` |
 

@@ -65,7 +65,8 @@ bool HsAutoScale(CHsLineChartCfgArray& aCfg, const CHsDataMF& data, int64_t nSta
 	{
 		if (pSelect ? pSelect[i - 1] : aCfg[i].m_bDisp)
 		{
-			aJob[nJobs++].nCh = aCfg[i].m_nChannel;
+			aJob[nJobs].nShift	= aCfg[i].m_nShift;
+			aJob[nJobs++].nCh	= aCfg[i].m_nChannel;
 		}
 	}
 	CHsArray<HsPlotColumn>	aColumn;
@@ -93,7 +94,8 @@ bool HsAutoScale(CHsLineChartCfgArray& aCfg, const CHsDataMF& data, int64_t nSta
 		// 周波数の低いチャンネルで、区間に始まる行がなければ、表示中の行を使う(1列の間引きの動作)
 		HsPlotColumn	col	= MergeColumns(job.pOut, nColumns);
 		if (col.nValid == 0
-			&& (!HsDecimate(data, cfg.m_nChannel, nStart, nEnd, 1, &col, nullptr, bCorrect) || col.nValid == 0))
+			&& (!HsDecimate(data, cfg.m_nChannel, std::max<int64_t>(nStart + cfg.m_nShift, 0),
+				std::min(nEnd + cfg.m_nShift, data.GetSteps()), 1, &col, nullptr, bCorrect) || col.nValid == 0))
 		{
 			continue;
 		}

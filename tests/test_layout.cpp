@@ -308,7 +308,7 @@ namespace
 		// 自動の配置は、全部の面に。開き直しても同じ===============================================
 		CMuFTDRDoc	doc;
 		HS_CHECK(Load(doc, strEq));
-		for (int g = 0; g < GRAPH_COUNT; ++g)
+		for (int g = 0; g < GRAPH_COL1; ++g)		// 横分割の列は、自動で並べない
 		{
 			HS_CHECK(Shown(doc.GetData(), doc.GetCfg(g)) == "JP.A.00.BHZ JP.B.00.BHZ JP.C.00.BHZ");
 			HS_CHECK(doc.GetCfg(g)[1].m_nDispST == 0 && doc.GetCfg(g)[3].m_nDispST == 66 && !doc.GetCfg(g).m_bLockScale);

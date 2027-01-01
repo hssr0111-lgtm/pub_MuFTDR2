@@ -39,6 +39,9 @@ public:
 	double		m_dTick			= 100.0;	// 目盛りの間隔
 	int			m_nDispST		= 0;		// 表示位置 (%)
 	int			m_nDispRNG		= 100;		// 表示高さ (%)
+	double		m_dDispST		= -1.0;		// 細かい表示位置 (%)。両方が 0 以上なら描画で使う。ファイルに書かない
+	double		m_dDispRNG		= -1.0;		// 細かい表示高さ (%)
+	int64_t		m_nShift		= 0;		// 画面の位置 p に描くのは、位置 p + m_nShift の値。ファイルに書かない
 	uint32_t	m_dwColor		= 0xFFFFFF;	// 0xRRGGBB
 	int			m_nLineWidth	= 1;		// 0.1mm単位
 	int			m_nDigit		= 1;		// 凡例の小数点桁。負は指定なし

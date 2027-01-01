@@ -307,7 +307,7 @@ CHsGraphPrintout::CHsGraphPrintout(const CHsDataMF& data, const CHsLineChartCfgA
 	: CHsPrintout(Title(strPath))
 	, m_data(data), m_cfg(cfg), m_bLimit(option.pLimit != nullptr), m_nStart(nStart), m_nEnd(nEnd)
 	, m_bDelay(option.bDelay), m_nFontSize(option.nFontSize), m_strPath(strPath), m_bFull(bFull)
-	, m_bDate(option.pDateStyle != nullptr)
+	, m_bDate(option.pDateStyle != nullptr), m_bOverlay(option.pOverlay != nullptr)
 {
 	if (option.pDateStyle)
 	{
@@ -316,6 +316,10 @@ CHsGraphPrintout::CHsGraphPrintout(const CHsDataMF& data, const CHsLineChartCfgA
 	if (option.pLimit)
 	{
 		m_limit = *option.pLimit;
+	}
+	if (option.pOverlay)
+	{
+		m_overlay = *option.pOverlay;
 	}
 	// 画面と同じく、データの範囲に収める
 	const int64_t	nLast	= std::max<int64_t>(data.GetSteps() - 1, 0);
@@ -337,6 +341,7 @@ CHsPrintout* CHsGraphPrintout::Clone() const
 	option.bDelay		= m_bDelay;
 	option.nFontSize	= m_nFontSize;
 	option.pDateStyle	= m_bDate ? &m_dateStyle : nullptr;
+	option.pOverlay		= m_bOverlay ? &m_overlay : nullptr;
 	return new CHsGraphPrintout(m_data, m_cfg, m_nStart, m_nEnd, option, m_strPath, m_bFull);
 }
 
@@ -392,6 +397,7 @@ void CHsGraphPrintout::DrawPage(wxDC& dc, int64_t nPage, const wxSize& sizePage,
 	option.strBottom	= m_strPath;
 	option.bKeepEnd		= true;
 	option.pDateStyle	= m_bDate ? &m_dateStyle : nullptr;
+	option.pOverlay		= m_bOverlay ? &m_overlay : nullptr;
 	Render(dc, HsGraphPrintRect(sizePage, sizePpi.y), sizePpi.x, m_data, m_cfg, nFrom, nTo, option);
 }
 

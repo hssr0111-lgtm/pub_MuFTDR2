@@ -268,6 +268,7 @@ void CGraphView::RebuildBitmap(const wxSize& size, double dScale, int nDpi)
 		option.bDelay		= m_doc.IsDelayEnabled();
 		option.nFontSize	= m_settings.m_nFontSize;
 		option.bLabelAtEdge	= true;
+		option.pOverlay		= m_doc.GetSeismicOverlay(m_nGraph);
 		option.pDateStyle	= &m_settings.m_dateStyle;
 		// 時間がかかる見込みなら、待ちカーソルにする-----------------------------------------------
 		const int	nLeft	= ToPixel(GetMarkerWidth());
@@ -875,11 +876,35 @@ int64_t CGraphView::GetJumpedLine() const
 // [機能]	位置を「日時  時刻 単位[番号]」の文字にする
 // [引数]	nPos	: データ番号
 // [戻値]	文字列
-// [備考]	なし
+// [備考]	P波の到着にそろえた列は、到着からの秒だけ(線ごとに記録時刻と番号が違う)
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 wxString CGraphView::PositionText(int64_t nPos) const
 {
+	const HsSeismicOverlay*	pOverlay	= m_doc.GetSeismicOverlay(m_nGraph);
+	if (pOverlay && pOverlay->bAligned)
+	{
+		return wxString::Format(U("P波の到着から %s  "), HsAlignedText(m_doc.GetData(), nPos, pOverlay->dRefPos));
+	}
 	return HsPositionText(m_doc.GetData(), nPos, &m_settings.m_dateStyle);
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CGraphView::ValueText
+// [機能]	画面の位置に描いている、系列の値の文字にする
+// [引数]	series	: 系列の設定
+//			nPos	: 画面の位置
+// [戻値]	文字列。そろえるためにずらした先がデータの外なら、無効値の文字
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+wxString CGraphView::ValueText(const CHsLineChartCfg& series, int64_t nPos) const
+{
+	const CHsDataMF&	data	= m_doc.GetData();
+	const int64_t		nData	= nPos + series.m_nShift;
+	if (series.m_nShift != 0 && (nData < 0 || nData >= data.GetSteps()))
+	{
+		return wxString::FromUTF8(INVALID_TEXT);
+	}
+	return ToWx(HsFormatData(data, series.m_nChannel, nData, m_doc.IsDelayEnabled(), INVALID_TEXT));
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -899,8 +924,7 @@ void CGraphView::ShowLineValues(int64_t nPos)
 		const int	nCh	= cfg[i].m_nChannel;
 		if (cfg[i].m_bDisp && nCh >= 0 && nCh < data.GetChannels())
 		{
-			str += ToWx(data.GetChannel(nCh).GetDataName()) + "="
-				+ ToWx(HsFormatData(data, nCh, nPos, m_doc.IsDelayEnabled(), INVALID_TEXT)) + " ";
+			str += ToWx(data.GetChannel(nCh).GetDataName()) + "=" + ValueText(cfg[i], nPos) + " ";
 		}
 	}
 	ShowMessage(str);
@@ -921,14 +945,23 @@ void CGraphView::ShowBalloon(const wxPoint& pt, int64_t nPos, bool bCloseOnLeftU
 	const CHsLineChartCfgArray&	cfg		= Cfg();
 	// データ番号と開始からの時間-------------------------------------------------------------------
 	m_astrBalloon.clear();
-	m_astrBalloon.Add(wxString::Format("Data Index = %lld", static_cast<long long>(nPos)));
-	m_astrBalloon.Add(HsTimeText(data, nPos) + " " + ToWx(data.GetTimeUnit(HS_TIME_MODE_DEFAULT)) + " from Start");
-
-	// 開始日時が正しければ、日時も出す-------------------------------------------------------------
-	const CHsString	strDate	= HsFormatDateTime(data, nPos, m_settings.m_dateStyle);
-	if (!strDate.IsEmpty())
+	const HsSeismicOverlay*	pOverlay	= m_doc.GetSeismicOverlay(m_nGraph);
+	if (pOverlay && pOverlay->bAligned)
 	{
-		m_astrBalloon.Add(ToWx(strDate));
+		// 線ごとに記録時刻と番号が違うので、P波の到着からの秒だけを出す
+		m_astrBalloon.Add(wxString::Format(U("P波の到着から %s"), HsAlignedText(data, nPos, pOverlay->dRefPos)));
+	}
+	else
+	{
+		m_astrBalloon.Add(wxString::Format("Data Index = %lld", static_cast<long long>(nPos)));
+		m_astrBalloon.Add(HsTimeText(data, nPos) + " " + ToWx(data.GetTimeUnit(HS_TIME_MODE_DEFAULT)) + " from Start");
+
+		// 開始日時が正しければ、日時も出す---------------------------------------------------------
+		const CHsString	strDate	= HsFormatDateTime(data, nPos, m_settings.m_dateStyle);
+		if (!strDate.IsEmpty())
+		{
+			m_astrBalloon.Add(ToWx(strDate));
+		}
 	}
 	// 系列ごとの値---------------------------------------------------------------------------------
 	for (int i = 1; i < cfg.GetSize(); ++i)
@@ -949,8 +982,7 @@ void CGraphView::ShowBalloon(const wxPoint& pt, int64_t nPos, bool bCloseOnLeftU
 		case 3:		str = strTag + "(" + strName + ")";		break;
 		default:	str = strName;							break;
 		}
-		m_astrBalloon.Add(str + " = " + ToWx(HsFormatData(data, nCh, nPos, m_doc.IsDelayEnabled(), INVALID_TEXT))
-			+ ToWx(channel.GetUnit()));
+		m_astrBalloon.Add(str + " = " + ValueText(cfg[i], nPos) + ToWx(channel.GetUnit()));
 	}
 	// 画面に出ているときは、吹き出しの窓を出す-----------------------------------------------------
 	m_ptBalloon			= pt;

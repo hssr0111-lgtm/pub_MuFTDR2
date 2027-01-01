@@ -37,7 +37,7 @@ plugin ──> import
 | 引数 `-convert` の一括変換（画面の部品は進捗だけ） | `FolderConvert` |
 | グラフ | `GraphView`、`GraphRenderer`、`ExtGraphView`、`ExtGraphRenderer`、`MargeGraph` |
 | 情報と結果の表 | `DataViews`、`InfoPages`、`TableGrid` |
-| 設定画面 | `Dialogs`、`AnalysisDlgs`、`AutoLineDlgs`、`BatchDlgs`、`EditDlgs`、`EventListDlg`、`MargeDlg`、`SelectTagDlg`、`SetupGraphDlg`、`DistanceLayoutDlg`（距離順の配置）、`FilterListDlg`（フィルターの条件の並び）、`SetupExtGraphDlg`、`AboutDlg`、`DlgGrid` |
+| 設定画面 | `Dialogs`、`AnalysisDlgs`、`AutoLineDlgs`、`BatchDlgs`、`EditDlgs`、`EventListDlg`、`MargeDlg`、`SelectTagDlg`、`SetupGraphDlg`、`DistanceLayoutDlg`（距離順の配置）、`SeismicLayoutPanel`（グラフ表示設定の「地震」タブ）、`FilterListDlg`（フィルターの条件の並び）、`SetupExtGraphDlg`、`AboutDlg`、`DlgGrid` |
 | 印刷 | `Printing`、`PrintPreview`、`PrintTable` |
 | 進捗、利用者の環境への操作 | `Progress`、`UiHost` |
 | 取込みのプラグインの読込み | `ImportPlugins`（画面に依存しない。`hs_plugin_host`） |
@@ -60,6 +60,7 @@ plugin ──> import
 | `HsDecimate`、`HsDecimateMulti` | グラフ用の間引き。`HsDecimateMulti` は全チャンネルをまとめて並列に行う |
 | `HsDispLimit`、`HsChartScale` | 表示制限、軸の自動調整 |
 | `HsDistanceLayout` | 震源からの距離の順の配置 |
+| `HsSeismicLayout` | 地震の横分割の、観測点の一覧、最大値、配置、P波・S波の線の位置 |
 | `HsFilterList`、`HsFilterSetting` | フィルターの条件の並び（`.flc`）、フィルターの初期値 |
 | `HsAutoLine` | 読み取り線の自動追加 |
 | `HsEventList` | イベント一覧。区間の検索と、区間ごとの値 |

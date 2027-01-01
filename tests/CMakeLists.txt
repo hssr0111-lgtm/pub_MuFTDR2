@@ -226,6 +226,11 @@ add_executable(hs_layout_test test_layout.cpp HsTest.h HsTestStation.h HsTestTmd
 target_link_libraries(hs_layout_test PRIVATE hs_doc)
 add_test(NAME hs_layout COMMAND hs_layout_test)
 
+# 地震用の横分割の配置。計算、文書、P波・S波の線の描画
+add_executable(hs_seismic_layout_test test_seismic_layout.cpp HsTest.h HsTestTmd.h)
+target_link_libraries(hs_seismic_layout_test PRIVATE hs_graph hs_doc)
+add_test(NAME hs_seismic_layout COMMAND ${HS_DISPLAY} $<TARGET_FILE:hs_seismic_layout_test>)
+
 # グラフの描画の試験。画像の出力にも使う
 add_executable(hs_render test_render.cpp HsTest.h)
 target_link_libraries(hs_render PRIVATE hs_graph)
@@ -329,6 +334,9 @@ target_compile_definitions(hs_ui_textcfg PRIVATE HS_DOC_SAMPLE_DIR="${PROJECT_SO
 
 # 地震波形の画面の試験
 hs_add_gui_test(hs_ui_seismic test_ui_seismic.cpp HsTest.h HsTestStation.h HsTestTmd.h HsTestUi.h)
+
+# 地震用の横分割と、グラフ表示設定の「地震」タブの試験
+hs_add_gui_test(hs_ui_columns test_ui_columns.cpp HsTest.h HsTestTmd.h HsTestUi.h)
 
 # ここから後は Win32 API で入力を送るので、Windows だけで動く
 if(NOT WIN32)

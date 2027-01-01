@@ -25,7 +25,7 @@
 
 namespace
 {
-	constexpr char	APP_VERSION[]	= "0.4.2";		// MuFTDR2.rc の VERSIONINFO と合わせる
+	constexpr char	APP_VERSION[]	= "0.4.3";		// MuFTDR2.rc の VERSIONINFO と合わせる
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	// [関数]	KiloBytes

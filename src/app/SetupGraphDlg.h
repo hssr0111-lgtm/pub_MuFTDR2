@@ -9,6 +9,7 @@
 #include <wx/dialog.h>
 
 #include "core/HsDistanceLayout.h"
+#include "core/HsSeismicLayout.h"
 #include "lib/HsMeas/HsDataMF.h"
 #include "lib/HsMeas/HsLineChartCfg.h"
 
@@ -17,8 +18,11 @@ class wxChoice;
 class wxComboBox;
 class wxButton;
 class wxGridEvent;
+class wxNotebook;
 class CHsDlgGrid;
 class CHsNumberText;
+class CMuFTDRDoc;
+class CSeismicLayoutPanel;
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 // [機能]	「適用」と「OK」で設定を受け取る側のインターフェース
@@ -45,6 +49,10 @@ public:
 	//	距離順の配置の指定。実装しなければ既定値を返し、設定は無視する
 	virtual HsDistanceOption	GetDistanceOption() const			{ return HsDistanceOption();	}
 	virtual void				SetDistanceOption(const HsDistanceOption&)	{}
+	//	「地震」タブの対象の文書。nullptr ならタブを出さない
+	virtual CMuFTDRDoc*			GetSeismicDoc()								{ return nullptr;	}
+	//	指定で横分割に配置して表示する。pParent は進捗の窓の親。失敗や中止は false
+	virtual bool				ApplySeismic(const HsSeismicLayoutOption&, wxWindow* /* pParent */)	{ return false;	}
 };
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -81,6 +89,10 @@ public:
 	// 設定の写しを持って画面を組み立てる
 	CSetupGraphDlg(wxWindow* pParent, const CHsDataMF& data, const CHsLineChartCfgArray& cfg, IGraphCfgTarget& target);
 
+	//	試験用。タブがなければ nullptr
+	wxNotebook*				GetBook()			{ return m_pBook;		}
+	CSeismicLayoutPanel*	GetSeismicPanel()	{ return m_pSeismic;	}
+
 	//	設定ファイルの内容を画面に取り込む。反映は「OK」か「適用」で行う
 	bool		LoadCfgFile(const wxString& strPath);
 	bool		SaveCfgFile(const wxString& strPath);	// 画面の設定をファイルに書き出す
@@ -89,6 +101,9 @@ private:
 	wxSizer*	CreateAxisControls();							// 時間軸の行を作る
 	wxSizer*	CreateStyleControls();							// 色と文字の大きさの行を作る
 	void		CreateGrid();									// 線ごとの表を作る
+	void		FitGrid();										// 表の列の幅を合わせる
+	void		ShowSeismicTab();								// 「地震」タブの一覧を用意する
+	bool		ApplySeismic();									// 「地震」タブの内容を反映する
 	void		LoadControls();									// m_cfg を画面に表示する
 	void		ShowAxisX();									// 時間軸の欄を表示する
 	void		ShowRange();									// レンジの欄を表示し直す
@@ -124,6 +139,9 @@ private:
 	wxColourData			m_colours;	// 色の選択の画面の状態(作った色を含む)
 
 	// 子ウィンドウはwxが破棄する
+	wxWindow*				m_pPage				= nullptr;		// グラフの設定を置く窓。タブがなければこの画面
+	wxNotebook*				m_pBook				= nullptr;		// 「グラフ」「地震」のタブ。地点のないデータはなし
+	CSeismicLayoutPanel*	m_pSeismic			= nullptr;		// 「地震」タブ
 	CHsDlgGrid*				m_pGrid				= nullptr;		// 線ごとの表
 	wxChoice*				m_pUnit				= nullptr;		// 時間軸の単位
 	CHsNumberText*			m_pFrom				= nullptr;		// 開始位置

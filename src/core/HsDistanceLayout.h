@@ -50,6 +50,25 @@ struct HsEpicenter
 	double	dLon	= 0.0;		// 経度 [度]
 };
 
+//---------------------------------------------------------------------------------------------------------------------
+//	目的:	地点(観測点)にまとめるときの、チャンネルの順位。HsSeismicLayout と共用する
+//---------------------------------------------------------------------------------------------------------------------
+struct HsStationRank
+{
+	CHsString	strStation;			// 観測点を区別する文字列(大文字)
+	CHsString	strLocation;		// 位置コード。"--" は空にする
+	CHsString	strTag;				// TAG
+	double		dRate		= 0.0;	// 周波数 [Hz]
+	int			nChannel	= 0;	// チャンネル番号
+};
+
+//	strTag(と、拡張情報の lat、lon)から、観測点と位置コードを決める
+void	HsSetStationKey(HsStationRank& rank, const CHsString& strTag, const CHsExtInfo& ext);
+//	観測点の順。同じ観測点の中は、周波数の高いもの、位置コードの若いもの、TAG の順
+bool	HsStationRankLess(const HsStationRank& a, const HsStationRank& b);
+//	文字列の末尾が一致するか。大文字と小文字は区別しない
+bool	HsEndsWith(const CHsString& str, const char* pszTail);
+
 //	震央距離の近い順に、線 1 から上から下へ並べて、残りの線の表示を切る。横軸、色、線幅は変えない。
 //	観測点ごとに1本。pEpicenter が nullptr なら、チャンネルの拡張情報の dist_km を使う。
 //	戻値は並べた本数。0 なら cfg を変えない

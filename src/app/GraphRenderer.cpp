@@ -18,6 +18,8 @@
 
 #include "WxText.h"
 #include "core/HsDecimateMulti.h"
+#include "core/HsSeismicWave.h"
+#include "core/HsTravelTime.h"
 #include "platform/HsPlatformGraph.h"
 
 namespace
@@ -78,6 +80,19 @@ namespace
 	}
 
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	PercentY
+	// [機能]	上端からの % を Y 座標にする
+	// [引数]	rcPlot		: 曲線を描く矩形
+	//			dPercent	: 上端からの %
+	// [戻値]	Y 座標。0 ～ 100% に収める
+	// [備考]	なし
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	int PercentY(const wxRect& rcPlot, double dPercent)
+	{
+		return rcPlot.y + static_cast<int>(std::floor(rcPlot.height * std::clamp(dPercent, 0.0, 100.0) / 100.0 + 1.0e-6));
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	// [関数]	BandRect
 	// [機能]	系列の帯を求める。plot に対する位置と高さの%から求める
 	// [引数]	rcPlot	: 曲線を描く矩形
@@ -87,6 +102,12 @@ namespace
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	wxRect BandRect(const wxRect& rcPlot, const CHsLineChartCfg& cfg)
 	{
+		// 細かい位置は、上端と下端を別々に画素にして、隣の帯とすき間ができないようにする
+		if (cfg.m_dDispST >= 0.0 && cfg.m_dDispRNG >= 0.0)
+		{
+			const int	nTop	= PercentY(rcPlot, cfg.m_dDispST);
+			return wxRect(rcPlot.x, nTop, rcPlot.width, PercentY(rcPlot, cfg.m_dDispST + cfg.m_dDispRNG) - nTop);
+		}
 		const int	nST		= std::clamp(cfg.m_nDispST, 0, 100);
 		const int	nRNG	= std::clamp(cfg.m_nDispRNG, 0, 100);
 		return wxRect(rcPlot.x, rcPlot.y + rcPlot.height * nST / 100, rcPlot.width, rcPlot.height * nRNG / 100);
@@ -193,24 +214,26 @@ namespace
 	//			map		: X座標の変換
 	//			mapY	: Y座標の変換
 	//			option	: 描画の条件
+	//			nShift	: 画面の位置に足すと、データの位置
 	// [戻値]	なし
 	// [備考]	値がない点と、表示制限に当たる点で、線を切る
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	void DrawAllPoints(wxDC& dc, const CHsDataMF& data, int nCh, const CPlotXMap& map, const CPlotYMap& mapY,
-		const SRenderOption& option)
+		const SRenderOption& option, int64_t nShift)
 	{
 		// 表示制限の判定に使うチャンネル-----------------------------------------------------------
 		const int	nLimitCh	= option.pLimit ? option.pLimit->FindChannel(data) : -1;
 		wxVector<wxPoint>	points;
-		const int64_t	nLast	= std::min(map.nEnd, data.GetSteps() - 1);
-		points.reserve(static_cast<size_t>(nLast - map.nStart + 1));
+		const int64_t	nFirst	= std::max(map.nStart, -nShift);
+		const int64_t	nLast	= std::min(map.nEnd, data.GetSteps() - 1 - nShift);
+		points.reserve(static_cast<size_t>(std::max<int64_t>(nLast - nFirst + 1, 0)));
 		// 描ける点をためて、切れ目で描く-----------------------------------------------------------
-		for (int64_t nPos = map.nStart; nPos <= nLast; ++nPos)
+		for (int64_t nPos = nFirst; nPos <= nLast; ++nPos)
 		{
 			double	dValue	= 0.0;
 			int		y		= 0;
-			if (data.GetData(nCh, nPos, dValue, option.bDelay) && mapY.ToY(dValue, y)
-				&& !(nLimitCh >= 0 && option.pLimit->IsLimited(data, nLimitCh, nPos, option.bDelay)))
+			if (data.GetData(nCh, nPos + nShift, dValue, option.bDelay) && mapY.ToY(dValue, y)
+				&& !(nLimitCh >= 0 && option.pLimit->IsLimited(data, nLimitCh, nPos + nShift, option.bDelay)))
 			{
 				points.push_back(wxPoint(static_cast<int>(std::lround(map.ToX(nPos))), y));
 			}
@@ -231,32 +254,43 @@ namespace
 	//			map		: X座標の変換
 	//			mapY	: Y座標の変換
 	//			option	: 描画の条件
+	//			nShift	: 画面の位置に足すと、データの位置
 	// [戻値]	なし
 	// [備考]	点の位置は行の始まる位置。画面の端は、外の隣の点と結ぶ(クリップで切る)。
 	//			値がない点と、表示制限に当たる点で、線を切る
 	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 	void DrawRows(wxDC& dc, const CHsDataMF& data, int nCh, const CPlotXMap& map, const CPlotYMap& mapY,
-		const SRenderOption& option)
+		const SRenderOption& option, int64_t nShift)
 	{
 		const int			nLimitCh	= option.pLimit ? option.pLimit->FindChannel(data) : -1;
 		const CHsDataGroup&	group		= data.GetGroup(data.GetChannelGroup(nCh));
 		const CHsScaleData&	channel		= data.GetChannel(nCh);
 		const int64_t		nDelay		= option.bDelay ? data.GetDelaySteps(nCh) : 0;
 		const int64_t		nSteps		= data.GetSteps();
-		const int64_t		nLast		= std::min(map.nEnd, nSteps - 1);
+		const int64_t		nLast		= std::min(map.nEnd, nSteps - 1 - nShift);
 		wxVector<wxPoint>	points;
 		// 左端で表示している行から、右端の次の行まで-----------------------------------------------
-		for (int64_t nRow = group.RowAt(map.nStart + nDelay); nRow < group.m_nRows; ++nRow)
+		for (int64_t nRow = group.RowAt(std::max<int64_t>(map.nStart + nShift, 0) + nDelay); nRow < group.m_nRows; ++nRow)
 		{
-			const int64_t	nPos	= std::max<int64_t>(group.RowStart(nRow) - nDelay, 0);
+			const int64_t	nData	= std::max<int64_t>(group.RowStart(nRow) - nDelay, 0);
+			if (nData >= nSteps)
+			{
+				break;
+			}
+			const int64_t	nPos	= nData - nShift;		// 画面の位置
+			// ずらした行は、画面の位置がデータの外なら描かない
 			if (nPos >= nSteps)
 			{
 				break;
 			}
+			if (nPos < 0)
+			{
+				continue;
+			}
 			const double	dValue	= data.GetRowValue(nCh, nRow);
 			int				y		= 0;
 			if (channel.IsValidValue(dValue) && mapY.ToY(dValue, y)
-				&& !(nLimitCh >= 0 && option.pLimit->IsLimited(data, nLimitCh, nPos, option.bDelay)))
+				&& !(nLimitCh >= 0 && option.pLimit->IsLimited(data, nLimitCh, nData, option.bDelay)))
 			{
 				points.push_back(wxPoint(static_cast<int>(std::lround(map.ToX(nPos))), y));
 			}
@@ -503,6 +537,254 @@ namespace
 			dc.DrawText(str, rc.x, rc.y);
 		}
 	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	TravelX
+	// [機能]	P波、S波の到着の時刻を X 座標にする
+	// [引数]	data	: 対象のデータ
+	//			map		: X座標の変換
+	//			dSec	: データの先頭からの秒
+	//			x		: 出力先
+	// [戻値]	true:表示範囲の中
+	// [備考]	なし
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	bool TravelX(const CHsDataMF& data, const CPlotXMap& map, double dSec, int& x)
+	{
+		const double	dPos	= dSec * data.GetSmpRateHz();
+		if (!(dPos >= static_cast<double>(map.nStart) && dPos <= static_cast<double>(map.nEnd)) || map.nEnd <= map.nStart)
+		{
+			return false;
+		}
+		x = map.nLeft + static_cast<int>(std::lround((dPos - static_cast<double>(map.nStart)) * (map.nWidth - 1)
+			/ static_cast<double>(map.nEnd - map.nStart)));
+		return true;
+	}
+
+	// P波、S波の線の色
+	const wxColour	PWAVE_COLOR(0, 0, 176);
+	const wxColour	SWAVE_COLOR(176, 0, 0);
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	DrawTravelMarks
+	// [機能]	地点の帯ごとに、P波と S波の縦線を引く
+	// [引数]	dc		: 描画先
+	//			data	: 対象のデータ
+	//			cfg		: グラフの設定
+	//			aMark	: 帯ごとの印
+	//			rcPlot	: 曲線を描く矩形
+	//			map		: X座標の変換
+	//			nWidth	: 線の太さ
+	// [戻値]	なし
+	// [備考]	帯は、系列の今の位置から決める。系列が全部、表示されないか別のチャンネルなら引かない。
+	//			「P」「S」は、一番上の線の右、帯の下寄りに1回だけ書く
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	void DrawTravelMarks(wxDC& dc, const CHsDataMF& data, const CHsLineChartCfgArray& cfg,
+		const CHsTravelMarkArray& aMark, const wxRect& rcPlot, const CPlotXMap& map, int nWidth)
+	{
+		for (int w = 0; w < 2; ++w)
+		{
+			const wxColour&	colour	= w == 0 ? PWAVE_COLOR : SWAVE_COLOR;
+			dc.SetPen(wxPen(colour, nWidth));
+			int		xLabel	= 0;
+			int		yLabel	= 0;
+			bool	bLabel	= false;
+			for (int64_t m = 0; m < aMark.GetSize(); ++m)
+			{
+				const HsTravelMark&	mark	= aMark[m];
+				int		x		= 0;
+				if (!TravelX(data, map, w == 0 ? mark.dPPos : mark.dSPos, x))
+				{
+					continue;
+				}
+				int		y0		= PercentY(rcPlot, mark.dTop);
+				int		y1		= PercentY(rcPlot, mark.dTop + mark.dHeight);
+				if (mark.nCount > 0)
+				{
+					int	nTop	= rcPlot.y + rcPlot.height;
+					int	nBottom	= rcPlot.y;
+					bool	bAny	= false;
+					for (int k = 0; k < mark.nCount; ++k)
+					{
+						const int	i	= mark.anSeries[k];
+						if (i <= 0 || i >= cfg.GetSize() || !HasChannel(data, cfg[i])
+							|| cfg[i].m_nChannel != mark.anChannel[k])
+						{
+							continue;
+						}
+						const wxRect	rc	= BandRect(rcPlot, cfg[i]);
+						// 配置のままなら、帯の全体。動かしていれば、系列の位置に合わせる
+						const double	dST		= cfg[i].m_dDispST >= 0.0 ? cfg[i].m_dDispST : cfg[i].m_nDispST;
+						const double	dRNG	= cfg[i].m_dDispRNG >= 0.0 ? cfg[i].m_dDispRNG : cfg[i].m_nDispRNG;
+						const int		nUp		= k == 0 ? PercentY(rcPlot, dST - mark.dAbove) : rc.y;
+						const int		nDown	= k == mark.nCount - 1
+							? PercentY(rcPlot, dST + dRNG + mark.dBelow) : rc.y + rc.height;
+						nTop	= std::min(nTop, nUp);
+						nBottom	= std::max(nBottom, nDown);
+						bAny	= true;
+					}
+					if (!bAny)
+					{
+						continue;
+					}
+					y0 = nTop;
+					y1 = nBottom;
+				}
+				if (y1 <= y0)
+				{
+					continue;
+				}
+				dc.DrawLine(x, y0, x, y1);
+				if (!bLabel || y1 < yLabel)
+				{
+					xLabel	= x;
+					yLabel	= y1;
+					bLabel	= true;
+				}
+			}
+			if (bLabel)
+			{
+				dc.SetTextForeground(colour);
+				dc.DrawText(w == 0 ? "P" : "S", xLabel + nWidth + 2, std::max(rcPlot.y, yLabel - dc.GetCharHeight()));
+			}
+		}
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	DrawAlignedLabels
+	// [機能]	下部の帯に、両端の P波の到着からの秒と、中央の説明を書く
+	// [引数]	dc			: 描画先(フォントと色は設定済み)
+	//			data		: 対象のデータ
+	//			nStart		: 左端の画面の位置
+	//			nEnd		: 右端の画面の位置
+	//			dRefPos		: そろえた P波の到着の位置 [s]
+	//			rect		: 帯の左端、上端、幅
+	//			nSide		: 端からの空き
+	//			strBottom	: 中央に書く文字列(印刷のファイル名)。空でもよい
+	// [戻値]	なし
+	// [備考]	説明が入らなければ省き、strBottom だけを書く
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	void DrawAlignedLabels(wxDC& dc, const CHsDataMF& data, int64_t nStart, int64_t nEnd, double dRefPos,
+		const wxRect& rect, int nSide, const wxString& strBottom)
+	{
+		const wxString	strStart	= HsAlignedText(data, nStart, dRefPos);
+		const wxString	strEnd		= HsAlignedText(data, nEnd, dRefPos);
+		const int		nStartWidth	= dc.GetTextExtent(strStart).x;
+		const int		nEndWidth	= dc.GetTextExtent(strEnd).x;
+		dc.DrawText(strStart, rect.x + nSide, rect.y);
+		dc.DrawText(strEnd, rect.x + rect.width - nEndWidth - nSide, rect.y);
+		const wxString	strTitle	= U("P波の到着からの秒");
+		const wxString	strBoth		= strBottom.empty() ? strTitle
+			: wxString::Format(U("%s  P波の到着からの秒"), strBottom);
+		const int		nRoom		= rect.width - 2 * (std::max(nStartWidth, nEndWidth) + nSide + dc.GetCharWidth());
+		const wxString&	strCenter	= dc.GetTextExtent(strBoth).x <= nRoom ? strBoth : strBottom;
+		if (!strCenter.empty())
+		{
+			dc.DrawText(strCenter, rect.x + (rect.width - dc.GetTextExtent(strCenter).x) / 2, rect.y);
+		}
+	}
+
+	// 目盛りの間隔にする、きりのよい値(1、2、5 の倍数)
+	double TickStep(double dSpan)
+	{
+		const double	dBase	= std::pow(10.0, std::floor(std::log10(dSpan)));
+		for (const double m : { 1.0, 2.0, 5.0 })
+		{
+			if (m * dBase >= dSpan)
+			{
+				return m * dBase;
+			}
+		}
+		return 10.0 * dBase;
+	}
+
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	// [関数]	DrawDistanceAxis
+	// [機能]	距離に比例した配置の、走時の線と、右端の距離の目盛りを描く
+	// [引数]	dc		: 描画先
+	//			data	: 対象のデータ
+	//			axis	: 距離の目盛り
+	//			rcPlot	: 曲線を描く矩形
+	//			map		: X座標の変換
+	//			nWidth	: 線の太さ
+	//			colour	: 目盛りの色
+	//			pRefPos	: P波の到着にそろえたときは、その位置 [s]。そろえていなければ nullptr
+	// [戻値]	なし
+	// [備考]	距離の幅がなければ、目盛りは1つ。そろえたときは、P波は縦の直線、S波は走時の差
+	//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+	void DrawDistanceAxis(wxDC& dc, const CHsDataMF& data, const HsDistanceAxis& axis, const wxRect& rcPlot,
+		const CPlotXMap& map, int nWidth, const wxColour& colour, const double* pRefPos)
+	{
+		constexpr int	STEPS	= 200;		// 走時の線の分割の数
+		constexpr int	TICKS	= 5;		// 目盛りの数の目安
+		const bool		bSpan	= axis.dBottomPos > axis.dTopPos && axis.dBottomKm > axis.dTopKm;
+		const double	dKmPerPos	= bSpan ? (axis.dBottomKm - axis.dTopKm) / (axis.dBottomPos - axis.dTopPos) : 0.0;
+		const auto		KmAt	= [&](double dPos) { return axis.dTopKm + (dPos - axis.dTopPos) * dKmPerPos; };
+		// 走時の線-------------------------------------------------------------------------------
+		for (int w = 0; w < 2 && axis.bTravel; ++w)
+		{
+			const wxColour&		wave	= w == 0 ? PWAVE_COLOR : SWAVE_COLOR;
+			wxVector<wxPoint>	points;
+			wxPoint				ptLabel;
+			bool				bLabel	= false;
+			dc.SetPen(wxPen(wave, nWidth));
+			for (int i = 0; i <= STEPS; ++i)
+			{
+				const double	dPos	= 100.0 * i / STEPS;
+				const double	dKm		= KmAt(dPos);
+				const double	dDeg	= dKm / HS_KM_PER_DEG;
+				const double	dTime	= dKm < 0.0 ? -1.0
+					: w == 0 ? HsTravelTimeP(dDeg, axis.dDepthKm) : HsTravelTimeS(dDeg, axis.dDepthKm);
+				// 走時の線の時刻。そろえたときは、P波の走時を引いて、基準の位置に合わせる
+				double			dSec	= axis.dEventPos + dTime;
+				if (pRefPos && dTime >= 0.0)
+				{
+					const double	dP	= w == 0 ? dTime : HsTravelTimeP(dDeg, axis.dDepthKm);
+					dSec = dP < 0.0 ? -1.0e30 : *pRefPos + dTime - dP;
+				}
+				int				x		= 0;
+				if (dTime < 0.0 || !TravelX(data, map, dSec, x))
+				{
+					FlushLine(dc, points);
+					continue;
+				}
+				const wxPoint	pt(x, PercentY(rcPlot, dPos));
+				points.push_back(pt);
+				ptLabel	= pt;		// 見える線の下の端
+				bLabel	= true;
+			}
+			FlushLine(dc, points);
+			if (bLabel)
+			{
+				dc.SetTextForeground(wave);
+				dc.DrawText(w == 0 ? "P" : "S", ptLabel.x + nWidth + 2,
+					std::clamp(ptLabel.y - dc.GetCharHeight(), rcPlot.y, rcPlot.y + rcPlot.height - dc.GetCharHeight()));
+			}
+		}
+		// 距離の目盛り---------------------------------------------------------------------------
+		const int	nRight	= rcPlot.x + rcPlot.width;
+		const int	nTick	= dc.GetCharWidth();
+		dc.SetPen(wxPen(colour, nWidth));
+		dc.SetTextForeground(colour);
+		const auto	Tick	= [&](double dKm, int y)
+		{
+			const wxString	str		= wxString::Format("%g km", dKm);
+			const wxSize	size	= dc.GetTextExtent(str);
+			dc.DrawLine(nRight - nTick, y, nRight, y);
+			dc.DrawText(str, nRight - nTick - size.x - 2, y - size.y / 2);
+		};
+		if (!bSpan)
+		{
+			Tick(axis.dTopKm, PercentY(rcPlot, axis.dTopPos));
+			return;
+		}
+		const double	dStep	= TickStep((KmAt(100.0) - KmAt(0.0)) / TICKS);
+		const double	dLow	= std::max(KmAt(0.0), 0.0);
+		for (int64_t i = static_cast<int64_t>(std::ceil(dLow / dStep)); i * dStep <= KmAt(100.0); ++i)
+		{
+			const double	dKm	= i * dStep;
+			Tick(dKm, PercentY(rcPlot, axis.dTopPos + (dKm - axis.dTopKm) / dKmPerPos));
+		}
+	}
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -564,6 +846,26 @@ wxString HsTimeText(const CHsDataMF& data, int64_t nPos)
 {
 	const double	dValue	= data.GetRate() > 0.0f ? HsTimeValue(data, nPos) : data.GetTime(HS_TIME_MODE_DEFAULT, nPos);
 	return wxString::Format("%.*g", HsTimeDigits(dValue, HsTimeStep(data)), dValue);
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	HsAlignedText
+// [機能]	P波の到着にそろえた画面の位置を、到着からの秒の文字列にする
+// [引数]	data	: 対象のデータ
+//			nPos	: 画面の位置
+//			dRefPos	: そろえた P波の到着の位置 [s]
+// [戻値]	「-12.34 s」「+397.60 s」の形
+// [備考]	小数点以下は、隣の点と区別できる桁数(6桁まで)
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+wxString HsAlignedText(const CHsDataMF& data, int64_t nPos, double dRefPos)
+{
+	const double	dRate	= data.GetSmpRateHz();
+	if (!(dRate > 0.0))
+	{
+		return HsTimeText(data, nPos);
+	}
+	const int	nDigit	= std::clamp(static_cast<int>(std::ceil(std::log10(dRate) - 1.0e-9)), 0, 6);
+	return wxString::Format("%+.*f s", nDigit, static_cast<double>(nPos) / dRate - dRefPos);
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -706,8 +1008,17 @@ SGraphLayout Render(wxDC& dc, const wxRect& rect, int nDpi, const CHsDataMF& dat
 	// 下部の番号と時刻、外枠=======================================================================
 	// 下部の番号と時刻
 	dc.SetTextForeground(HsToColour(cfg.m_dwColorText));
-	HsDrawPositionLabels(dc, data, nStart, nEnd, option.pDateStyle,
-		wxRect(rect.x, layout.rcComment.y, rect.width, nTextHeight), option.bLabelAtEdge ? 0 : 2, option.strBottom);
+	const wxRect	rcLabel(rect.x, layout.rcComment.y, rect.width, nTextHeight);
+	if (option.pOverlay && option.pOverlay->bAligned)
+	{
+		DrawAlignedLabels(dc, data, nStart, nEnd, option.pOverlay->dRefPos, rcLabel, option.bLabelAtEdge ? 0 : 2,
+			option.strBottom);
+	}
+	else
+	{
+		HsDrawPositionLabels(dc, data, nStart, nEnd, option.pDateStyle, rcLabel, option.bLabelAtEdge ? 0 : 2,
+			option.strBottom);
+	}
 	dc.SetBrush(*wxTRANSPARENT_BRUSH);
 	dc.SetPen(penFrame);
 	dc.DrawRectangle(rect);
@@ -722,7 +1033,9 @@ SGraphLayout Render(wxDC& dc, const wxRect& rect, int nDpi, const CHsDataMF& dat
 	dc.SetClippingRegion(rcPlot);
 	dc.SetPen(penGrid);
 	DrawVerticalGrid(dc, data, cfg[HS_CHART_X], rcPlot, layout.map);
-	for (int i = 1; i < cfg.GetSize(); ++i)
+	// 距離に比例した配置は帯が重なるので、系列ごとの横の線を引かない
+	const bool	bOverlap	= option.pOverlay && option.pOverlay->axis.bUse;
+	for (int i = 1; i < cfg.GetSize() && !bOverlap; ++i)
 	{
 		const CHsLineChartCfg&	series	= cfg[i];
 		if (!HasChannel(data, series))
@@ -750,10 +1063,12 @@ SGraphLayout Render(wxDC& dc, const wxRect& rect, int nDpi, const CHsDataMF& dat
 	wxVector<HsDecimateJob>	jobs;
 	for (int i = 1; i < cfg.GetSize(); ++i)
 	{
-		if (IsVisible(data, cfg, i, rcPlot) && !IsFullDraw(data, cfg[i].m_nChannel, layout.map, option.bDelay))
+		if (IsVisible(data, cfg, i, rcPlot)
+			&& !IsFullDraw(data, cfg[i].m_nChannel, layout.map, option.bDelay))
 		{
 			HsDecimateJob	job;
-			job.nCh = cfg[i].m_nChannel;
+			job.nCh		= cfg[i].m_nChannel;
+			job.nShift	= cfg[i].m_nShift;
 			jobs.push_back(job);
 		}
 	}
@@ -793,11 +1108,24 @@ SGraphLayout Render(wxDC& dc, const wxRect& rect, int nDpi, const CHsDataMF& dat
 		}
 		else if (data.IsCommonAxisChannel(nCh))
 		{
-			DrawAllPoints(dc, data, nCh, layout.map, mapY, option);
+			DrawAllPoints(dc, data, nCh, layout.map, mapY, option, series.m_nShift);
 		}
 		else
 		{
-			DrawRows(dc, data, nCh, layout.map, mapY, option);
+			DrawRows(dc, data, nCh, layout.map, mapY, option, series.m_nShift);
+		}
+		dc.DestroyClippingRegion();
+	}
+	// P波・S波の線と距離の目盛り===================================================================
+	if (option.pOverlay)
+	{
+		const int	nWidth	= DmmToDot(2, nDpi);
+		dc.SetClippingRegion(rcPlot);
+		DrawTravelMarks(dc, data, cfg, option.pOverlay->aMark, rcPlot, layout.map, nWidth);
+		if (option.pOverlay->axis.bUse)
+		{
+			DrawDistanceAxis(dc, data, option.pOverlay->axis, rcPlot, layout.map, nWidth,
+				HsToColour(cfg.m_dwColorText), option.pOverlay->bAligned ? &option.pOverlay->dRefPos : nullptr);
 		}
 		dc.DestroyClippingRegion();
 	}

@@ -325,6 +325,7 @@ bool CMainFrame::LoadDataFile(const wxString& strPath, bool bReload)
 	const int	nInfoPage	= m_pInfo->GetPage();
 	const int	nResultPage	= m_pResult->GetPage();
 	const bool	bExists		= wxFileName::FileExists(strFull);
+	const bool	bColumns	= GetView() == VIEW_GRAPH_COLUMNS;		// 横分割は、開いた後も続ける
 	// 読込=========================================================================================
 	const EHsImportResult	eResult	= ReadDataFile(strFull, bExists);
 
@@ -374,6 +375,14 @@ bool CMainFrame::LoadDataFile(const wxString& strPath, bool bReload)
 	if (!bReload)
 	{
 		ReloadExtGraphs();
+	}
+	if (bColumns)
+	{
+		SwitchView(HsHasStationPosition(m_doc.GetData()) ? VIEW_GRAPH_COLUMNS : VIEW_GRAPH);
+		if (GetView() == VIEW_INFO)		// 横分割にできなかった
+		{
+			SwitchView(VIEW_GRAPH);
+		}
 	}
 	// 途中で切れているデータの通知-----------------------------------------------------------------
 	if (data.IsTruncated())

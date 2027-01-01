@@ -38,6 +38,8 @@ add_library(hs_core STATIC
 	core/HsIntegAnal.h
 	core/HsSaveRange.cpp
 	core/HsSaveRange.h
+	core/HsSeismicLayout.cpp
+	core/HsSeismicLayout.h
 	core/HsSeismicCalc.cpp
 	core/HsSeismicCalc.h
 	core/HsSeismicFigure.cpp

@@ -18,6 +18,7 @@
 #include <wx/combobox.h>
 #include <wx/filename.h>
 #include <wx/msgdlg.h>
+#include <wx/notebook.h>
 #include <wx/sizer.h>
 #include <wx/stattext.h>
 
@@ -25,9 +26,11 @@
 #include "DistanceLayoutDlg.h"
 #include "DlgGrid.h"
 #include "GraphRenderer.h"
+#include "SeismicLayoutPanel.h"
 #include "SelectTagDlg.h"
 #include "WxText.h"
 #include "core/HsChartScale.h"
+#include "doc/MuFTDRDoc.h"
 #include "lib/HsMeas/HsTmdFormat.h"
 
 namespace
@@ -166,7 +169,7 @@ namespace
 //			cfg		: 現在のグラフ表示設定。写しを持つ
 //			target	: 設定を受け取る側
 // [戻値]	なし
-// [備考]	なし
+// [備考]	観測点の位置のあるデータは、「グラフ」と「地震」の2つのタブにする。横分割から開いたら「地震」を先に出す
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 CSetupGraphDlg::CSetupGraphDlg(wxWindow* pParent, const CHsDataMF& data, const CHsLineChartCfgArray& cfg,
 	IGraphCfgTarget& target)
@@ -178,6 +181,13 @@ CSetupGraphDlg::CSetupGraphDlg(wxWindow* pParent, const CHsDataMF& data, const C
 {
 	// 表と下の欄の配置=============================================================================
 	HsInitDialog(*this);
+	CMuFTDRDoc*	pDoc	= HsHasStationPosition(m_data) ? m_target.GetSeismicDoc() : nullptr;
+	m_pPage = this;
+	if (pDoc)
+	{
+		m_pBook	= new wxNotebook(this, wxID_ANY);
+		m_pPage	= new wxPanel(m_pBook);
+	}
 	CreateGrid();
 
 	// 下の欄は、大きさを変えても左下に置いたまま(旧版)
@@ -188,31 +198,41 @@ CSetupGraphDlg::CSetupGraphDlg(wxWindow* pParent, const CHsDataMF& data, const C
 	// 新版で足した操作の行-------------------------------------------------------------------------
 	// 新版で足した操作は、旧版の配置を崩さないように1行にまとめる
 	wxBoxSizer*	pExtra	= new wxBoxSizer(wxHORIZONTAL);
-	m_pClip = new wxCheckBox(this, wxID_ANY, U("表示範囲でクリップ(&C)"));
+	m_pClip = new wxCheckBox(m_pPage, wxID_ANY, U("表示範囲でクリップ(&C)"));
 	pExtra->Add(m_pClip, 0, wxALIGN_CENTRE_VERTICAL);
-	wxButton*	pSelect	= new wxButton(this, ID_SELECT_TAG, U("項目の選択(&I)..."));
+	wxButton*	pSelect	= new wxButton(m_pPage, ID_SELECT_TAG, U("項目の選択(&I)..."));
 	pExtra->Add(pSelect, 0, wxALIGN_CENTRE_VERTICAL | wxLEFT, FromDIP(12));
-	pExtra->Add(new wxButton(this, ID_AUTOSCALE, U("オートスケール(&S)")), 0, wxALIGN_CENTRE_VERTICAL | wxLEFT, FromDIP(6));
-	wxButton*	pDistance	= new wxButton(this, ID_DISTANCE, U("距離順(&D)..."));
+	pExtra->Add(new wxButton(m_pPage, ID_AUTOSCALE, U("オートスケール(&S)")), 0, wxALIGN_CENTRE_VERTICAL | wxLEFT, FromDIP(6));
+	wxButton*	pDistance	= new wxButton(m_pPage, ID_DISTANCE, U("距離順(&D)..."));
 	pDistance->Enable(HsHasStationPosition(m_data));		// 観測点の位置か距離のないデータでは使えない
 	pExtra->Add(pDistance, 0, wxALIGN_CENTRE_VERTICAL | wxLEFT, FromDIP(6));
-	pExtra->Add(new wxButton(this, wxID_APPLY, U("適用(&A)")), 0, wxALIGN_CENTRE_VERTICAL | wxLEFT, FromDIP(6));
+	if (!m_pBook)
+	{
+		pExtra->Add(new wxButton(this, wxID_APPLY, U("適用(&A)")), 0, wxALIGN_CENTRE_VERTICAL | wxLEFT, FromDIP(6));
+	}
 	pLower->Add(pExtra, 0, wxALIGN_CENTRE_HORIZONTAL | wxTOP, FromDIP(6));
 
 	// OK、横軸固定、設定ファイル、キャンセルの行---------------------------------------------------
+	// タブがあるときは、横軸固定と設定ファイルは「グラフ」タブに置き、OK、適用、キャンセルを下の行にする
 	wxBoxSizer*	pBottom	= new wxBoxSizer(wxHORIZONTAL);
-	wxButton*	pOk		= new wxButton(this, wxID_OK, "OK");
-	pOk->SetDefault();
-	pBottom->Add(pOk, 0, wxALIGN_CENTRE_VERTICAL);
-	m_pLockX = new wxCheckBox(this, ID_LOCK_X, U("横軸固定"), wxDefaultPosition, wxDefaultSize, wxALIGN_RIGHT);
-	pBottom->Add(m_pLockX, 0, wxALIGN_CENTRE_VERTICAL | wxLEFT, ConvertDialogToPixels(wxSize(26, 0)).x);
-	wxButton*	pLoad	= HsNewButton(this, ID_LOAD, "設定読込");
-	wxButton*	pSave	= HsNewButton(this, ID_SAVE, "設定保存");
+	wxButton*	pOk		= nullptr;
+	if (!m_pBook)
+	{
+		pOk = new wxButton(this, wxID_OK, "OK");
+		pBottom->Add(pOk, 0, wxALIGN_CENTRE_VERTICAL);
+	}
+	m_pLockX = new wxCheckBox(m_pPage, ID_LOCK_X, U("横軸固定"), wxDefaultPosition, wxDefaultSize, wxALIGN_RIGHT);
+	pBottom->Add(m_pLockX, 0, wxALIGN_CENTRE_VERTICAL | wxLEFT, m_pBook ? 0 : ConvertDialogToPixels(wxSize(26, 0)).x);
+	wxButton*	pLoad	= HsNewButton(m_pPage, ID_LOAD, "設定読込");
+	wxButton*	pSave	= HsNewButton(m_pPage, ID_SAVE, "設定保存");
 	pBottom->Add(pLoad, 0, wxALIGN_CENTRE_VERTICAL | wxLEFT, ConvertDialogToPixels(wxSize(24, 0)).x);
 	pBottom->Add(pSave, 0, wxALIGN_CENTRE_VERTICAL | wxLEFT, ConvertDialogToPixels(wxSize(7, 0)).x);
-	pBottom->AddSpacer(FromDIP(12));
-	pBottom->AddStretchSpacer();
-	pBottom->Add(HsNewButton(this, wxID_CANCEL, "ｷｬﾝｾﾙ"), 0, wxALIGN_CENTRE_VERTICAL);
+	if (!m_pBook)
+	{
+		pBottom->AddSpacer(FromDIP(12));
+		pBottom->AddStretchSpacer();
+		pBottom->Add(HsNewButton(this, wxID_CANCEL, "ｷｬﾝｾﾙ"), 0, wxALIGN_CENTRE_VERTICAL);
+	}
 	pLower->Add(pBottom, 0, wxEXPAND | wxTOP, FromDIP(8));
 	pLower->SetMinSize(ConvertDialogToPixels(wxSize(369, 0)).x, -1);
 
@@ -220,8 +240,38 @@ CSetupGraphDlg::CSetupGraphDlg(wxWindow* pParent, const CHsDataMF& data, const C
 	wxBoxSizer*	pTop	= new wxBoxSizer(wxVERTICAL);
 	pTop->Add(m_pGrid, 1, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, FromDIP(10));
 	pTop->Add(pLower, 0, wxALL, FromDIP(10));
+	if (m_pBook)
+	{
+		m_pPage->SetSizer(pTop);
+		m_pSeismic = new CSeismicLayoutPanel(m_pBook, *pDoc);
+		m_pBook->AddPage(m_pPage, U("グラフ"));
+		m_pBook->AddPage(m_pSeismic, U("地震"));
+		wxBoxSizer*	pButtons	= new wxBoxSizer(wxHORIZONTAL);
+		pOk = new wxButton(this, wxID_OK, "OK");
+		pButtons->Add(pOk, 0, wxALIGN_CENTRE_VERTICAL);
+		pButtons->AddStretchSpacer();
+		pButtons->Add(new wxButton(this, wxID_APPLY, U("適用(&A)")), 0, wxALIGN_CENTRE_VERTICAL);
+		pButtons->Add(HsNewButton(this, wxID_CANCEL, "ｷｬﾝｾﾙ"), 0, wxALIGN_CENTRE_VERTICAL | wxLEFT, FromDIP(8));
+		pTop = new wxBoxSizer(wxVERTICAL);
+		pTop->Add(m_pBook, 1, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, FromDIP(8));
+		pTop->Add(pButtons, 0, wxEXPAND | wxALL, FromDIP(8));
+	}
+	pOk->SetDefault();
 
 	LoadControls();
+	if (m_pBook && HsIsColumnGraph(pDoc->GetActiveGraph()))
+	{
+		m_pBook->ChangeSelection(1);
+		ShowSeismicTab();
+	}
+	if (m_pBook)
+	{
+		m_pGrid->Bind(wxEVT_SIZE, [this](wxSizeEvent& event)
+		{
+			FitGrid();
+			event.Skip();
+		});
+	}
 	SetSizerAndFit(pTop);
 	CentreOnParent();
 	pOk->SetFocus();		// 開いた直後の Enter で閉じられるようにする
@@ -275,6 +325,18 @@ CSetupGraphDlg::CSetupGraphDlg(wxWindow* pParent, const CHsDataMF& data, const C
 	Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { OnAllRange(); }, ID_ALL_RANGE);
 	Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { if (Apply()) { EndModal(wxID_OK); } }, wxID_OK);
 	Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { Apply(); }, wxID_APPLY);
+	if (m_pBook)
+	{
+		m_pBook->Bind(wxEVT_NOTEBOOK_PAGE_CHANGED, [this](wxBookCtrlEvent& event)
+		{
+			if (event.GetEventObject() == m_pBook && event.GetSelection() == 1)
+			{
+				ShowSeismicTab();
+			}
+			event.Skip();
+		});
+		Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { ApplySeismic(); }, ID_LAYOUT_APPLY);
+	}
 	Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { OnAutoScale(); }, ID_AUTOSCALE);
 	pDistance->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { OnDistance(); });
 }
@@ -291,7 +353,7 @@ wxSizer* CSetupGraphDlg::CreateAxisControls()
 	wxFlexGridSizer*	pGrid	= new wxFlexGridSizer(2, 9, FromDIP(2), FromDIP(4));
 	const auto			Label	= [this, pGrid](const char* pszText)
 	{
-		pGrid->Add(new wxStaticText(this, wxID_ANY, U(pszText)), 0, wxALIGN_CENTRE);
+		pGrid->Add(new wxStaticText(m_pPage, wxID_ANY, U(pszText)), 0, wxALIGN_CENTRE);
 	};
 	// 上の段の見出し-------------------------------------------------------------------------------
 	Label("");
@@ -307,7 +369,7 @@ wxSizer* CSetupGraphDlg::CreateAxisControls()
 	// 下の段の入力欄を作る補助---------------------------------------------------------------------
 	const auto	Edit	= [this](int nId, int nWidth)
 	{
-		return new CHsNumberText(this, nId, -1, wxSize(ConvertDialogToPixels(wxSize(nWidth, 12)).x, -1));
+		return new CHsNumberText(m_pPage, nId, -1, wxSize(ConvertDialogToPixels(wxSize(nWidth, 12)).x, -1));
 	};
 	const auto	Add		= [pGrid](wxWindow* pWindow)
 	{
@@ -328,9 +390,9 @@ wxSizer* CSetupGraphDlg::CreateAxisControls()
 	{
 		astrUnit.Add(U(psz));
 	}
-	m_pUnit = new wxChoice(this, ID_UNIT, wxDefaultPosition, wxDefaultSize, astrUnit);
+	m_pUnit = new wxChoice(m_pPage, ID_UNIT, wxDefaultPosition, wxDefaultSize, astrUnit);
 	Add(m_pUnit);
-	Add(new wxButton(this, ID_ALL_RANGE, U("全域"), wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT));
+	Add(new wxButton(m_pPage, ID_ALL_RANGE, U("全域"), wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT));
 	// 刻み間隔と項目名表示-------------------------------------------------------------------------
 	m_pTick = Edit(ID_TICK, 36);
 	Add(m_pTick);
@@ -339,7 +401,7 @@ wxSizer* CSetupGraphDlg::CreateAxisControls()
 	{
 		astrLegend.Add(U(psz));
 	}
-	m_pLegend = new wxChoice(this, ID_LEGEND, wxDefaultPosition, wxDefaultSize, astrLegend);
+	m_pLegend = new wxChoice(m_pPage, ID_LEGEND, wxDefaultPosition, wxDefaultSize, astrLegend);
 	Add(m_pLegend);
 	return pGrid;
 }
@@ -356,14 +418,14 @@ wxSizer* CSetupGraphDlg::CreateStyleControls()
 	wxBoxSizer*	pRow	= new wxBoxSizer(wxHORIZONTAL);
 	const auto	Label	= [this, pRow](const char* pszText, int nGap)
 	{
-		pRow->Add(new wxStaticText(this, wxID_ANY, U(pszText)), 0, wxALIGN_CENTRE_VERTICAL | wxLEFT, FromDIP(nGap));
+		pRow->Add(new wxStaticText(m_pPage, wxID_ANY, U(pszText)), 0, wxALIGN_CENTRE_VERTICAL | wxLEFT, FromDIP(nGap));
 	};
 	// 色のボタン。押すと色の選択の画面を開く-------------------------------------------------------
 	const char* const	apszColour[COLOURS]	= { "背景", "テキスト", "グリッド", "読み取り線" };
 	for (int i = 0; i < COLOURS; ++i)
 	{
 		Label(apszColour[i], i == 0 ? 0 : 10);
-		m_apColour[i] = new wxButton(this, ID_COLOUR + i, HsBlankLabel(), wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
+		m_apColour[i] = new wxButton(m_pPage, ID_COLOUR + i, HsBlankLabel(), wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
 		m_apColour[i]->SetMinSize(ConvertDialogToPixels(wxSize(14, 13)));
 		m_apColour[i]->SetMaxSize(ConvertDialogToPixels(wxSize(14, 13)));
 		pRow->Add(m_apColour[i], 0, wxALIGN_CENTRE_VERTICAL | wxLEFT, FromDIP(4));
@@ -381,7 +443,7 @@ wxSizer* CSetupGraphDlg::CreateStyleControls()
 	const auto	AddFontSize	= [this, pRow, &Label](const char* pszLabel, int nSize, int nGap)
 	{
 		Label(pszLabel, nGap);
-		wxComboBox*	pCombo	= new wxComboBox(this, wxID_ANY, wxString(), wxDefaultPosition,
+		wxComboBox*	pCombo	= new wxComboBox(m_pPage, wxID_ANY, wxString(), wxDefaultPosition,
 			wxSize(ConvertDialogToPixels(wxSize(29, 12)).x, -1));
 		for (const int nPoint : { 9, 10, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30 })
 		{
@@ -426,7 +488,7 @@ wxString CSetupGraphDlg::ItemText(int nChannel) const
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 void CSetupGraphDlg::CreateGrid()
 {
-	m_pGrid = new CHsDlgGrid(this, ID_GRID);
+	m_pGrid = new CHsDlgGrid(m_pPage, ID_GRID);
 	m_pGrid->Make(HS_CHART_SERIES, COLUMNS);
 	// 見出し---------------------------------------------------------------------------------------
 	const char*	const	apszTitle[COLUMNS]	=
@@ -467,6 +529,31 @@ void CSetupGraphDlg::CreateGrid()
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CSetupGraphDlg::FitGrid
+// [機能]	表の列の幅を内容に合わせる
+// [引数]	なし
+// [戻値]	なし
+// [備考]	タブがあると画面は「地震」タブの幅になるので、表の余りは「項目」の列に足す
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CSetupGraphDlg::FitGrid()
+{
+	m_pGrid->FitColumns();
+	if (!m_pBook)
+	{
+		return;
+	}
+	int	nExtra	= m_pGrid->GetClientSize().x - m_pGrid->GetRowLabelSize();
+	for (int i = 0; i < COLUMNS; ++i)
+	{
+		nExtra -= m_pGrid->GetColSize(i);
+	}
+	if (nExtra > 0)
+	{
+		m_pGrid->SetColSize(COL_ITEM, m_pGrid->GetColSize(COL_ITEM) + nExtra);
+	}
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 // [関数]	CSetupGraphDlg::LoadControls
 // [機能]	m_cfg の内容を画面の全部の欄に表示する
 // [引数]	なし
@@ -490,7 +577,7 @@ void CSetupGraphDlg::LoadControls()
 	{
 		ShowSeries(nRow);
 	}
-	m_pGrid->FitColumns();
+	FitGrid();
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -642,7 +729,7 @@ void CSetupGraphDlg::OnAutoScale()
 	{
 		ShowSeries(nRow);
 	}
-	m_pGrid->FitColumns();
+	FitGrid();
 	m_pGrid->ForceRefresh();
 	Apply();
 }
@@ -678,7 +765,7 @@ void CSetupGraphDlg::OnDistance()
 	{
 		ShowSeries(nRow);
 	}
-	m_pGrid->FitColumns();
+	FitGrid();
 	m_pGrid->ForceRefresh();
 }
 
@@ -757,6 +844,8 @@ bool CSetupGraphDlg::ReadSeries(int nRow, CHsLineChartCfg& series)
 	// 欄ごとの読み取りと範囲の確認-----------------------------------------------------------------
 	const auto	Cell	= [this, nRow](int nColumn) { return m_pGrid->GetCellValue(nRow, nColumn); };
 	series.m_bDisp = Cell(COL_DISP) == "1";
+	const int		nOldPos		= series.m_nDispST;
+	const int		nOldHeight	= series.m_nDispRNG;
 	const SField	aField[]	=
 	{
 		{ COL_WIDTH,	ReadInt(Cell(COL_WIDTH), 1, 100, series.m_nLineWidth),	"線幅は 1～100 の整数" },
@@ -766,6 +855,12 @@ bool CSetupGraphDlg::ReadSeries(int nRow, CHsLineChartCfg& series)
 		{ COL_POS,		ReadInt(Cell(COL_POS), 0, 100, series.m_nDispST),		"場所は 0～100 の整数" },
 		{ COL_HEIGHT,	ReadInt(Cell(COL_HEIGHT), 1, 100, series.m_nDispRNG),	"高さは 1～100 の整数" },
 	};
+	// 位置か高さを書き換えたら、細かい位置は使わない
+	if (series.m_nDispST != nOldPos || series.m_nDispRNG != nOldHeight)
+	{
+		series.m_dDispST	= -1.0;
+		series.m_dDispRNG	= -1.0;
+	}
 	// 最初の誤りを探す-----------------------------------------------------------------------------
 	const char*	pszError	= nullptr;
 	int			nColumn		= 0;
@@ -869,10 +964,14 @@ bool CSetupGraphDlg::ReadControls(CHsLineChartCfgArray& cfg)
 // [機能]	画面の内容を確認し、受け取る側へ文字の大きさと設定を渡す
 // [引数]	なし
 // [戻値]	true:反映した、false:誤りがある
-// [備考]	なし
+// [備考]	「地震」タブを表示中なら、その内容を反映する
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 bool CSetupGraphDlg::Apply()
 {
+	if (m_pBook && m_pBook->GetSelection() == 1)
+	{
+		return ApplySeismic();
+	}
 	CHsLineChartCfgArray	cfg;
 	// 画面、印刷、複写の順。単位は 1/10ポイント
 	wxComboBox* const	apCombo[]	= { m_pFontSize, m_pPrintFontSize, m_pClipFontSize };
@@ -898,6 +997,48 @@ bool CSetupGraphDlg::Apply()
 	m_target.SetClipFontSize(anSize[2]);
 	m_target.ApplyGraphCfg(m_cfg);
 	return true;
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CSetupGraphDlg::ShowSeismicTab
+// [機能]	「地震」タブの一覧を、まだなら作る
+// [引数]	なし
+// [戻値]	なし
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CSetupGraphDlg::ShowSeismicTab()
+{
+	m_pSeismic->Load();
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CSetupGraphDlg::ApplySeismic
+// [機能]	「地震」タブの指定を受け取る側へ渡し、「グラフ」タブを列の設定で読み直す
+// [引数]	なし
+// [戻値]	true:反映した(一覧がなければ何もせず true)、false:失敗か中止
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+bool CSetupGraphDlg::ApplySeismic()
+{
+	if (!m_pSeismic->IsLoaded())
+	{
+		return true;
+	}
+	wxWindow*	pFocus	= wxWindow::FindFocus();
+	const bool	bOk		= m_target.ApplySeismic(m_pSeismic->GetOption(), this);
+	if (bOk)
+	{
+		m_pSeismic->OnApplied();
+		m_cfg = m_target.GetSeismicDoc()->GetCfg();
+		LoadControls();
+		m_pGrid->ForceRefresh();
+	}
+	// 画面を切り替えるとグラフがフォーカスを取るので、戻す
+	if (pFocus && wxGetTopLevelParent(pFocus) == this)
+	{
+		pFocus->SetFocus();
+	}
+	return bOk;
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -968,6 +1109,10 @@ void CSetupGraphDlg::SetItem(int nRow, int nChannel)
 	}
 	const CHsScaleData&	channel	= m_data.GetChannel(nChannel);
 	CHsLineChartCfg&	series	= m_cfg[nRow + 1];
+	if (series.m_nChannel != nChannel)
+	{
+		series.m_nShift = 0;		// 別の地点かもしれないので、そろえない
+	}
 	series.m_nChannel	= nChannel;
 	series.m_strTag		= channel.GetTagName();
 	series.SetChannelRange(channel);
@@ -976,7 +1121,7 @@ void CSetupGraphDlg::SetItem(int nRow, int nChannel)
 	m_pGrid->SetCellValue(nRow, COL_FROM, ToText(series.m_dFrom, series.m_nDigit));
 	m_pGrid->SetCellValue(nRow, COL_TO, ToText(series.m_dTo, series.m_nDigit));
 	m_pGrid->SetCellValue(nRow, COL_TICK, ToText(series.m_dTick, series.m_nDigit));
-	m_pGrid->FitColumns();
+	FitGrid();
 	m_pGrid->ForceRefresh();
 }
 

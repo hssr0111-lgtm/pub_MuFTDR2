@@ -99,7 +99,7 @@ enum
 	ID_VIEW_STATUSBAR,							// ステータスバーの表示
 	ID_HELP_MANUAL,								// ヘルプ
 	ID_PLUGIN_INFO,								// プラグイン情報
-	ID_NEXT_PANE,								// F6 で2面の上下を移る
+	ID_NEXT_PANE,								// F6 で2面の上下、横分割の列を移る
 	ID_CHANNEL_EXT,								// チャンネルの拡張情報
 	ID_EVENT_LIST,								// イベント一覧
 	ID_EVENT_PREV,								// 前のイベント
@@ -109,6 +109,7 @@ enum
 	ID_EXT_SAVE_SVG,								// 詳細グラフを SVG で保存
 	ID_VIEW_SEISMIC,							// 地震波形の画面
 	ID_APPEND_BY_TIME,							// 時刻を合わせて一括追加
+	ID_VIEW_GRAPH_COLUMNS,						// 地震用の横分割の画面
 	ID_HISTORY_EMPTY,	// 履歴がないときの灰色の項目
 	// 履歴。種類ごとに HISTORY_MAX 個
 	ID_HISTORY_FIRST	= wxID_HIGHEST + 1000,									// 履歴の先頭のID

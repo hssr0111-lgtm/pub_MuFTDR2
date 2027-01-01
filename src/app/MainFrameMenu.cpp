@@ -633,6 +633,7 @@ void CMainFrame::AppendViewItems(wxMenu& menu, const char* pszDual)
 	menu.AppendCheckItem(ID_VIEW_GRAPH_EXT, U("詳細グラフ表示(&G)\tCtrl+D"));
 	menu.AppendCheckItem(ID_VIEW_GRAPH_LINE_EXT, U("読取り線詳細グラフ表示(&G)"));
 	menu.AppendCheckItem(ID_VIEW_GRAPH_DUAL, U(pszDual));
+	menu.AppendCheckItem(ID_VIEW_GRAPH_COLUMNS, U("グラフ横分割(地震)\tCtrl+K"));
 	menu.AppendCheckItem(ID_VIEW_SEISMIC, U("地震波形表示"));
 }
 

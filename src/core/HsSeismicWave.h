@@ -13,6 +13,7 @@
 #include "lib/base/HsArray.h"
 #include "lib/base/HsString.h"
 
+inline constexpr double		HS_KM_PER_DEG		= 6371.0 * (3.14159265358979323846 / 180.0);	// 地表の1度の長さ [km]
 inline constexpr int		HS_WAVE_NS			= 0;		// 成分の番号
 inline constexpr int		HS_WAVE_EW			= 1;
 inline constexpr int		HS_WAVE_UD			= 2;
@@ -46,6 +47,11 @@ struct HsWaveStation
 	double		dSSec		= -1.0;		// 同じくS波
 };
 typedef CHsArray<HsWaveStation>	CHsWaveStationArray;
+
+//	読込時に計算して加えたチャンネル(TAG が _ACC、_VEL、_DSP、_VACC、_INT で終わる)か
+bool	HsIsCalculatedTag(const CHsString& strTag);
+//	チャンネル nCh の拡張情報から、震源と震央距離を station に入れる。足りなければ bEvent は false のまま
+void	HsSetWaveEvent(const CHsDataMF& data, int nCh, HsWaveStation& station);
 
 //	3成分のそろう観測点を探し、震央距離の近い順に並べる(分からないものは後ろに、元の順で)。
 //	対象は、拡張情報に位置(lat、lon)か地点名(site)があり、単位が m/s か m/s2 か gal(加速度計)で、周波数が

@@ -226,6 +226,9 @@ void CHsLineChartCfgArray::LoadConfig(const CHsProfile& profile, const CHsDataMF
 			// 旧版の型は WORD
 			cfg.m_nDispST	= static_cast<uint16_t>(str.GetField('\t', 5).Int());
 			cfg.m_nDispRNG	= static_cast<uint16_t>(str.GetField('\t', 6).Int());
+			cfg.m_dDispST	= -1.0;
+			cfg.m_dDispRNG	= -1.0;
+			cfg.m_nShift	= 0;
 			// 色は「赤:緑:青」
 			const CHsString	strColor	= str.GetField('\t', 7);
 			cfg.m_dwColor	= (static_cast<uint32_t>(strColor.GetField(':', 0).Int() & 0xFF) << 16)

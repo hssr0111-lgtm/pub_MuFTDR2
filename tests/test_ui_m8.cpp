@@ -552,7 +552,7 @@ namespace
 		HS_CHECK(HasRun(edit, { "統計データ全コピー(&W)\tCtrl+W", "図としてコピー\tCtrl+J", "-", "行列名を含む(&I)", "-",
 			"貼り付け(&V)\tCtrl+V" }));
 		HS_CHECK(HasRun(view, { "情報表示(&I)\tCtrl+I", "結果表示(&R)\tCtrl+R", "グラフ表示(&G)\tCtrl+G",
-			"詳細グラフ表示(&G)\tCtrl+D", "読取り線詳細グラフ表示(&G)", "グラフ２面表示(&W)", "地震波形表示", "-" }));
+			"詳細グラフ表示(&G)\tCtrl+D", "読取り線詳細グラフ表示(&G)", "グラフ２面表示(&W)", "グラフ横分割(地震)\tCtrl+K", "地震波形表示", "-" }));
 
 		// データがないとき-------------------------------------------------------------------------
 		HS_CHECK(!Enabled(frame, ID_VIEW_GRAPH_EXT) && !Enabled(frame, ID_VIEW_GRAPH_LINE_EXT));

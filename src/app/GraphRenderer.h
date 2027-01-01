@@ -14,6 +14,7 @@
 #include <wx/string.h>
 
 #include "core/HsDispLimit.h"
+#include "core/HsSeismicLayout.h"
 #include "lib/HsMeas/HsDataMF.h"
 #include "lib/HsMeas/HsDateTime.h"
 #include "lib/HsMeas/HsLineChartCfg.h"
@@ -67,6 +68,7 @@ struct SRenderOption
 	bool				bKeepEnd	= false;			// nEnd がデータより後でも横軸の端にする(全域印刷)
 	bool				bLabelAtEdge	= false;		// 左下と右下の文字を枠の端にそろえる(画面)
 	const CHsDateTimeStyle*	pDateStyle	= nullptr;		// 左下と右下に日時も書くときの形式
+	const HsSeismicOverlay*	pOverlay	= nullptr;		// 横分割の、距離の目盛りと P波・S波の線
 };
 
 // 文字の高さ(文字そのものの高さ)を、描画先の画素数で指定する。
@@ -75,6 +77,8 @@ void HsSetPixelFont(wxDC& dc, wxFont font, int nPixel);
 
 //	位置の経過時間の文字列(%g)。隣の点と区別できる桁数にする
 wxString	HsTimeText(const CHsDataMF& data, int64_t nPos);
+//	P波の到着にそろえた位置の、到着からの秒(「-12.34 s」)。dRefPos は到着の画面の位置 [s]
+wxString	HsAlignedText(const CHsDataMF& data, int64_t nPos, double dRefPos);
 //	「日時  経過時間 単位[番号]」。pStyle がないか、日時が作れなければ日時を省く
 wxString	HsPositionText(const CHsDataMF& data, int64_t nPos, const CHsDateTimeStyle* pStyle);
 //	下部の帯の左右の端に「番号(経過時間 単位)」を書き、入れば後ろに日時を足す。中央には strCenter を書く。

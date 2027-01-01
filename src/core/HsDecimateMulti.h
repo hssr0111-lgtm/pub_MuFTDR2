@@ -15,9 +15,11 @@ struct HsDecimateJob
 	int				nCh		= -1;			// チャンネル番号
 	HsPlotColumn*	pOut	= nullptr;		// 出力先(nColumns 個)。ほかの指定と重ねない
 	bool			bOk		= false;		// 結果。HsDecimate の戻値と同じ
+	int64_t			nShift	= 0;			// 列の表示位置にこれを足した位置を集計する。データの外は数えない
 };
 
 //	pJobs の nJobs 個のチャンネルを、同じ範囲と列の数で間引く。結果は、1つずつ HsDecimate を呼ぶのと同じ。
+//	nShift のあるチャンネルは、列の区切りを保ったまま、nShift だけ後ろの点を集計する(点のない列は 0)。
 //	nThreads は 0 なら自動
 void	HsDecimateChannels(const CHsDataMF& data, HsDecimateJob* pJobs, int nJobs, int64_t nStart, int64_t nEnd,
 			int nColumns, const CHsDispLimit* pLimit = nullptr, bool bCorrect = true, int nThreads = 0);

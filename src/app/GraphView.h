@@ -140,6 +140,7 @@ private:
 	void	ShowMessage(const wxString& str);
 	void	RestoreMessage();							// ステータスバーのメッセージ欄を元の文字に戻す
 	wxString	PositionText(int64_t nPos) const;		// 「時刻 単位[番号]」
+	wxString	ValueText(const CHsLineChartCfg& series, int64_t nPos) const;	// 画面の位置の系列の値
 	void	ShowLineValues(int64_t nPos);				// 線の位置の値をメッセージ欄に出す
 	void	UpdateCursorShape(bool bModifier);			// 線の上なら、左右の矢印のカーソルにする
 	void	SetStatus(int nField, const wxString& str);	// ステータスバーの欄に出す

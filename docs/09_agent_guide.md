@@ -104,7 +104,7 @@ make test-linux-dbg
 | 編集、結合 | `hs_edit_test` |
 | テキスト、miniSEED、NetCDF | `hs_mf_txt_test`、`hs_mseed_test`、`hs_netcdf_test` |
 | 地震波の計算、観測点の表 | `hs_seismic`、`hs_mseed_calc`、`hs_station_table` |
-| 距離順の配置 | `hs_layout` |
+| 距離順の配置、地震の横分割 | `hs_layout`、`hs_seismic_layout`、`hs_ui_columns` |
 | グラフの描画 | `hs_render`、`hs_extgraph_golden`、`hs_print_test` |
 | 画面 | `hs_ui_*` |
 

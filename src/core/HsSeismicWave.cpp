@@ -31,7 +31,6 @@ namespace
 {
 	constexpr double	PI					= 3.14159265358979323846;
 	constexpr double	RAD					= PI / 180.0;
-	constexpr double	KM_PER_DEG			= 6371.0 * RAD;
 	constexpr double	NaN					= std::numeric_limits<double>::quiet_NaN();
 	constexpr double	AXIS_TOLERANCE		= 0.1;			// 元から N・E とみなす方位の差 [度]
 	constexpr double	MIN_DETERMINANT		= 0.05;			// 3方向が独立とみなす行列式の下限(直交なら 1)
@@ -115,20 +114,6 @@ namespace
 		const char	c	= strCha[2];
 		name.cComp	= c >= 'a' && c <= 'z' ? static_cast<char>(c - 'a' + 'A') : c;
 		return true;
-	}
-
-	// 読込時に計算して加えたチャンネルなら true
-	bool IsCalculated(const CHsString& strTag)
-	{
-		for (const char* psz : { "_ACC", "_VEL", "_DSP", "_VACC", "_INT" })
-		{
-			const int	nLen	= static_cast<int>(std::strlen(psz));
-			if (strTag.GetLength() >= nLen && strTag.Right(nLen).CompareNoCase(psz) == 0)
-			{
-				return true;
-			}
-		}
-		return false;
 	}
 
 	// チャンネルの周波数 [Hz]
@@ -270,7 +255,7 @@ namespace
 		}
 		station.bEvent		= true;
 		station.dDistKm		= dDist;
-		station.dDistDeg	= dDist / KM_PER_DEG;
+		station.dDistDeg	= dDist / HS_KM_PER_DEG;
 		station.dBaz		= dBaz;
 		station.dEventPos	= dEvent - dStart;
 		ext.GetReal("ev_depth", station.dDepthKm);
@@ -670,6 +655,44 @@ bool HsOrientMatrix(const double adAzimuth[3], const double adDip[3], double aad
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	HsIsCalculatedTag
+// [機能]	読込時に計算して加えたチャンネルの TAG かを調べる
+// [引数]	strTag	: TAG
+// [戻値]	true:計算して加えたチャンネル
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+bool HsIsCalculatedTag(const CHsString& strTag)
+{
+	for (const char* psz : { "_ACC", "_VEL", "_DSP", "_VACC", "_INT" })
+	{
+		const int	nLen	= static_cast<int>(std::strlen(psz));
+		if (strTag.GetLength() >= nLen && strTag.Right(nLen).CompareNoCase(psz) == 0)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	HsSetWaveEvent
+// [機能]	チャンネルの拡張情報から、震源と震央距離を入れる
+// [引数]	data	: データ
+//			nCh		: チャンネル番号(範囲内)
+//			station	: 出力先。足りなければ bEvent は false のまま
+// [戻値]	なし
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void HsSetWaveEvent(const CHsDataMF& data, int nCh, HsWaveStation& station)
+{
+	const CHsExtInfo&	ext		= data.GetChannel(nCh).GetExt();
+	double				dLat	= 0.0;
+	double				dLon	= 0.0;
+	const bool			bPlace	= ext.GetReal("lat", dLat) && ext.GetReal("lon", dLon);
+	SetEvent(data, ext, bPlace, dLat, dLon, station);
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 // [関数]	HsFindWaveStations
 // [機能]	3成分のそろう観測点を探し、震央距離の近い順に並べる
 // [引数]	data		: 対象のデータ
@@ -694,7 +717,7 @@ void HsFindWaveStations(const CHsDataMF& data, CHsWaveStationArray& aStation)
 			|| channel.GetUnit().CompareNoCase("m/s2") == 0 || channel.GetUnit().CompareNoCase("gal") == 0;
 		const bool			bPlace	= (channel.GetExt().GetReal("lat", dLat) && channel.GetExt().GetReal("lon", dLon))
 			|| (channel.GetExt().GetText("site", strSite) && !strSite.IsEmpty());
-		if (!bUnit || IsCalculated(channel.GetTagName()) || !bPlace || !ParseName(channel, name)
+		if (!bUnit || HsIsCalculatedTag(channel.GetTagName()) || !bPlace || !ParseName(channel, name)
 			|| !(ChannelRate(data, c) > 0.0))
 		{
 			continue;
@@ -762,10 +785,7 @@ void HsFindWaveStations(const CHsDataMF& data, CHsWaveStationArray& aStation)
 			double	aadMatrix[3][3];
 			station.bOriented = GetDirections(data, station.anCh, adAzimuth, adDip)
 				&& HsOrientMatrix(adAzimuth, adDip, aadMatrix);
-			double	dLat	= 0.0;
-			double	dLon	= 0.0;
-			const bool	bPlace	= first.GetExt().GetReal("lat", dLat) && first.GetExt().GetReal("lon", dLon);
-			SetEvent(data, first.GetExt(), bPlace, dLat, dLon, station);
+			HsSetWaveEvent(data, station.anCh[0], station);
 			if (aStation.Add(station) < 0)
 			{
 				return;

@@ -94,7 +94,7 @@ private:
 class CHsGraphPrintout : public CHsPrintout
 {
 public:
-	//	option の pLimit、bDelay、nFontSize(印刷用の大きさ)、pDateStyle を使う
+	//	option の pLimit、bDelay、nFontSize(印刷用の大きさ)、pDateStyle、pOverlay を使う
 	CHsGraphPrintout(const CHsDataMF& data, const CHsLineChartCfgArray& cfg, int64_t nStart, int64_t nEnd,
 		const SRenderOption& option, const wxString& strPath, bool bFull);
 
@@ -121,6 +121,8 @@ private:
 	bool					m_bFull;		// true:全域印刷
 	CHsDateTimeStyle		m_dateStyle;	// 日時の形式の複製
 	bool					m_bDate;		// true:下部に日時も書く
+	bool					m_bOverlay;		// true:重ねて描くものがある
+	HsSeismicOverlay		m_overlay;		// 重ねて描くものの複製
 };
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++

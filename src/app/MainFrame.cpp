@@ -14,6 +14,7 @@
 #include <wx/icon.h>
 #include <wx/iconbndl.h>
 #include <wx/listctrl.h>
+#include <wx/panel.h>
 #include <wx/simplebook.h>
 #include <wx/sizer.h>
 #include <wx/splitter.h>
@@ -27,6 +28,7 @@
 #include "CommandBar.h"
 #include "Dialogs.h"
 #include "PrintPreview.h"
+#include "Progress.h"
 #include "StatusBar.h"
 #include "UiHost.h"
 #include "WxText.h"
@@ -54,6 +56,7 @@ CMainFrame::CMainFrame(const wxString& strIniPath)
 	HsImportSetTimeZone(m_settings.m_strTimeZone.utf8_str());
 	HsImportSetOrder(SplitPluginOrder(m_settings.m_strPluginOrder));
 	m_doc.SetDistanceOption(m_settings.m_distance);
+	m_doc.SetSeismicOption(m_settings.m_seismicLayout);
 	RestoreFilterList();
 
 	// アイコン、メニュー、ツールバー、ステータスバー-----------------------------------------------
@@ -83,6 +86,15 @@ CMainFrame::CMainFrame(const wxString& strIniPath)
 	m_pSplitter->SetSashGravity(0.0);
 	m_pSplitter->SplitHorizontally(m_apGraph[GRAPH_UPPER], m_apGraph[GRAPH_LOWER]);
 	m_pSplitter->Bind(wxEVT_SPLITTER_DOUBLECLICKED, [](wxSplitterEvent& event) { event.Veto(); });
+	// 横分割。列は等しい幅で、使う列だけを表示する
+	m_pColumns	= new wxPanel(m_pBook);
+	wxBoxSizer*	pColumns	= new wxBoxSizer(wxHORIZONTAL);
+	for (int g = GRAPH_COL1; g <= GRAPH_COL4; ++g)
+	{
+		m_apGraph[g] = new CGraphView(m_pColumns, m_doc, m_settings, g);
+		pColumns->Add(m_apGraph[g], 1, wxEXPAND);
+	}
+	m_pColumns->SetSizer(pColumns);
 	CreateExtGraphs(strIniPath);
 	m_pSeismic	= new CSeismicView(m_pBook, m_doc, m_settings);
 	// ページの登録---------------------------------------------------------------------------------
@@ -93,6 +105,7 @@ CMainFrame::CMainFrame(const wxString& strIniPath)
 	m_pBook->AddPage(m_apExtGraph[0], U("詳細グラフ"));
 	m_pBook->AddPage(m_apExtGraph[1], U("読取り線詳細グラフ"));
 	m_pBook->AddPage(m_pSeismic, U("地震波形"));
+	m_pBook->AddPage(m_pColumns, U("グラフ横分割"));
 	AcceptDrop();
 	wxBoxSizer*	pSizer	= new wxBoxSizer(wxVERTICAL);
 	pSizer->Add(m_pBook, 1, wxEXPAND);
@@ -265,7 +278,12 @@ void CMainFrame::ToggleStatusBar()
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 void CMainFrame::ShowNextPane()
 {
-	const int	nGraph	= m_doc.GetActiveGraph() == GRAPH_UPPER ? GRAPH_LOWER : GRAPH_UPPER;
+	int	nGraph	= m_doc.GetActiveGraph() == GRAPH_UPPER ? GRAPH_LOWER : GRAPH_UPPER;
+	if (GetView() == VIEW_GRAPH_COLUMNS)
+	{
+		const int	nColumns	= std::max(m_doc.GetSeismicInfo().nColumns, 1);
+		nGraph = GRAPH_COL1 + (m_doc.GetActiveGraph() - GRAPH_COL1 + 1) % nColumns;
+	}
 	m_doc.SetActiveGraph(nGraph);
 	m_apGraph[nGraph]->SetFocus();
 }
@@ -382,7 +400,8 @@ EViewType CMainFrame::GetView() const
 // [機能]	画面を切り替える
 // [引数]	eView	: 表示する画面
 // [戻値]	なし
-// [備考]	データがないときは、情報の画面以外を選べない。地震波形は観測点がないと選べない
+// [備考]	データがないときは、情報の画面以外を選べない。地震波形は観測点がないと選べない。
+//			横分割は、位置のある観測点がないか、配置できなければ切り替えない
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 void CMainFrame::SwitchView(EViewType eView)
 {
@@ -391,6 +410,10 @@ void CMainFrame::SwitchView(EViewType eView)
 		return;
 	}
 	if (eView == VIEW_SEISMIC && !m_pSeismic->HasStations())
+	{
+		return;
+	}
+	if (eView == VIEW_GRAPH_COLUMNS && (!HsHasStationPosition(m_doc.GetData()) || !ArrangeColumns(this)))
 	{
 		return;
 	}
@@ -420,9 +443,9 @@ void CMainFrame::SwitchView(EViewType eView)
 	// 表示した画面の更新とフォーカス---------------------------------------------------------------
 	if (IsGraphView(eView))
 	{
-		// 旧版と同じく、切り替えたときは上の面を操作中にする。同じ画面を選び直したときは変えない
+		// 旧版と同じく、切り替えたときは上の面(横分割は左の列)を操作中にする。同じ画面を選び直したときは変えない
 		const int	nGraph	= eView == VIEW_GRAPH ? GRAPH_SINGLE
-			: eOld == VIEW_GRAPH_DUAL ? m_doc.GetActiveGraph() : GRAPH_UPPER;
+			: eOld == eView ? m_doc.GetActiveGraph() : eView == VIEW_GRAPH_COLUMNS ? GRAPH_COL1 : GRAPH_UPPER;
 		m_doc.SetActiveGraph(nGraph);
 		m_apGraph[nGraph]->SetFocus();
 	}
@@ -508,9 +531,136 @@ void CMainFrame::UpdateSeismic(unsigned nWhat)
 // [機能]	文書の変更の内容に応じて、各画面を描き直す
 // [引数]	nWhat	: 変更の内容。DOC_* の組み合わせ
 // [戻値]	なし
-// [備考]	DOC_DATA と DOC_VALUES は全体を更新して終わる
+// [備考]	なし
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 void CMainFrame::OnDocChanged(unsigned nWhat)
+{
+	if (nWhat & DOC_COLUMNS)
+	{
+		UpdateColumnViews();
+	}
+	UpdateViews(nWhat);
+	FollowColumns(nWhat);
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMainFrame::FollowColumns
+// [機能]	データを開き直したり点数やチャンネルを変えたりした後に、横分割の配置を合わせる
+// [引数]	nWhat	: 変更の内容。DOC_* の組み合わせ
+// [戻値]	なし
+// [備考]	表示中でなければ、次に切り替えたときに配置し直す
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CMainFrame::FollowColumns(unsigned nWhat)
+{
+	if (!(nWhat & (DOC_DATA | DOC_VALUES | DOC_STEPS | DOC_EDIT)) || !m_doc.HasData())
+	{
+		return;
+	}
+	if (GetView() == VIEW_GRAPH_COLUMNS)
+	{
+		if ((!m_doc.IsSeismicArranged() || m_doc.IsSeismicStale()) && !ArrangeColumns(this))
+		{
+			if (!m_doc.IsSeismicArranged())
+			{
+				SwitchView(VIEW_GRAPH);
+			}
+		}
+	}
+	else if (!m_doc.IsSeismicArranged() && HsIsColumnGraph(m_doc.GetActiveGraph()))
+	{
+		m_doc.SetActiveGraph(GRAPH_SINGLE);
+	}
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMainFrame::ArrangeColumns
+// [機能]	横分割を、まだ配置していないか古ければ、進捗を表示して配置する
+// [引数]	pParent	: 進捗の窓の親
+// [戻値]	true:配置した状態、false:中止か失敗(理由は知らせる)
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+bool CMainFrame::ArrangeColumns(wxWindow* pParent)
+{
+	EHsAnalResult	eResult	= EHsAnalResult::Ok;
+	{
+		CBusyFlag		busy(m_bBusy);
+		CProgressBox	progress(pParent, U("地震の横分割"), U("地点の最大値を計算中"), &CUiHost::OnAnalProgress);
+		eResult = m_doc.EnsureSeismicColumns(&progress);
+	}
+	if (eResult == EHsAnalResult::NoData || eResult == EHsAnalResult::NoMemory)
+	{
+		HsUi().Message(pParent, eResult == EHsAnalResult::NoData ? U("横に分けて表示できる地点がありません。")
+			: U("メモリが足りません。"), wxICON_EXCLAMATION);
+	}
+	return eResult == EHsAnalResult::Ok;
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMainFrame::ApplySeismic
+// [機能]	指定で横分割を配置し直して、表示する
+// [引数]	option	: 配置の指定
+//			pParent	: 進捗の窓の親
+// [戻値]	true:成功、false:中止か失敗(前の配置と指定のまま)
+// [備考]	指定は INI にも残す
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+bool CMainFrame::ApplySeismic(const HsSeismicLayoutOption& option, wxWindow* pParent)
+{
+	const HsSeismicLayoutOption	old	= m_doc.GetSeismicOption();
+	m_doc.SetSeismicOption(option);
+	EHsAnalResult	eResult	= EHsAnalResult::Ok;
+	{
+		CBusyFlag		busy(m_bBusy);
+		CProgressBox	progress(pParent, U("地震の横分割"), U("地点の最大値を計算中"), &CUiHost::OnAnalProgress);
+		eResult = m_doc.BuildSeismicColumns(&progress);
+	}
+	if (eResult != EHsAnalResult::Ok)
+	{
+		m_doc.SetSeismicOption(old);
+		if (eResult != EHsAnalResult::Canceled)
+		{
+			HsUi().Message(pParent, eResult == EHsAnalResult::NoData ? U("横に分けて表示できる地点がありません。")
+				: U("メモリが足りません。"), wxICON_EXCLAMATION);
+		}
+		return false;
+	}
+	m_settings.m_seismicLayout = m_doc.GetSeismicOption();
+	SwitchView(VIEW_GRAPH_COLUMNS);
+	return true;
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMainFrame::UpdateColumnViews
+// [機能]	横分割の、使う列だけを表示する
+// [引数]	なし
+// [戻値]	なし
+// [備考]	地点がなくても左の列は表示する
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CMainFrame::UpdateColumnViews()
+{
+	const int	nColumns	= std::max(m_doc.GetSeismicInfo().nColumns, 1);
+	for (int g = GRAPH_COL1; g <= GRAPH_COL4; ++g)
+	{
+		m_apGraph[g]->Show(g - GRAPH_COL1 < nColumns);
+	}
+	m_pColumns->Layout();
+	if (HsIsColumnGraph(m_doc.GetActiveGraph()) && m_doc.GetActiveGraph() - GRAPH_COL1 >= nColumns)
+	{
+		m_doc.SetActiveGraph(GRAPH_COL1);
+		if (GetView() == VIEW_GRAPH_COLUMNS)
+		{
+			m_apGraph[GRAPH_COL1]->SetFocus();
+		}
+	}
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMainFrame::UpdateViews
+// [機能]	文書の変更の内容に応じて、各画面を描き直す
+// [引数]	nWhat	: 変更の内容。DOC_* の組み合わせ
+// [戻値]	なし
+// [備考]	DOC_DATA と DOC_VALUES は全体を更新して終わる
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CMainFrame::UpdateViews(unsigned nWhat)
 {
 	if (nWhat & DOC_MODIFIED)
 	{

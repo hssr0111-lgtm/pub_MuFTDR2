@@ -212,6 +212,7 @@ CHsPrintout* CMainFrame::NewPrintout()
 	option.bDelay		= m_doc.IsDelayEnabled();
 	option.nFontSize	= m_settings.m_nPrintFontSize;
 	option.pDateStyle	= &m_settings.m_dateStyle;
+	option.pOverlay		= m_doc.GetSeismicOverlay(m_doc.GetActiveGraph());
 	return new CHsGraphPrintout(m_doc.GetData(), m_doc.GetCfg(), m_doc.GetStart(), m_doc.GetEnd(), option, strPath,
 		m_abPrintAll[m_doc.GetActiveGraph()]);
 }
@@ -302,6 +303,7 @@ void CMainFrame::CopyPicture()
 		option.pLimit		= &m_doc.GetDispLimit();
 		option.bDelay		= m_doc.IsDelayEnabled();
 		option.nFontSize	= m_settings.m_nClipFontSize;
+		option.pOverlay		= m_doc.GetSeismicOverlay(m_doc.GetActiveGraph());
 		HsCopyGraphPicture(this, m_doc.GetData(), m_doc.GetCfg(), m_doc.GetStart(), m_doc.GetEnd(), option);
 	}
 }

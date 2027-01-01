@@ -65,6 +65,19 @@ namespace
 	constexpr char	KEY_RUN_ON_LOAD[]	= "Run On Load";
 	constexpr char	KEY_TARGET[]		= "Target";
 	constexpr char	KEY_MAX_LINES[]		= "Max Lines";
+	// 地震用の横分割の指定(旧版にはない)。Items と Heights は、項目の順に1文字ずつ
+	constexpr char	SEC_LAYOUT[]		= "Seismic Layout";
+	constexpr char	KEY_ITEMS[]			= "Items";
+	constexpr char	KEY_HEIGHTS[]		= "Heights";
+	constexpr char	KEY_ARRANGE[]		= "Arrange";
+	constexpr char	KEY_ORDER_BY[]		= "Order";
+	constexpr char	KEY_SCALE[]			= "Scale";
+	constexpr char	KEY_TIME_AXIS[]		= "Time Axis";
+	constexpr char	KEY_LAYOUT_COLUMNS[]	= "Columns";
+	constexpr char	KEY_ROWS[]			= "Rows";
+	constexpr char	KEY_PROPORTIONAL[]	= "Proportional";
+	constexpr char	KEY_WAVE_HEIGHT[]	= "Wave Height";
+	constexpr char	KEY_TRAVEL[]		= "Travel Time";
 	// スペクトルの図の書式(旧版にはない)。フォントのキーは、前に Value、Label、Legend、Caption を付ける
 	constexpr char	SEC_SPECTRUM[]		= "Spectrum Picture";
 	constexpr char	KEY_LINE_WIDTH[]	= "LineWidth";
@@ -255,6 +268,42 @@ void CAppSettings::Load()
 	{
 		m_distance.nMaxLines = nLines;
 	}
+	// 地震用の横分割。使えない値は既定のまま=======================================================
+	const CHsString	strItems	= profile.GetString(SEC_LAYOUT, KEY_ITEMS);
+	const CHsString	strHeights	= profile.GetString(SEC_LAYOUT, KEY_HEIGHTS);
+	for (int n = 0; n < HS_LAYOUT_ITEMS; ++n)
+	{
+		const char	cItem	= n < strItems.GetLength() ? strItems[n] : '\0';
+		if (cItem == '0' || cItem == '1')
+		{
+			m_seismicLayout.abItem[n] = cItem == '1';
+		}
+		const int	nHeight	= n < strHeights.GetLength() ? strHeights[n] - '0' : 0;
+		if (nHeight >= 1 && nHeight <= HS_LAYOUT_WEIGHT_MAX)
+		{
+			m_seismicLayout.anHeight[n] = nHeight;
+		}
+	}
+	// 範囲の中の整数を1つ読む
+	const auto	ReadChoice	= [&profile](const char* pszKey, int nMin, int nMax, int nDefault)
+	{
+		const int	n	= profile.GetInt(SEC_LAYOUT, pszKey, nDefault);
+		return n >= nMin && n <= nMax ? n : nDefault;
+	};
+	HsSeismicLayoutOption&	layout	= m_seismicLayout;
+	layout.eArrange		= static_cast<EHsLayoutArrange>(ReadChoice(KEY_ARRANGE, 0,
+		static_cast<int>(EHsLayoutArrange::Block), static_cast<int>(layout.eArrange)));
+	layout.eOrder		= static_cast<EHsLayoutOrder>(ReadChoice(KEY_ORDER_BY, 0,
+		static_cast<int>(EHsLayoutOrder::MaxAcc), static_cast<int>(layout.eOrder)));
+	layout.eScale		= static_cast<EHsLayoutScale>(ReadChoice(KEY_SCALE, 0,
+		static_cast<int>(EHsLayoutScale::Each), static_cast<int>(layout.eScale)));
+	layout.eTime		= static_cast<EHsLayoutTime>(ReadChoice(KEY_TIME_AXIS, 0,
+		static_cast<int>(EHsLayoutTime::PWave), static_cast<int>(layout.eTime)));
+	layout.nColumns		= ReadChoice(KEY_LAYOUT_COLUMNS, 1, HS_LAYOUT_COLUMNS, layout.nColumns);
+	layout.nRows		= ReadChoice(KEY_ROWS, 1, HS_LAYOUT_ROWS_MAX, layout.nRows);
+	layout.nWaveHeight	= ReadChoice(KEY_WAVE_HEIGHT, HS_LAYOUT_WAVE_MIN, HS_LAYOUT_WAVE_MAX, layout.nWaveHeight);
+	profile.GetB(SEC_LAYOUT, KEY_PROPORTIONAL, layout.bProportional);
+	profile.GetB(SEC_LAYOUT, KEY_TRAVEL, layout.bTravel);
 	// スペクトルの図の書式。使えない値は既定のまま=================================================
 	ReadPictureFont(profile, "Value", m_spectrumPic.fontValue);
 	ReadPictureFont(profile, "Label", m_spectrumPic.fontLabel);
@@ -420,6 +469,25 @@ bool CAppSettings::Save() const
 	profile.SetB(SEC_DISTANCE, KEY_RUN_ON_LOAD, m_distance.bAuto);
 	profile.Set(SEC_DISTANCE, KEY_TARGET, static_cast<int>(m_distance.eTarget));
 	profile.Set(SEC_DISTANCE, KEY_MAX_LINES, m_distance.nMaxLines);
+	// 地震用の横分割の指定-------------------------------------------------------------------------
+	CHsString	strItems;
+	CHsString	strHeights;
+	for (int n = 0; n < HS_LAYOUT_ITEMS; ++n)
+	{
+		strItems	+= m_seismicLayout.abItem[n] ? '1' : '0';
+		strHeights	+= static_cast<char>('0' + m_seismicLayout.anHeight[n]);
+	}
+	profile.WriteString(SEC_LAYOUT, KEY_ITEMS, strItems);
+	profile.WriteString(SEC_LAYOUT, KEY_HEIGHTS, strHeights);
+	profile.Set(SEC_LAYOUT, KEY_ARRANGE, static_cast<int>(m_seismicLayout.eArrange));
+	profile.Set(SEC_LAYOUT, KEY_ORDER_BY, static_cast<int>(m_seismicLayout.eOrder));
+	profile.Set(SEC_LAYOUT, KEY_SCALE, static_cast<int>(m_seismicLayout.eScale));
+	profile.Set(SEC_LAYOUT, KEY_TIME_AXIS, static_cast<int>(m_seismicLayout.eTime));
+	profile.Set(SEC_LAYOUT, KEY_LAYOUT_COLUMNS, m_seismicLayout.nColumns);
+	profile.Set(SEC_LAYOUT, KEY_ROWS, m_seismicLayout.nRows);
+	profile.SetB(SEC_LAYOUT, KEY_PROPORTIONAL, m_seismicLayout.bProportional);
+	profile.Set(SEC_LAYOUT, KEY_WAVE_HEIGHT, m_seismicLayout.nWaveHeight);
+	profile.SetB(SEC_LAYOUT, KEY_TRAVEL, m_seismicLayout.bTravel);
 	// スペクトルの図の書式-------------------------------------------------------------------------
 	const auto	WriteFont	= [&profile, &Write](const char* pszHead, const CHsGraphFont& font)
 	{

@@ -104,8 +104,9 @@ EHsImportResult CMuFTDRDoc::Load(const char* pszUtf8Path, IHsProgress* pProgress
 void CMuFTDRDoc::InitLoaded()
 {
 	// 面ごとの表示設定と表示範囲-------------------------------------------------------------------
-	for (SGraphState& graph : m_aGraph)
+	for (int g = 0; g < GRAPH_COL1; ++g)
 	{
+		SGraphState&	graph	= m_aGraph[g];
 		AssignCfg(graph);
 		graph.nStart	= 0;
 		graph.nEnd		= GetLast();
@@ -119,6 +120,7 @@ void CMuFTDRDoc::InitLoaded()
 		graph.nOldStart	= 0;
 		graph.nOldEnd	= 0;
 	}
+	ResetColumns();
 	// 読み取り線、解析の結果、保存の設定の初期化---------------------------------------------------
 	m_lines.RemoveAll();
 	m_nClipStart	= 0;
@@ -260,6 +262,7 @@ void CMuFTDRDoc::Clear()
 		graph.nOldStart	= 0;
 		graph.nOldEnd	= 0;
 	}
+	ResetColumns();
 	m_nClipStart	= 0;
 	m_nClipEnd		= 0;
 	m_bClipStat		= false;
@@ -306,17 +309,178 @@ void CMuFTDRDoc::TouchGraphs()
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMuFTDRDoc::ResetColumns
+// [機能]	列の面を、配置していない状態にする
+// [引数]	なし
+// [戻値]	なし
+// [備考]	線は全部表示しない。全体の設定とX軸の単位は残し、範囲は全体にする。自動の配置はしない
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+void CMuFTDRDoc::ResetColumns()
+{
+	for (int g = GRAPH_COL1; g <= GRAPH_COL4; ++g)
+	{
+		SGraphState&	graph	= m_aGraph[g];
+		graph.nStart	= 0;
+		graph.nEnd		= GetLast();
+		graph.nOldStart	= 0;
+		graph.nOldEnd	= 0;
+		if (HasData())
+		{
+			graph.cfg.AssignChannels(m_data);
+			UpdateAxisX(graph);
+		}
+		for (int i = 1; i <= HS_CHART_SERIES && i < graph.cfg.GetSize(); ++i)
+		{
+			graph.cfg[i].m_bDisp	= false;
+			graph.cfg[i].m_nShift	= 0;
+		}
+		m_aOverlay[g - GRAPH_COL1] = HsSeismicOverlay();
+	}
+	m_seismicInfo	= HsSeismicLayoutInfo();
+	m_bColumns		= false;
+	m_bStale		= false;
+	m_bPoints		= false;
+	m_aPoint.RemoveAll();
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMuFTDRDoc::LoadSeismicPoints
+// [機能]	地点の一覧と最大値を求める。求めてあれば何もしない
+// [引数]	pProgress	: 進み具合の表示と中止。nullptr は通知しない
+// [戻値]	Ok、Canceled、NoMemory、データがなければ NoData
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+EHsAnalResult CMuFTDRDoc::LoadSeismicPoints(IHsProgress* pProgress)
+{
+	if (!HasData())
+	{
+		return EHsAnalResult::NoData;
+	}
+	if (m_bPoints)
+	{
+		return EHsAnalResult::Ok;
+	}
+	CHsLayoutPointArray	aPoint;
+	if (!HsFindLayoutPoints(m_data, aPoint))
+	{
+		return EHsAnalResult::NoMemory;
+	}
+	const EHsAnalResult	eResult	= HsCalcLayoutPeaks(m_data, aPoint, pProgress);
+	if (eResult == EHsAnalResult::Ok)
+	{
+		m_aPoint	= std::move(aPoint);
+		m_bPoints	= true;
+	}
+	return eResult;
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMuFTDRDoc::BuildSeismicColumns
+// [機能]	地震用の横分割の配置をして、列の面に入れる
+// [引数]	pProgress	: 進み具合の表示と中止
+// [戻値]	Ok 以外では何も変えない
+// [備考]	線の色と太さは1面のグラフから。全体の設定とX軸は、配置済みなら左端の列から、まだなら1面のグラフから。
+//			配置済みなら表示範囲を保ち、まだなら全体にする
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+EHsAnalResult CMuFTDRDoc::BuildSeismicColumns(IHsProgress* pProgress)
+{
+	const EHsAnalResult	eResult	= LoadSeismicPoints(pProgress);
+	if (eResult != EHsAnalResult::Ok)
+	{
+		return eResult;
+	}
+	if (m_aPoint.IsEmpty())
+	{
+		return EHsAnalResult::NoData;
+	}
+	// 設定の元-------------------------------------------------------------------------------------
+	const CHsLineChartCfgArray&	single	= m_aGraph[GRAPH_SINGLE].cfg;
+	CHsLineChartCfgArray		base	= single;
+	if (m_bColumns)
+	{
+		const CHsLineChartCfgArray&	column	= m_aGraph[GRAPH_COL1].cfg;
+		base[HS_CHART_X]		= column[HS_CHART_X];
+		base.m_dwColorBG		= column.m_dwColorBG;
+		base.m_dwColorText		= column.m_dwColorText;
+		base.m_dwColorGrid		= column.m_dwColorGrid;
+		base.m_dwColorReadLine	= column.m_dwColorReadLine;
+		base.m_nLegendMode		= column.m_nLegendMode;
+		base.m_bLockXScale		= column.m_bLockXScale;
+	}
+	HsSeismicLayoutResult	result;
+	if (!HsBuildSeismicLayout(m_data, m_aPoint, m_seismic, base, result))
+	{
+		return EHsAnalResult::NoMemory;
+	}
+	// 反映-----------------------------------------------------------------------------------------
+	const int64_t	nStart		= m_bColumns ? m_aGraph[GRAPH_COL1].nStart : 0;
+	const int64_t	nEnd		= m_bColumns ? m_aGraph[GRAPH_COL1].nEnd : GetLast();
+	const bool		bColumns	= m_bColumns;
+	for (int g = GRAPH_COL1; g <= GRAPH_COL4; ++g)
+	{
+		SGraphState&	graph	= m_aGraph[g];
+		graph.cfg				= result.acfg[g - GRAPH_COL1];
+		graph.cfg.m_bLockScale	= single.m_bLockScale;
+		graph.nStart			= nStart;
+		graph.nEnd				= nEnd;
+		if (!bColumns)
+		{
+			graph.nOldStart	= 0;
+			graph.nOldEnd	= 0;
+		}
+		UpdateAxisX(graph);
+		++graph.nRevision;
+		m_aOverlay[g - GRAPH_COL1] = std::move(result.aOverlay[g - GRAPH_COL1]);
+	}
+	m_seismicInfo	= std::move(result.info);
+	m_seismic.nPage	= m_seismicInfo.nPage;
+	m_bColumns		= true;
+	m_bStale		= false;
+	Notify(DOC_GRAPH | DOC_COLUMNS);
+	return EHsAnalResult::Ok;
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+// [関数]	CMuFTDRDoc::GetSeismicOverlay
+// [機能]	面に重ねて描くものを返す
+// [引数]	nGraph	: 面の番号(GRAPH_～)
+// [戻値]	列の面で、描くものがあればそれ。なければ nullptr
+// [備考]	なし
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+const HsSeismicOverlay* CMuFTDRDoc::GetSeismicOverlay(int nGraph) const
+{
+	if (!HsIsColumnGraph(nGraph) || !m_bColumns)
+	{
+		return nullptr;
+	}
+	const HsSeismicOverlay&	overlay	= m_aOverlay[nGraph - GRAPH_COL1];
+	return overlay.axis.bUse || !overlay.aMark.IsEmpty() || overlay.bAligned ? &overlay : nullptr;
+}
+
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 // [関数]	CMuFTDRDoc::SetRange
 // [機能]	操作中の面の表示範囲を変えて知らせる
 // [引数]	nStart		: 最初のデータ番号
 //			nEnd		: 最後のデータ番号(範囲に含む)
 //			bRemember	: true:変更前の範囲を「前の表示」にする
 // [戻値]	なし
-// [備考]	なし
+// [備考]	横分割の列の面は、4列とも同じにする
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 void CMuFTDRDoc::SetRange(int64_t nStart, int64_t nEnd, bool bRemember)
 {
-	if (ChangeRange(Active(), nStart, nEnd, bRemember))
+	bool	bChanged	= false;
+	if (HsIsColumnGraph(m_nActive))
+	{
+		for (int g = GRAPH_COL1; g <= GRAPH_COL4; ++g)
+		{
+			bChanged = ChangeRange(m_aGraph[g], nStart, nEnd, bRemember) || bChanged;
+		}
+	}
+	else
+	{
+		bChanged = ChangeRange(Active(), nStart, nEnd, bRemember);
+	}
+	if (bChanged)
 	{
 		Notify(DOC_GRAPH);
 	}
@@ -417,6 +581,15 @@ void CMuFTDRDoc::ApplyCfg(const CHsLineChartCfgArray& cfg)
 	graph.bArranged	= false;		// 利用者の設定になった
 	SetLockScale(true);
 	const CHsLineChartCfg&	cfgX	= graph.cfg[HS_CHART_X];
+	// 横分割の列は、X軸の設定を全部の列に写す
+	if (HsIsColumnGraph(m_nActive))
+	{
+		for (int g = GRAPH_COL1; g <= GRAPH_COL4; ++g)
+		{
+			m_aGraph[g].cfg[HS_CHART_X] = cfgX;
+			++m_aGraph[g].nRevision;
+		}
+	}
 	// 時間と番号の往復は切り捨てでずれるので、変わっていなければ範囲は動かさない
 	if (cfgX.m_nChannel != cfgOld.m_nChannel || cfgX.m_dFrom != cfgOld.m_dFrom || cfgX.m_dTo != cfgOld.m_dTo)
 	{
@@ -553,6 +726,7 @@ EHsCalcResult CMuFTDRDoc::RunFormula(int64_t nStart, int64_t nEnd, IHsProgress* 
 	// 式の誤りでも、出力のチャンネルは追加されている
 	if (eResult != EHsCalcResult::Canceled && eResult != EHsCalcResult::NoMemory && eResult != EHsCalcResult::NoData)
 	{
+		m_bPoints = false;
 		TouchGraphs();
 		Notify(DOC_VALUES);
 	}
@@ -573,6 +747,7 @@ EHsAnalResult CMuFTDRDoc::ApplyFilter(const HsFilterParam& param, const char* ps
 	const EHsAnalResult	eResult	= HsApplyFilter(m_data, param, pszNewTag, pProgress);
 	if (eResult == EHsAnalResult::Ok)
 	{
+		m_bPoints = false;
 		TouchGraphs();
 		Notify(DOC_VALUES);
 	}
@@ -593,6 +768,7 @@ EHsAnalResult CMuFTDRDoc::RunFilterList(IHsProgress* pProgress, CHsString& strEr
 	const EHsAnalResult	eResult	= HsRunFilterList(m_data, m_anal.filterList, pProgress, nDone, strError);
 	if (nDone > 0)
 	{
+		m_bPoints = false;
 		TouchGraphs();
 		Notify(DOC_VALUES);
 	}
@@ -765,6 +941,11 @@ void CMuFTDRDoc::EditFileInfo(EHsFileItem eItem, const char* pszText)
 		SetModified(true);
 	}
 	// 開始日時は、結果の表とグラフの日時にも使う
+	if (bChanged && eItem == EHsFileItem::StartTime)
+	{
+		m_bPoints	= false;
+		m_bStale	= true;
+	}
 	Notify(bChanged && eItem == EHsFileItem::StartTime ? DOC_EDIT | DOC_TABLE | DOC_INTEG | DOC_GRAPH : DOC_EDIT);
 }
 
@@ -815,6 +996,7 @@ void CMuFTDRDoc::EditChannelInfo(int nCh, EHsChannelItem eItem, const char* pszT
 		&& now.GetDigit() == old.GetDigit() && now.GetDelay() == old.GetDelay());
 	if (bChanged)
 	{
+		m_bPoints = false;
 		SetModified(true);
 	}
 	// 軸の範囲の更新と知らせ-----------------------------------------------------------------------
@@ -822,6 +1004,11 @@ void CMuFTDRDoc::EditChannelInfo(int nCh, EHsChannelItem eItem, const char* pszT
 	if (bSteps)
 	{
 		ClampRanges();
+	}
+	// 点数かチャンネルの分類が変わると、横分割の配置は古くなる
+	if (bSteps || (bChanged && (eItem == EHsChannelItem::TagName || eItem == EHsChannelItem::Unit)))
+	{
+		m_bStale = true;
 	}
 	if (bScale)
 	{
@@ -854,6 +1041,8 @@ bool CMuFTDRDoc::ChangeSamplingRate(int nType, float fRate)
 	}
 	if (nType != nOldType || fRate != fOldRate)
 	{
+		m_bPoints	= false;
+		m_bStale	= true;
 		SetModified(true);
 	}
 	const bool	bSteps	= m_data.GetSteps() != nSteps;
@@ -880,6 +1069,8 @@ void CMuFTDRDoc::SetChannelExt(int nCh, const CHsExtInfo& ext)
 	if (nCh >= 0 && nCh < m_data.GetChannels() && m_data.GetChannel(nCh).GetExt() != ext
 		&& m_data.SetChannelExt(nCh, ext))
 	{
+		m_bPoints	= false;
+		m_bStale	= true;
 		SetModified(true);
 	}
 }
@@ -1077,6 +1268,17 @@ void CMuFTDRDoc::ShiftChannels(int nAt, int nCount, int nChannels)
 			}
 		}
 	}
+	for (HsSeismicOverlay& overlay : m_aOverlay)
+	{
+		for (int64_t i = 0; i < overlay.aMark.GetSize(); ++i)
+		{
+			HsTravelMark&	mark	= overlay.aMark[i];
+			for (int k = 0; k < mark.nCount; ++k)
+			{
+				Shift(mark.anChannel[k]);
+			}
+		}
+	}
 	Shift(m_anal.filter.nChannel);
 	Shift(m_anal.histX.nChannel);
 	Shift(m_anal.histY.nChannel);
@@ -1195,6 +1397,8 @@ void CMuFTDRDoc::NotifyEdited()
 	{
 		UpdateAxisX(graph);
 	}
+	m_bPoints	= false;
+	m_bStale	= true;
 	TouchGraphs();
 	SetModified(true);
 	DropStaleEvents();		// 表は DOC_VALUES で作り直す

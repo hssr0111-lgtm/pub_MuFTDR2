@@ -24,6 +24,7 @@
 class CHsPreviewPanel;
 class CHsStatusBar;
 class wxMenu;
+class wxPanel;
 class wxSimplebook;
 class wxSplitterWindow;
 
@@ -39,6 +40,7 @@ enum EViewType
 	VIEW_GRAPH_EXT,			// 詳細グラフ
 	VIEW_GRAPH_LINE_EXT,	// 読取り線詳細グラフ
 	VIEW_SEISMIC,			// 地震波形
+	VIEW_GRAPH_COLUMNS,		// 地震用の横分割
 };
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -60,7 +62,10 @@ public:
 	// 表示中の画面
 	EViewType			GetView() const;
 	//	通常グラフ(読み取り線や範囲のコマンドが使える画面)か
-	static bool			IsGraphView(EViewType eView)	{ return eView == VIEW_GRAPH || eView == VIEW_GRAPH_DUAL;	}
+	static bool			IsGraphView(EViewType eView)
+	{
+		return eView == VIEW_GRAPH || eView == VIEW_GRAPH_DUAL || eView == VIEW_GRAPH_COLUMNS;
+	}
 	//	詳細グラフか
 	static bool			IsExtView(EViewType eView)		{ return eView == VIEW_GRAPH_EXT || eView == VIEW_GRAPH_LINE_EXT;	}
 	// 文書と各画面の参照
@@ -176,6 +181,14 @@ private:
 	void				ShowDataSize();
 	// 文書の変更の通知。nWhat は DOC_* の組み合わせ
 	void				OnDocChanged(unsigned nWhat) override;
+	void				UpdateViews(unsigned nWhat);		// 変更の内容を各画面に伝える
+	//	データの変更に、横分割の配置を合わせる
+	void				FollowColumns(unsigned nWhat);
+	//	横分割を、まだか古ければ配置する。pParent は進捗の窓の親。できなければ理由を知らせて false
+	bool				ArrangeColumns(wxWindow* pParent);
+	void				UpdateColumnViews();				// 使う列だけを表示する
+	CMuFTDRDoc*			GetSeismicDoc() override			{ return &m_doc;	}
+	bool				ApplySeismic(const HsSeismicLayoutOption& option, wxWindow* pParent) override;
 	//	地震波形の画面に変更を伝える。表示中で観測点がなくなったら、ほかの画面へ移る
 	void				UpdateSeismic(unsigned nWhat);
 	//	全部の面のスクロールバーを合わせて描き直す
@@ -205,7 +218,7 @@ private:
 	void				ToggleSingle();
 	void				ToggleToolBar();
 	void				ToggleStatusBar();
-	void				ShowNextPane();		// 2面の、もう一方の面へ
+	void				ShowNextPane();		// 2面の、もう一方の面へ。横分割は次の列へ
 	void				ToggleDispLimit();
 	void				ToggleHorizontal();
 	void				ToggleShowSelected();
@@ -423,6 +436,7 @@ private:
 	CResultView*		m_pResult	= nullptr;		// 結果の画面
 	wxSplitterWindow*	m_pSplitter	= nullptr;		// 2面の上下
 	CGraphView*			m_apGraph[GRAPH_COUNT]	= {};	// グラフの面
+	wxPanel*			m_pColumns	= nullptr;		// 横分割の列を並べる窓
 	CExtGraphView*		m_apExtGraph[2]	= {};			// 詳細、読取り線詳細
 	CSeismicView*		m_pSeismic	= nullptr;		// 地震波形の画面
 	// 詳細グラフの2つの表示で共有する

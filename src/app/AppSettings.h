@@ -10,6 +10,7 @@
 #include <wx/string.h>
 
 #include "core/HsDistanceLayout.h"
+#include "core/HsSeismicLayout.h"
 #include "core/HsSeismicWave.h"
 #include "lib/HsGraph/HsExtGraph.h"
 #include "lib/HsMeas/HsDateTime.h"
@@ -114,6 +115,7 @@ public:
 	wxString				m_strPluginOrder;				// プラグインを試す順(識別名を , で区切る)。空は初めの順
 	CHsDateTimeStyle		m_dateStyle;					// 日時の表示の形式
 	HsDistanceOption		m_distance;						// 距離順の配置の指定
+	HsSeismicLayoutOption	m_seismicLayout;				// 地震用の横分割の指定(ページと外した地点は残さない)
 	SSpectrumPictureStyle	m_spectrumPic;					// スペクトルの図の書式
 	HsWaveSetting			m_seismic;						// 地震波形の画面の条件
 

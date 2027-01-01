@@ -60,6 +60,17 @@ namespace
 		}
 		return HsDecimate(data, nCh, nFirst, nNext, 1, pOut, pLimit, bCorrect);
 	}
+
+	// ずらした1列分を、データの中に収めて集計する
+	bool DecimateShifted(const CHsDataMF& data, const HsDecimateJob& job, int64_t nStart, int64_t nCount, int nColumns,
+		int64_t nColumn, const CHsDispLimit* pLimit, bool bCorrect)
+	{
+		const int64_t	nSteps	= data.GetSteps();
+		const int64_t	nFirst	= ColumnStart(nStart, nCount, nColumns, nColumn) + job.nShift;
+		const int64_t	nNext	= ColumnStart(nStart, nCount, nColumns, nColumn + 1) + job.nShift;
+		return DecimateColumn(data, job.nCh, std::clamp<int64_t>(nFirst, 0, nSteps),
+			std::clamp<int64_t>(nNext, 0, nSteps), pLimit, bCorrect, job.pOut + nColumn);
+	}
 }
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -90,7 +101,19 @@ void HsDecimateChannels(const CHsDataMF& data, HsDecimateJob* pJobs, int nJobs, 
 	{
 		for (int i = 0; i < nJobs; ++i)
 		{
-			pJobs[i].bOk = HsDecimate(data, pJobs[i].nCh, nStart, nEnd, nColumns, pJobs[i].pOut, pLimit, bCorrect);
+			HsDecimateJob&	job	= pJobs[i];
+			if (job.nShift == 0 || !bRange || nColumns <= 0 || job.pOut == nullptr)
+			{
+				job.bOk = job.nShift == 0
+					&& HsDecimate(data, job.nCh, nStart, nEnd, nColumns, job.pOut, pLimit, bCorrect);
+				continue;
+			}
+			HsPlotColumn	col;
+			job.bOk = HsDecimate(data, job.nCh, nStart, nStart + 1, 1, &col, pLimit, bCorrect);
+			for (int c = 0; job.bOk && c < nColumns; ++c)
+			{
+				DecimateShifted(data, job, nStart, nCount, nColumns, c, pLimit, bCorrect);
+			}
 		}
 		return;
 	}
@@ -105,17 +128,29 @@ void HsDecimateChannels(const CHsDataMF& data, HsDecimateJob* pJobs, int nJobs, 
 	// 1回に読む表が大きすぎず、スレッドの間で仕事が偏らない列の数にする
 	const int64_t	nColumnBytes	= std::max<int64_t>(1, nCount / nColumns) * std::max<int64_t>(1, data.GetStepSize());
 	const int64_t	nBlock			= std::clamp<int64_t>(BLOCK_BYTES / nColumnBytes, 1, std::max(1, nColumns / (nUse * 4)));
-	HsParallelInvoke((nColumns + nBlock - 1) / nBlock, nUse, [&](int64_t nIndex, int)
+	// ずらし量を列の数にしたもの。読む行の近い列を同じまとまりにする(結果は、まとめ方によらない)
+	const auto		Offset		= [&](const HsDecimateJob& job)
 	{
-		const int64_t	nFrom	= nIndex * nBlock;
-		const int64_t	nTo		= std::min<int64_t>(nFrom + nBlock, nColumns);
+		return static_cast<int64_t>(static_cast<double>(job.nShift) * nColumns / static_cast<double>(nCount));
+	};
+	int64_t			nLowest		= 0;
+	int64_t			nHighest	= 0;
+	for (int i = 0; i < nJobs; ++i)
+	{
+		nLowest		= std::min(nLowest, Offset(pJobs[i]));
+		nHighest	= std::max(nHighest, Offset(pJobs[i]));
+	}
+	HsParallelInvoke((nHighest - nLowest + nColumns + nBlock - 1) / nBlock, nUse, [&](int64_t nIndex, int)
+	{
 		for (int i = 0; i < nJobs; ++i)
 		{
-			const HsDecimateJob&	job	= pJobs[i];
+			const HsDecimateJob&	job		= pJobs[i];
+			const int64_t			nBase	= nLowest + nIndex * nBlock - Offset(job);
+			const int64_t			nFrom	= std::max<int64_t>(nBase, 0);
+			const int64_t			nTo		= std::min<int64_t>(nBase + nBlock, nColumns);
 			for (int64_t c = nFrom; job.bOk && c < nTo; ++c)
 			{
-				DecimateColumn(data, job.nCh, ColumnStart(nStart, nCount, nColumns, c),
-					ColumnStart(nStart, nCount, nColumns, c + 1), pLimit, bCorrect, job.pOut + c);
+				DecimateShifted(data, job, nStart, nCount, nColumns, c, pLimit, bCorrect);
 			}
 		}
 		return true;

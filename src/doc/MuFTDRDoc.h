@@ -11,6 +11,7 @@
 #include "core/HsDispLimit.h"
 #include "core/HsDistanceLayout.h"
 #include "core/HsSaveRange.h"
+#include "core/HsSeismicLayout.h"
 #include "core/HsTableText.h"
 #include "import/HsImport.h"
 #include "lib/HsMeas/HsDataEdit.h"
@@ -40,6 +41,7 @@ enum
 	DOC_MODIFIED	= 1024,	// 変更フラグが変わった
 	DOC_ACTIVE		= 2048,	// 操作中のグラフが変わった
 	DOC_EVENT		= 4096,	// イベント一覧の結果
+	DOC_COLUMNS		= 8192,	// 横分割のグラフを配置した
 };
 
 //---------------------------------------------------------------------------------------------------------------------
@@ -50,8 +52,16 @@ enum
 	GRAPH_SINGLE,			// 1面のグラフ
 	GRAPH_UPPER,			// 2面の上
 	GRAPH_LOWER,			// 2面の下
+	GRAPH_COL1,				// 地震用の横分割の左端。4列が続く。X軸の範囲、単位、刻みは4列で同じ
+	GRAPH_COL2,
+	GRAPH_COL3,
+	GRAPH_COL4,
 	GRAPH_COUNT,
 };
+static_assert(GRAPH_COUNT - GRAPH_COL1 == HS_LAYOUT_COLUMNS);
+
+// 横分割の列の面か
+inline bool	HsIsColumnGraph(int nGraph)	{ return nGraph >= GRAPH_COL1 && nGraph <= GRAPH_COL4;	}
 
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 // [機能]	IDocListenerクラスの宣言、文書の変更の知らせを受ける側のインターフェース
@@ -116,6 +126,29 @@ public:
 	//	距離順の配置の指定。bAuto なら、読込で設定の線の TAG が1つも一致しないときに、距離順に並べる
 	const HsDistanceOption&		GetDistanceOption() const	{ return m_distance;			}
 	void						SetDistanceOption(const HsDistanceOption& option)	{ m_distance = option;	}
+
+	// ---- 地震用の横分割 ----
+	const HsSeismicLayoutOption&	GetSeismicOption() const	{ return m_seismic;		}
+	//	指定を変えるだけ。面に反映するには BuildSeismicColumns を呼ぶ
+	void						SetSeismicOption(const HsSeismicLayoutOption& option)	{ m_seismic = option;	}
+	//	地点の一覧と最大値を、まだ求めていないか、値が変わった後なら求める。Ok 以外では GetSeismicPoints は使えない
+	EHsAnalResult				LoadSeismicPoints(IHsProgress* pProgress);
+	const CHsLayoutPointArray&	GetSeismicPoints() const	{ return m_aPoint;		}
+	//	指定で配置して、列の面の線、重ねて描くもの、GetSeismicInfo を置き換え、DOC_GRAPH と DOC_COLUMNS を知らせる。
+	//	指定の nPage は、実際のページにする。地点がなければ NoData。Ok 以外では何も変えない
+	EHsAnalResult				BuildSeismicColumns(IHsProgress* pProgress);
+	//	まだ配置していないか、配置が古ければ配置する
+	EHsAnalResult				EnsureSeismicColumns(IHsProgress* pProgress)
+	{
+		return m_bColumns && !m_bStale ? EHsAnalResult::Ok : BuildSeismicColumns(pProgress);
+	}
+	//	true:配置の後に、点数、開始日時、周波数、チャンネルの構成が変わった
+	bool						IsSeismicStale() const		{ return m_bColumns && m_bStale;	}
+	bool						IsSeismicArranged() const	{ return m_bColumns;		}
+	//	配置した列数、ページなど。配置していなければ既定値
+	const HsSeismicLayoutInfo&	GetSeismicInfo() const		{ return m_seismicInfo;	}
+	//	列の面に重ねて描くもの。なければ nullptr
+	const HsSeismicOverlay*		GetSeismicOverlay(int nGraph) const;
 
 	//	設定の画面からの反映。X軸が変わっていれば表示範囲も変える
 	void						ApplyCfg(const CHsLineChartCfgArray& cfg);
@@ -250,6 +283,8 @@ private:
 	void						InitLoaded();
 	//	全部の面の曲線が変わったことにする
 	void						TouchGraphs();
+	//	列の面を、配置していない状態にする(データを開き直すか消すとき)
+	void						ResetColumns();
 	//	表示範囲の両端を、データの中に収める
 	void						ClampRange(int64_t& nStart, int64_t& nEnd) const;
 	//	nEvent 番の区間を表示するときの範囲(前後に余白を付ける)
@@ -283,6 +318,13 @@ private:
 	CHsDispLimit				m_limit;						// 表示制限
 	CHsStringArray				m_astrDispTag;					// 数値表示するチャンネルのタグ
 	HsDistanceOption			m_distance;						// 距離順の配置の指定
+	HsSeismicLayoutOption		m_seismic;						// 横分割の配置の指定
+	CHsLayoutPointArray			m_aPoint;						// 地点の一覧と最大値
+	bool						m_bPoints		= false;		// true:m_aPoint が今のデータのもの
+	bool						m_bColumns		= false;		// true:列の面を配置した
+	bool						m_bStale		= false;		// true:配置し直しが要る
+	HsSeismicLayoutInfo			m_seismicInfo;					// 配置の結果
+	HsSeismicOverlay			m_aOverlay[HS_LAYOUT_COLUMNS];	// 列の面に重ねて描くもの
 	bool						m_bDelay		= true;			// true:遅れ時間を補正する
 	int64_t						m_nClipStart	= 0;			// 部分トレンドの最初の位置
 	int64_t						m_nClipEnd		= 0;			// 部分トレンドの終わりの位置(含まない)
